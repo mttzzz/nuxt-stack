@@ -96,6 +96,7 @@ const data = async (): Promise<unknown> => {
     'seats',
     'drafts',
     'visits',
+    'shifts',
     'audit',
   ]
   /* When a row was last written is the business of the trigger of the project. */
@@ -118,6 +119,8 @@ const LIES = [
   /* A circle nobody is in. */
   'страница не узнаёт об изменении | * | partners ← ["partners"]: админ, менеджер',
   'страница не узнаёт об изменении | * | people ← ["people"]: менеджер',
+  /* The tab was told, but the row is of a day the query does not name. */
+  'страница не узнаёт об изменении | * | shifts ← ["days","mixed"]: админ, менеджер',
   /* A table of links, whose messages do not say which row it was: one's own is heard, another's is not. */
   'страница не узнаёт об изменении | * | teams ← ["teams"]: админ, менеджер',
   /* The tab was told, but not through the circle the query names. */
@@ -148,6 +151,9 @@ describe('живые данные', () => {
         expect.stringContaining(
           'ответ /api/offices/north?wrong уже другой, но сказали о ней через group/office-north, а в live назван group/office-south',
         ),
+        expect.stringMatching(
+          /изменилась строка shifts 703, .*: ответ \/api\/days\/mixed уже другой, но сказали, что она на 2027-01-15.*, а в live названы дни 2026-12-01…2026-12-31/u,
+        ),
         'страница не узнаёт об изменении: members ← ["rights"] — изменилась строка members admin, столбец slug: ответ /api/rights уже 401, а вкладке не сказали',
         'таблица не названа в live: payments ← ["paid"] — её читает GET /api/paid, функция paid: изменится — страница не узнает; впишите в meta.live',
       ]),
@@ -156,6 +162,7 @@ describe('живые данные', () => {
       isComplete: true,
       notes: [
         '["offices","south"]: назван круг group/office-closed, а человек не в нём — перечитывается от любой строки visits',
+        '["days","march"]: ни одной из строк, взятых наугад, shifts в ответе не видно, говорить о них и не надо',
         '["offices","west"]: ни одной из строк, взятых наугад, visits в ответе не видно, говорить о них и не надо',
         'drafts: на стенде нет ни одной строки, проверить нечем',
         '["tasks"]: названа people, а ответ её не читает — лишние перечитывания',

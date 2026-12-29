@@ -1,6 +1,6 @@
 import { at, type Checkout } from './checkout.ts'
 import { defineGuard } from './guard.ts'
-import { declaredTables } from './live-tables.ts'
+import { declaredTables, tablesWithoutDays } from './live-tables.ts'
 import { lineOf, type Source, valueEnd } from './source.ts'
 
 const SCREENS = ['app/**/*.{ts,vue}', 'layers/**/*.{ts,vue}', 'shared/**/*.ts']
@@ -54,17 +54,18 @@ export function valueOf(source: Source, open: number, key: string): Value | unde
 
 export const literal = (text: string): string | undefined => QUOTED.exec(text)?.groups?.text
 
-/** Tables that tell of their changes, and topics that are told. */
-function heard(project: Checkout): Set<string> {
-  const names = new Set<string>()
-  for (const [name, kind] of declaredTables(project) ?? []) if (kind === 'watched') names.add(name)
+/** Tables that tell of their changes and topics that are told: does the message say of which days it is? */
+function heard(project: Checkout): Map<string, boolean> {
+  const names = new Map<string, boolean>()
+  const dayless = tablesWithoutDays(project)
+  for (const [name, kind] of declaredTables(project) ?? []) if (kind === 'watched') names.set(name, !dayless.has(name))
   for (const file of [...SCREENS, 'server/**/*.ts'].flatMap((pattern) => project.files(pattern))) {
-    for (const { groups } of project.source(file).bare.matchAll(TOPIC)) names.add(groups!.name!)
+    for (const { groups } of project.source(file).bare.matchAll(TOPIC)) names.set(groups!.name!, false)
   }
   return names
 }
 
-function problemsOf(source: Source, open: number, names: ReadonlySet<string>): string[] {
+function problemsOf(source: Source, open: number, names: ReadonlyMap<string, boolean>): string[] {
   const meta = valueOf(source, open, 'meta')
   const isObject = meta?.text.startsWith('{') === true
   const live = isObject ? valueOf(source, meta.start, 'live') : undefined
@@ -79,17 +80,21 @@ function problemsOf(source: Source, open: number, names: ReadonlySet<string>): s
 
   const problems = partsOf(source, live.start).flatMap(({ start, text }) => {
     let named = text
+    let days: Value | undefined
     if (text.startsWith('[')) named = partsOf(source, start)[0]?.text ?? ''
     else if (text.startsWith('{') && !text.includes('...')) {
       const table = valueOf(source, start, 'table')
-      if (!table || !valueOf(source, start, 'of'))
-        return [`${text} is no table, no row and no { table: 'orders', of: 'group/…' }`]
+      days = valueOf(source, start, 'days')
+      if (!table || !(days ?? valueOf(source, start, 'of')))
+        return [`${text} is no table, no row and no { table: 'orders', of: 'group/…', days: [first, last] }`]
       named = table.text
     }
     const name = literal(named)
-    return name === undefined || names.has(name)
-      ? []
-      : [`${name} tells nobody of its changes: no watch(${name}, …) and no such topic`]
+    if (name === undefined) return []
+    if (!names.has(name)) return [`${name} tells nobody of its changes: no watch(${name}, …) and no such topic`]
+    return days !== undefined && names.get(name) === false
+      ? [`${name} says of no change which day it is of, so days save nothing: watch(${name}, …, { days: 'column' })`]
+      : []
   })
   const interval = valueOf(source, open, 'refetchInterval')
   if (interval && interval.text !== 'false')

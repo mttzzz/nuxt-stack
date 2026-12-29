@@ -19,6 +19,7 @@ import { currentAccess, isReadFailure, isSignedIn, type SessionStore, userOf } f
 import { firstDrawn, firstScreen } from '../../deploy-guard/runtime/first-screen.client.ts'
 import { isFields } from '../../errors/fields.ts'
 import { createLogger } from '../../sentry/runtime/client-logger.ts'
+import { type Days, daysOf } from '../days.ts'
 import { nameOfPerson } from '../person.ts'
 import { type Circle, REREAD_HEADER, STATE_HEADER } from '../protocol.ts'
 import type { LabelsOf } from '../sums.ts'
@@ -385,9 +386,10 @@ export function provideRealtime<Topics extends object = object>(
   const strange = new Set<Circle>()
   /** The circles of a connection are joined one after another, and what was missed comes in between: only later it is known where the tab is
    *  not. */
-  function wayOf(circle: Circle, isMissed: boolean): Way {
+  function wayOf(circle: Circle, isMissed: boolean, days: Days | undefined): Way {
     return {
       circle,
+      days,
       isIn(named) {
         const isIn = proof?.isIn(named) === true
         if (!isIn && !isMissed && !strange.has(named)) {
@@ -410,7 +412,7 @@ export function provideRealtime<Topics extends object = object>(
       pushes?.clear()
       askWho()
     }
-    const way = wayOf(circle, isMissed)
+    const way = wayOf(circle, isMissed, isFields(data) ? daysOf(data) : undefined)
     const age = isMissed ? undefined : ageOf(frame.s)
     if (age !== undefined) sums.observe('fresh', age / 1000, 'heard')
     if (topic === '@resync') {

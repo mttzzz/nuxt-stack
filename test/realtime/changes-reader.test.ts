@@ -14,7 +14,7 @@ import {
   type Tables,
   watch,
 } from '../../src/realtime/changes/index.ts'
-import { type Fate, mergeChanges } from '../../src/realtime/changes/merge.ts'
+import { type Fate, type LogRow, mergeChanges } from '../../src/realtime/changes/merge.ts'
 import { realtimeSchema } from '../../src/realtime/changes/migrate.ts'
 import { startStats } from '../../src/realtime/stats.ts'
 import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
@@ -106,6 +106,35 @@ describe('nothing is lost, nothing is invented', () => {
     expect(told).toHaveLength(1)
     expect(told[0]?.frame).toMatchObject({ t: 'claims', d: { ids: ['17'] } })
     expect(told[0]?.to.toSorted()).toEqual(['group/partner-7', 'group/partner-8', 'item/claims/17'])
+  })
+
+  test('the days of a row travel with it; too many values of one pass give them up with the ids, and are still told to their circles', async () => {
+    const list = defineTables({
+      ...tables,
+      claims: watch(claims, ['id', 'partnerId'], (row) => [`group/partner-${row.partnerId}`], { days: 'syncedAt' }),
+    })
+    await realtimeSchema({ tables: list }).run(database.client, () => {})
+    const day = (date: string): number => Date.parse(date) / 86_400_000
+    await other`insert into claims (id, partner_id, synced_at) values (17, 7, '2026-12-10 12:00Z')`
+    pod(take, list)
+    await hears(1)
+    expect(told[0]).toMatchObject({
+      to: ['group/partner-7'],
+      frame: { t: 'claims', d: { ids: ['17'], days: [day('2026-12-09'), day('2026-12-11')] } },
+    })
+    told = []
+    await other.begin(async (tx) => {
+      await tx`create function many() returns void language plpgsql as $$ begin
+        for i in 1001..3100 loop
+          insert into claims (id, partner_id, synced_at) values (i, i % 40, '2026-01-01'::timestamptz + i * interval '1 day');
+        end loop; end $$`
+      await tx`select many()`
+      await tx`drop function many()`
+    })
+    await hears(1)
+    expect(told).toHaveLength(1)
+    expect(told[0]!.to).toHaveLength(40)
+    expect(told[0]!.frame).toEqual({ t: 'claims', d: { at: expect.any(String) } })
   })
 
   test('a transaction that commits late is told after it, a rolled back one never; a long one of another database holds nobody', async () => {
@@ -709,5 +738,45 @@ describe('what one pass says', () => {
       )[0]!.frame
     expect(idsOf(30)).toHaveProperty('d')
     expect(idsOf(45)).toEqual({ t: 'long' })
+  })
+
+  describe('days', () => {
+    /** Rows of a trigger that names them. */
+    const dated = (...found: (readonly [id: number, partnerId: number, days: string | null])[]): LogRow => [
+      'claims',
+      found.map(([id, partnerId, days]) => ({ id, partnerId, '@days': days })),
+    ]
+    const dataOf = (messages: ChangesMessage[], circle: string): unknown => {
+      const { frame } = messages.find(({ to }) => to.some((one) => one === circle))!
+      return 'd' in frame ? frame.d : undefined
+    }
+
+    test('those of all the rows of a message, and of no other', () => {
+      const messages = say(dated([1, 7, '{[10,11)}'], [2, 7, '{[20,23)}'], [3, 8, '{[90,91)}']))
+      expect(dataOf(messages, 'group/partner-7')).toEqual({ ids: ['1', '2'], days: [10, 10, 20, 22] })
+      expect(dataOf(messages, 'group/partner-8')).toEqual({ ids: ['3'], days: [90, 90] })
+      /* A row that has gone to another partner and another day: two circles, one message, the days of both. */
+      const moved = say(dated([1, 7, '{[10,11)}'], [1, 8, '{[40,41)}']))
+      expect(moved).toHaveLength(1)
+      expect(dataOf(moved, 'group/partner-7')).toEqual({ ids: ['1'], days: [10, 10, 40, 40] })
+    })
+
+    test('one row of an unknown day, or of the trigger of the former version, and the message says none', () => {
+      const messages = say(dated([1, 7, '{[10,11)}'], [2, 7, null], [3, 8, '{[90,91)}']))
+      expect(dataOf(messages, 'group/partner-7')).toEqual({ ids: ['1', '2'] })
+      expect(dataOf(messages, 'group/partner-8')).toEqual({ ids: ['3'], days: [90, 90] })
+      expect(dataOf(say(dated([1, 7, '{[10,11)}']), ['claims', rows(1)]), 'group/partner-7')).not.toHaveProperty('days')
+    })
+
+    test('a crowd of rows keeps its days without its ids, and the open records hear without data, or the gate would refuse', () => {
+      const many = Array.from(
+        { length: 201 },
+        (_, id) => [id, 7, `{[${String(id % 30)},${String((id % 30) + 1)})}`] as const,
+      )
+      const messages = say(dated(...many))
+      expect(messages).toHaveLength(2)
+      expect(dataOf(messages, 'group/partner-7')).toEqual({ days: [0, 29] })
+      expect(messages.find(({ to }) => to.includes('item/claims/*'))?.frame).toEqual({ t: 'claims' })
+    })
   })
 })

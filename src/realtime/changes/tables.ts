@@ -15,6 +15,15 @@ type Nameable<Table extends PgTable> = {
       : never
 }[ColumnOf<Table>]
 
+/** Columns a day can be taken from. */
+type DayOf<Table extends PgTable> = {
+  [Key in ColumnOf<Table>]: Table['_']['columns'][Key]['_'] extends {
+    dataType: 'object date' | 'string date' | 'string timestamp'
+  }
+    ? Key
+    : never
+}[ColumnOf<Table>]
+
 /* JSON has no big integer. */
 type Told<Value> = Value extends bigint ? string : Value
 
@@ -23,15 +32,19 @@ export type NamedColumns<Table extends PgTable, Name extends ColumnOf<Table>> = 
   [Key in Name]: Told<GetColumnData<Table['_']['columns'][Key]>>
 }
 
-export interface WatchOptions<Column extends string = string> {
+export interface WatchOptions<Column extends string = string, Day extends string = string> {
   /** Columns nobody looks at: an update of these alone says nothing. `updated_at` is one without being named. */
   noise?: readonly Column[]
+  /** Where the day of a row stands, or its first and its last one: a query of a month, `{ table, days }`, then sleeps through a change in another. */
+  days?: Day | readonly [from: Day, to: Day]
 }
 
 export interface Watched {
   table: PgTable
   columns: readonly string[]
   noise: readonly string[]
+  /** One column, or the first day and the last one. */
+  days?: readonly string[]
   circlesOf: (row: Readonly<Record<string, unknown>>) => readonly Circle[]
   /** Of the package's own tables: what the messages say instead of the name, so that several tables are one word. */
   word?: string
@@ -51,12 +64,18 @@ export function watch<Table extends PgTable, const Names extends readonly [Namea
   table: Table,
   columns: Names,
   circlesOf: (row: NamedColumns<Table, Names[number]>) => readonly Circle[],
-  { noise = [] }: WatchOptions<ColumnOf<Table>> = {},
+  { noise = [], days }: WatchOptions<ColumnOf<Table>, DayOf<Table>> = {},
 ): Watched {
+  const dated = [days ?? []].flat()
+  for (const column of noise) {
+    if (dated.some((day) => day === column))
+      throw new Error(`watch: ${column} is noise, and nobody would hear of a row that goes to another day`)
+  }
   return {
     table,
     columns,
     noise,
+    ...(dated.length > 0 && { days: dated }),
     /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the reader gives the columns named here, see `readRow` */
     circlesOf: circlesOf as Watched['circlesOf'],
   }
@@ -67,7 +86,7 @@ export const watchOf = <Table extends PgTable>(
   table: Table,
   key: ColumnOf<Table>,
   { table: owner, columns, circlesOf }: Watched,
-  { word, noise = [] }: WatchOptions<ColumnOf<Table>> & { word: string },
+  { word, noise = [] }: Pick<WatchOptions<ColumnOf<Table>>, 'noise'> & { word: string },
 ): Watched => ({ table, columns, noise, circlesOf, word, of: { table: owner, key } })
 
 export const isWatched = (entry: Watched | string): entry is Watched => typeof entry !== 'string'

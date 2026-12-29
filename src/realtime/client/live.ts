@@ -1,13 +1,13 @@
 import type { Query, QueryMeta } from '@tanstack/vue-query'
 
-import { isHeardThrough, isThrough, tableOf, type Way } from '../through.ts'
+import { isConcernedBy, isNarrow, tableOf, type Way } from '../through.ts'
 import type { Live, LivePart } from '../types.ts'
 
 declare module '@tanstack/vue-query' {
   interface Register {
     queryMeta: {
-      /** The tables the answer is made of (all that the endpoint reads), or a sentence saying why it is not live. `{ table, of }`: only rows
-       *  that come through these circles. */
+      /** The tables the answer is made of (all that the endpoint reads), or a sentence saying why it is not live. `{ table, of, days }`:
+       *  only rows that come through these circles, of these days. */
       live?: Live
       /** With `live`: a change is read again not more often than once in so many seconds. */
       every?: number
@@ -35,19 +35,19 @@ export const isMadeOf = (query: Query, table: string, ids?: readonly string[], w
   partsOf(query).some(
     (part) =>
       tableOf(part) === table &&
-      (typeof part === 'string' || isThrough(part) || ids === undefined || ids.includes(part[1])) &&
-      (way === undefined || isHeardThrough(part, way)),
+      (typeof part === 'string' || isNarrow(part) || ids === undefined || ids.includes(part[1])) &&
+      (way === undefined || isConcernedBy(part, way)),
   )
 
 /** Something was lost on this way, whatever table it was of. */
 export function isLostWith(query: Query, way: Way): boolean {
   const parts = partsOf(query)
-  return isLiveQuery(query) && (parts.length === 0 || parts.some((part) => isHeardThrough(part, way)))
+  return isLiveQuery(query) && (parts.length === 0 || parts.some((part) => isConcernedBy(part, way)))
 }
 
 /** Does it name this very row? */
 export const isOfRow = (query: Query, table: string, id: string): boolean =>
-  partsOf(query).some((part) => typeof part !== 'string' && !isThrough(part) && part[0] === table && part[1] === id)
+  partsOf(query).some((part) => typeof part !== 'string' && !isNarrow(part) && part[0] === table && part[1] === id)
 
 /** The wish of the project, in ms. */
 export const pauseOf = (query: Query): number =>

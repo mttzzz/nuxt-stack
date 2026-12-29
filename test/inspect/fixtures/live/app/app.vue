@@ -30,5 +30,8 @@ const pages = [
   '/offices/south',
   '/offices/west',
   '/offices/wrong',
+  '/days/december',
+  '/days/march',
+  '/days/mixed',
 ]
 </script>

@@ -1261,6 +1261,8 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
     ["queryFn: () => 1, meta: { live: ['orders', { table: 'admins', of: circle }] }", 'admins tells nobody'],
     ["queryFn: () => 1, meta: { live: [{ table: 'orders' }] }", "{ table: 'orders' } is no table, no row"],
     ["queryFn: () => 1, meta: { live: [{ orders: 'group/new' }] }", "{ orders: 'group/new' } is no table, no row"],
+    ["queryFn: () => 1, meta: { live: [{ table: 'orders', days }] }", 'orders says of no change which day it is of'],
+    ["queryFn: () => 1, meta: { live: [{ table: 'notice', days }] }", 'notice says of no change which day it is of'],
     ["queryFn: () => 1, refetchInterval: 5000, meta: { live: ['orders'] }", 'refetchInterval beside live'],
   ].map(([read = '', says = '']) => ({
     rule: 'every read names its tables, or a sentence says why not',
@@ -2329,6 +2331,16 @@ it.each([
   ],
 ])('liveQueries is silent: %s', async (_, reads) => {
   for (const check of Object.values(rulesOf('liveQueries', broken.change(live(reads)))))
+    expect(await check()).toEqual([])
+})
+
+it.each([
+  ['named', "{ days: 'createdAt' }"],
+  ['made elsewhere', 'options'],
+])('liveQueries is silent: days of a table whose watch has them %s', async (_, options) => {
+  const read = "queryOptions({ queryFn: () => 1, meta: { live: [{ table: 'orders', days: [first, last] }] } })"
+  const watched = edit(LIVE_TABLES, '`group/${row.status}`]),', `\`group/\${row.status}\`], ${options}),`)
+  for (const check of Object.values(rulesOf('liveQueries', broken.change({ ...live(read), ...watched }))))
     expect(await check()).toEqual([])
 })
 

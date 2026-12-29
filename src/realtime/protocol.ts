@@ -3,6 +3,7 @@
    A portal names CIRCLES of people (`user/17`, `group/moscow`), never channels. The gate turns a circle into a channel of
    that portal's own area (`user:my-app.17`), so a portal has no way to name another one's. */
 
+import type { Days } from './days.ts'
 import type { Difference } from './difference.ts'
 import type { Sum } from './sums.ts'
 
@@ -74,6 +75,8 @@ export type Frame =
 /** Rows of a table have changed: `t` is the name of the table. Without `ids` there are too many to be named. */
 export interface RowsChanged {
   ids?: readonly string[]
+  /** Of the rows as they were and as they are, see `./days.ts`; absent when the table names none, or when it is not known of every row. */
+  days?: Days
   /** The transactions that have changed them, see `./place.ts`. */
   at?: string
 }

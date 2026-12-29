@@ -1,7 +1,7 @@
 import { at, type Checkout } from './checkout.ts'
 import { defineGuard, type Exceptions, staleExceptions } from './guard.ts'
 import { rewritesOf } from './rewrites.ts'
-import { closing, findCalls, lineOf, valueEnd } from './source.ts'
+import { closing, findCalls, lineOf, readSource, valueEnd } from './source.ts'
 
 /* `export const claims = pgTable(…)`, `snakeCase.table(…)`, `schema.table(…)`. */
 const TABLE = /\bconst\s+(?<name>[\w$]+)\s*=\s*(?:pgTable|[\w$]+\.table)\s*\(/gu
@@ -47,6 +47,18 @@ export function declaredTables(project: Checkout): Map<string, 'watched' | 'name
   const entries = entriesOf(project)
   return (
     entries && new Map([...entries].map(([name, { watched }]) => [name, watched === undefined ? 'named' : 'watched']))
+  )
+}
+
+/** Watched tables whose `watch` surely names no day: options that are made elsewhere may. */
+export function tablesWithoutDays(project: Checkout): Set<string> {
+  return new Set(
+    [...(entriesOf(project) ?? [])].flatMap(([name, { watched, value }]) => {
+      const [call] = watched === undefined ? [] : findCalls(readSource(value), /\bwatch\s*\(/gu)
+      const options = call?.args[3] ?? '{}'
+      const isKnown = call !== undefined && options.startsWith('{') && !options.includes('...')
+      return isKnown && !/\bdays\b/u.test(options) ? [name] : []
+    }),
   )
 }
 

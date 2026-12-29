@@ -1,4 +1,4 @@
-import { integer, numeric, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
+import { date, integer, numeric, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
 
 export const people = pgTable('people', { id: text().primaryKey(), name: text().notNull() })
 export const partners = pgTable('partners', {
@@ -35,5 +35,10 @@ export const visits = pgTable('visits', {
   id: integer().primaryKey(),
   office: text().notNull(),
   title: text().notNull(),
+})
+export const shifts = pgTable('shifts', {
+  id: integer().primaryKey(),
+  title: text().notNull(),
+  day: date().notNull(),
 })
 export const auditLog = pgTable('audit', { id: integer().primaryKey(), line: text().notNull() })
