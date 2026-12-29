@@ -8,7 +8,7 @@ import { UButton, UCalendar } from '#components'
 
 import { HAS_LANGUAGES } from '../words/index.ts'
 import { say } from '../words/tables/index.ts'
-import { DATE_PRESET_LABELS, DATE_PRESET_VALUES } from './date-presets.ts'
+import { DATE_PRESET_LABELS, DATE_PRESET_VALUES, presetDays } from './date-presets.ts'
 import type { DateRangeValue } from './filters.ts'
 import { type PresetAs, presetValue } from './preset-value.ts'
 
@@ -42,7 +42,9 @@ const { start, end } = value
 /* A range with only one end is not highlighted: the very first click would complete it into a range
    the user did not intend. */
 const range = shallowRef(start && end ? { start: parseDate(start), end: parseDate(end) } : undefined)
-const shown = start || end ? parseDate(start || end) : undefined
+/* The calendar takes today from the clock of the browser. */
+const today = zone === undefined ? undefined : presetDays('today', zone).from
+const shown = start || end || today ? parseDate(start || end || today!) : undefined
 
 /* After the first click there is no end yet. */
 function select(next: unknown): void {
@@ -75,7 +77,10 @@ function select(next: unknown): void {
         @click="emit('pick', target)"
       />
     </div>
-    <div class="calendar">
+    <div
+      class="calendar"
+      :class="{ zoned: today }"
+    >
       <UCalendar
         range
         :locale="HAS_LANGUAGES ? say.language : undefined"
@@ -83,7 +88,14 @@ function select(next: unknown): void {
         :model-value="range"
         :placeholder="shown"
         @update:model-value="select"
-      />
+      >
+        <template
+          v-if="today"
+          #day="{ day }"
+        >
+          <span :class="{ today: day.toString() === today }">{{ day.day }}</span>
+        </template>
+      </UCalendar>
     </div>
   </div>
 </template>
@@ -110,6 +122,20 @@ function select(next: unknown): void {
 
 .calendar {
   padding: 0.5rem;
+}
+
+/* The day of `zone` looks as Nuxt UI draws its own today, and that one as any other. */
+.zoned :deep([data-today]:not([data-selected])) {
+  color: inherit;
+  font-weight: inherit;
+}
+
+.zoned :deep(.today) {
+  font-weight: 600;
+}
+
+.zoned :deep([data-slot='cellTrigger']:not([data-selected]) .today) {
+  color: var(--ui-primary);
 }
 
 .narrow {

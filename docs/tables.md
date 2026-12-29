@@ -201,7 +201,7 @@ with arrows when they do not fit. The editor follows the definition's `type`: ic
 
 - **`presetAs`** — what a ready-made period button puts into the filter. By default a token: the request has `datePreset=today`, the server works out the dates (date
   presets below). A server that does not know tokens would silently return everything, so for it use `presetAs="days"`: the first and last day in the browser's
-  time zone are sent, or in that of `zone="America/Detroit"`, where all go by the clock of one place. There must be no token in `defaultValue` either.
+  time zone are sent, or in that of `zone="America/Detroit"`, where all go by the clock of one place: the calendar opens on its day and marks it as today. There must be no token in `defaultValue` either.
 - **`:can-add="false"`** — without the «Добавить фильтр» button and the «Запоминать фильтры» switch: your own window adds the filters, and the chips under it
   change and remove them.
 - In a panel's `UDashboardToolbar`, `:ui="{ left: 'min-w-0 flex-1' }"` is needed: without it the bar stretches the line, the chips do not scroll, and the neighbouring
