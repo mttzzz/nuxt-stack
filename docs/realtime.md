@@ -200,6 +200,8 @@ export const unreadQuery = queryOptions({
 })
 ```
 
+A list of [`/tables`](tables.md#live-rows) is no query and says the same in its options: `useList({ …, live: ['claims', 'partners'] })`.
+
 ## Tables and circles: who hears what
 
 A change or a message goes to **circles** of people; a tab hears the circles it is in.
@@ -323,7 +325,7 @@ silent while the tab itself changes the person.
     through it on return, a page opened again at once. The connection is not needed for it. `every` holds here too.
   - Name the next moment, not one that has passed (the term of a task already overdue): such an answer is read again once a minute.
 - **A `GET` that writes a table it names wakes itself**: read, write, message, read. Let such a table say in `defineTables` why nobody hears of it, or move the write
-  out of the `GET`.
+  out of the `GET`. The inspection names such a page («страница будит сама себя»).
 - **`of` is for a person in many circles on a page about one of them.** An operator is in 113 groups `group/salon-<id>` and looks at the calendar of one:
   `['tasks']` reads it again for a change in any of them, every 2 or 3 s; `{ table: 'tasks', of: 'group/salon-88' }` for those of its own, some ten an hour. A row that
   moves to another salon is told to both.
@@ -368,6 +370,7 @@ or the whole. `queryFn` gets the whole answer as ever. This saves traffic, not t
 **The first read.** A page read before the connection was there is read once more after it, at once when nothing is being read, unless the first read brings the positions of the
 circles: answer with
 `positions: await realtime.positions(event.context)`, asked **before** the data are read, and give them to `seedRealtime(data.positions)` in the tab.
+The first page of a list brings them in its `extra`.
 
 ## One run for all who wait: `defineLiveRead`
 
@@ -612,7 +615,7 @@ names the row, `['claims', id]`, is read again on joining, since the circle keep
 - **Tests with live messages belong outside the parallel crowd,** also with `settled(db)`: run them on their own (`--grep @serial`).
 - **A re-read may answer 204 or a difference.** A test that takes the body of such a request (`waitForResponse`, `route.fetch`) looks at `x-realtime-state` first,
   or at the page.
-- Guards: `liveQueries`, `liveTables`, `liveReads`. One change costs one read for each query that names the table: count the requests with `x-realtime-read`.
+- Guards: `liveQueries`, `liveTables`, `liveReads`. One change costs one read for each query and each list that names the table: count the requests with `x-realtime-read`.
 
 ## What the inspection finds
 
@@ -621,11 +624,12 @@ what the tab hears. Nothing is written for it; `--quick` skips it.
 
 | Finding                                       | Meaning                                                                                                                                                       |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| «чтение не живое»                             | a query on the screen has no `meta.live`: neither tables nor a reason                                                                                         |
+| «чтение не живое»                             | a query on the screen has no `meta.live`, or a list (`useList/…`) no `live`: neither tables nor a reason                                                      |
 | «таблица не названа в live»                   | the endpoint reads a watched table (a join, a view, a sub-query, a function) that the query does not name                                                     |
 | «живая страница читает таблицу без сообщений» | the endpoint of a live query reads a table that `defineTables` excuses with a sentence; the finding quotes it                                                 |
 | «страница не узнаёт об изменении»             | a changed row changes the answer to the person, and their tab was not told: the circles of `watch` miss them, or `of` names another circle, `days` other days |
 | «страница услышала, но не перечитала»         | the message came, and the query neither marked its data stale nor was read because of a message                                                               |
+| «страница будит сама себя»                    | the `GET` of a live query writes a table the query names, and its own message has it read again, for ever                                                     |
 | «вкладка не слушает живые сообщения»          | `provideRealtime` is called on no page                                                                                                                        |
 
 A changed row may be a right of the person himself: a refusal (401, 403) is then another answer, `realtime.move` or `realtime.end` called by an `onRows`

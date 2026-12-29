@@ -9,8 +9,9 @@ import { NO_STATE, STATE_HEADER } from '../protocol.ts'
 /** Taken apart only when the first difference comes. */
 type Answer = { name: string; text: string } | { name: string; state: State }
 
-/* A query reads one address, seldom two. One whose address has the time in it would keep every answer. */
-const ADDRESSES_MAX = 4
+/* A query reads one address, seldom two, and a long list of `/tables` its first page and up to five portions. One whose address has the time in it
+   would keep every answer. */
+const ADDRESSES_MAX = 6
 
 /* The text can be of another state than its name says: written by a serializer of the project's own. */
 function stateBy(answer: Answer): State | undefined {

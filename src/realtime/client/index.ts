@@ -29,6 +29,7 @@ import type { Connection, createConnection } from './connection.ts'
 import { trustConnection } from './freshness.ts'
 import { createKept } from './kept.ts'
 import { isOverdue, type Life, type Phase, type Step, watchLife } from './life.ts'
+import { followLists } from './lists.ts'
 import { isLiveQuery, isLostWith, isMadeOf, isOfRow } from './live.ts'
 import { createPlace } from './place.ts'
 import { createProof, type Proof } from './proof.ts'
@@ -266,6 +267,7 @@ export function provideRealtime<Topics extends object = object>(
   const applied = new Map<string, Partial<Handler<never>>>(Object.entries(handlers ?? {}))
   const reading = (rereads = createRereads(queries, CLOCK, judgeScreen))
   wrapFetch()
+  const stopLists = followLists(queries, reading)
   pushes = createPushes({
     client: queries,
     connection: () => connection,
@@ -590,6 +592,7 @@ export function provideRealtime<Topics extends object = object>(
     onScopeDispose(() => {
       stopSession()
       stopWrites()
+      stopLists()
       visitor = undefined
       close()
       pushes?.stop()

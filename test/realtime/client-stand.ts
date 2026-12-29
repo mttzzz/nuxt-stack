@@ -1,6 +1,7 @@
 /* A portal in its production build behind one address with the real gate and the real Centrifugo, as in the cluster:
    `/connection/*` goes to Centrifugo, the rest to the portal. The front is ours, so that a network can be bad. */
 
+import { cp } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { ServerWebSocket } from 'bun'
@@ -39,16 +40,26 @@ export async function until(done: () => boolean | Promise<boolean>, what = 'ус
   }
 }
 
-export async function startStand({ redis, build = {} }: { redis?: string; build?: Record<string, string> } = {}) {
+interface StandOptions {
+  redis?: string
+  build?: Record<string, string>
+  /** Files that go over those of the fixture, what they import beside, and the environment of the server. */
+  overlay?: string
+  project?: string[]
+  env?: Record<string, string>
+}
+
+export async function startStand({ redis, build = {}, overlay, project = [], env = {} }: StandOptions = {}) {
   const [kit, dir] = await Promise.all([
     startRealtime({ portals: KEYS, ...(redis !== undefined && { redis }) }),
     installFixture({
       fixture: join(import.meta.dir, 'fixtures/client-app'),
-      project: ['@iconify-json', '@nuxt', '@tanstack', 'centrifuge', 'tailwindcss'],
+      project: ['@iconify-json', '@nuxt', '@tanstack', 'centrifuge', 'tailwindcss', ...project],
     }),
   ])
+  if (overlay !== undefined) await cp(overlay, dir, { recursive: true })
   await buildFixture(dir, build)
-  const app = spawnServer(dir, { REALTIME_GATE_URL: kit.gate, REALTIME_GATE_KEY: KEYS['my-app'] })
+  const app = spawnServer(dir, { REALTIME_GATE_URL: kit.gate, REALTIME_GATE_KEY: KEYS['my-app'], ...env })
   const portal = await listeningUrl(app)
 
   const links = new Set<ServerWebSocket<Link>>()

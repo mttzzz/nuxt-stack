@@ -48,4 +48,5 @@ export const shifts = pgTable('shifts', {
   title: text().notNull(),
   day: date().notNull(),
 })
+export const looks = pgTable('looks', { id: integer().primaryKey(), times: integer().notNull() })
 export const auditLog = pgTable('audit', { id: integer().primaryKey(), line: text().notNull() })
