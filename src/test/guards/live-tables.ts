@@ -25,8 +25,12 @@ function writtenOut({ bare, code }: Source, value: string): string {
   return code.slice(start, closing(bare, bare.indexOf('(', start)) + 1)
 }
 
-/** Of `watch(table, columns, circlesOf, options)` and of `watchOf(table, key, owner, options)`: not those of the owner inside. */
-const optionsOf = ({ value }: Entry): string | undefined => findCalls(readSource(value), WATCH)[0]?.args[3]
+/** Of `watch(table, columns, circlesOf, options)`, `watchOf(table, key, owner, options)` and `watchOf(table, { key: owner }, options)`: not those of
+ *  the owner inside. */
+function optionsOf({ value }: Entry): string | undefined {
+  const [, by, third, fourth] = findCalls(readSource(value), WATCH)[0]?.args ?? []
+  return by?.startsWith('{') === true ? third : fourth
+}
 
 /* Entries of `defineTables({ … })`, by name. What is not written out, `...others`, has no name and is not found. */
 function entriesOf(project: Checkout): Map<string, Entry> | undefined {

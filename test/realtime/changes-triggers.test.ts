@@ -4,10 +4,12 @@ import { date, integer, pgSchema, pgTable, text, timestamp } from 'drizzle-orm/p
 import postgres from 'postgres'
 
 import { defineTables, type Tables, watch, watchOf } from '../../src/realtime/changes/index.ts'
+import { mergeChanges } from '../../src/realtime/changes/merge.ts'
 import { realtimeSchema } from '../../src/realtime/changes/migrate.ts'
 import { bodyOf } from '../../src/realtime/changes/triggers.ts'
+import { tables as voiceTables } from '../../src/voice/live.ts'
 import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
-import { claims, createTables, tables, visits } from './changes-tables.ts'
+import { claims, createTables, members, tables, visits } from './changes-tables.ts'
 
 /* What the triggers write into the log, and the migrator step that keeps them, over a real Postgres. */
 
@@ -615,6 +617,167 @@ describe('a child row tells the owner of its parent', () => {
   })
 })
 
+describe('a child row that belongs to one of two', () => {
+  const drafts = pgTable('drafts', { id: integer().primaryKey(), author: text().notNull() })
+  const files = pgTable('files', {
+    id: integer().primaryKey(),
+    claimId: integer('claim_id'),
+    draftId: integer('draft_id').references(() => drafts.id),
+    name: text(),
+    day: date(),
+  })
+  const claim = watch(claims, ['id', 'partnerId'], (row) => [`item/claims/${row.id}`, `group/partner-${row.partnerId}`])
+  const draft = watch(drafts, ['id', 'author'], (row) => [`item/drafts/${row.id}`, `user/${row.author}`])
+  const list = defineTables({ files: watchOf(files, { claimId: claim, draftId: draft }) })
+  const ofClaim = (id: number) => ({ claimId: { id, partnerId: 70 + id } })
+  const ofDraft = (id: number) => ({ draftId: { id, author: `a${String(id)}` } })
+
+  /** What the pods say of the lines, those of `tables`. */
+  const say = (tablesOf: Tables, lines: readonly Line[]) => {
+    const reasons: string[] = []
+    const messages = mergeChanges(
+      tablesOf,
+      lines,
+      (_, reason) => reasons.push(reason),
+      () => {},
+    )
+    return { messages, reasons }
+  }
+
+  beforeEach(async () => {
+    await client`drop table if exists files, drafts`
+    await client`create table drafts (id int primary key, author text not null)`
+    await client`create table files (id int primary key, claim_id int, draft_id int, name text, day date)`
+    await client`insert into claims (id, partner_id) select i, 70 + i from generate_series(1, 20) i`
+    await client`insert into drafts select i, 'a' || i from generate_series(1, 20) i`
+    await install(list)
+    await told()
+  })
+  afterEach(async () => {
+    await client`drop table files, drafts`
+  })
+
+  test('the first key that is set decides', async () => {
+    await client`insert into files (id, claim_id, draft_id) values (501, 1, null), (502, null, 1), (503, 2, 3)`
+    const lines = await told()
+    expect(lines).toEqual([
+      [
+        'files',
+        [
+          { '@id': '501', '@by': ofClaim(1) },
+          { '@id': '503', '@by': ofClaim(2) },
+          { '@id': '502', '@by': ofDraft(1) },
+        ],
+      ],
+    ])
+    expect(say(list, lines)).toEqual({
+      messages: [
+        { to: ['item/claims/1', 'group/partner-71'], frame: { t: 'files', d: { ids: ['501'] } } },
+        { to: ['item/claims/2', 'group/partner-72'], frame: { t: 'files', d: { ids: ['503'] } } },
+        { to: ['item/drafts/1', 'user/a1'], frame: { t: 'files', d: { ids: ['502'] } } },
+      ],
+      reasons: [],
+    })
+    expect(warnings).toEqual([])
+  })
+
+  test('a draft becomes a claim: both hear', async () => {
+    await client`insert into files (id, draft_id) values (501, 5)`
+    await told()
+    await client`update files set draft_id = null, claim_id = 6`
+    const { messages, reasons } = say(list, await told())
+    expect(messages).toHaveLength(1)
+    expect(messages[0]!.to.toSorted()).toEqual(['group/partner-76', 'item/claims/6', 'item/drafts/5', 'user/a5'])
+    expect(messages[0]!.frame).toEqual({ t: 'files', d: { ids: ['501'] } })
+    expect(reasons).toEqual([])
+  })
+
+  test('no key is set, or the one that decides is of nobody: everybody hears, and why', async () => {
+    await client`insert into files (id, claim_id, draft_id) values (501, null, null), (502, null, 99), (503, 99, 1), (504, 1, null)`
+    const lines = await told()
+    expect(lines[0]![1]!.map((row) => row['@by'])).toEqual([ofClaim(1), null, null, null])
+    const { messages, reasons } = say(list, lines)
+    expect(messages).toContainEqual({ to: ['all'], frame: { t: 'files', d: { ids: ['501', '502', '503'] } } })
+    expect(messages).toHaveLength(2)
+    expect(reasons).toEqual(['owner'])
+  })
+
+  test('a bulk gives up the ids and keeps the owners of both kinds; the days are those of the child', async () => {
+    await install({ files: watchOf(files, { claimId: claim, draftId: draft }, { days: 'day' }) })
+    await client`insert into files (id, claim_id, draft_id, day)
+      select i, case when i % 2 = 0 then 1 + i % 20 end, case when i % 2 = 1 then 1 + i % 20 end, '2026-12-10' from generate_series(1, 5000) i`
+    await client`update files set claim_id = 2, draft_id = null where id = 1`
+    const [many, one] = await told()
+    expect(many?.[1]).toHaveLength(20)
+    expect(many?.[1]).toContainEqual({ '@by': ofClaim(1) })
+    expect(many?.[1]).toContainEqual({ '@by': ofDraft(2) })
+    const day = Date.parse('2026-12-10') / 86_400_000
+    const days = `{[${String(day)},${String(day + 1)})}`
+    expect(one?.[1]).toEqual([
+      { '@id': '1', '@by': ofClaim(2), '@days': days },
+      { '@id': '1', '@by': ofDraft(2), '@days': days },
+    ])
+    expect(warnings).toEqual([])
+  })
+
+  test('a rollout: a pod or a trigger that knows of one owner tells everybody, and never takes a draft for a claim', async () => {
+    const id = watch(claims, ['id'], (row) => [`item/claims/${row.id}`])
+    const single = defineTables({ files: watchOf(files, 'claimId', id) })
+    const several = defineTables({
+      files: watchOf(files, { claimId: id, draftId: watch(drafts, ['id'], (row) => [`item/drafts/${row.id}`]) }),
+    })
+    const everybody: ReturnType<typeof say> = {
+      messages: [{ to: ['all'], frame: { t: 'files' } }],
+      reasons: ['column'],
+    }
+    await install(several)
+    await client`insert into files (id, draft_id) values (501, 5)`
+    const written = await told()
+    /* The last owner has a column that is called as the key is. */
+    const carts = pgTable('carts', { id: integer().primaryKey(), draftId: integer('draft_id') })
+    const cart = watch(carts, ['draftId'], (row) => [`item/drafts/${String(row.draftId)}`])
+    for (const former of [
+      single,
+      defineTables({ files: watch(files, ['id', 'claimId'], () => ['group/staff']) }),
+      defineTables({ files: watchOf(files, 'claimId', cart) }),
+    ])
+      expect(say(former, written)).toEqual(everybody)
+
+    await install(single)
+    await client`insert into files (id, claim_id) values (502, 5)`
+    expect(say(several, await told())).toEqual(everybody)
+    /* A key this pod has not, and a column of the second owner that the trigger has not. */
+    expect(say(several, [['files', [{ '@id': '1', '@by': { orderId: { id: 1 } } }]]])).toEqual(everybody)
+    expect(say(list, written)).toEqual(everybody)
+  })
+
+  test('what cannot be is refused; one owner in the braces is the function of one owner', async () => {
+    expect(() => watchOf(files, { claimId: claim, draftId: claim })).toThrow(
+      'watchOf: files.draftId does not refer to the primary key of claims',
+    )
+    /* @ts-expect-error -- a key among the noise */
+    expect(() => watchOf(files, { claimId: claim, draftId: draft }, { noise: ['draftId'] })).toThrow('draftId is noise')
+    expect(() => watchOf(files, {})).toThrow('watchOf: files: no owner is named')
+    await install({ ...tables, files: watchOf(files, 'draftId', draft) })
+    expect(await install({ ...tables, files: watchOf(files, { draftId: draft }) })).toEqual([])
+    await client`alter table drafts rename column author to writer`
+    await expect(install(list)).rejects.toThrow('files: the table "drafts" has no column "author"')
+  })
+})
+
+/* Another text, and the migrator writes the functions of every portal again. Whoever means that puts the new sum here. */
+test('the functions stay as they stand in the databases', () => {
+  const claim = watch(claims, ['id', 'partnerId'], () => ['all'], { days: ['syncedAt', 'updatedAt'] })
+  const bodies = Object.entries({
+    ...tables,
+    ...voiceTables,
+    claim,
+    child: watchOf(members, 'groupId', claim),
+    dated: watchOf(claims, 'partnerId', claim, { noise: ['title'], days: 'syncedAt' }),
+  }).map(([name, watched]) => (typeof watched === 'string' ? '' : bodyOf(name, watched)))
+  expect(new Bun.CryptoHasher('sha256').update(bodies.join('')).digest('hex').slice(0, 16)).toBe('e0daf002fe8fdbee')
+})
+
 describe('a table of another application, whose role is another', () => {
   const PORTAL = 'realtime_portal'
   const OWNER = 'realtime_owner'
@@ -730,6 +893,42 @@ describe('a table of another application, whose role is another', () => {
     await expect(installAs(ofPeople)).rejects.toThrow(right)
   })
 
+  test('of a child with two possible owners the right to read is asked for by the name of each', async () => {
+    const theirs = pgSchema('theirs')
+    const people = theirs.table('people', { id: integer().primaryKey(), place: text().notNull() })
+    const guests = theirs.table('guests', { id: integer().primaryKey(), host: text().notNull() })
+    const lines = theirs.table('lines', {
+      id: integer().primaryKey(),
+      personId: integer('person_id'),
+      guestId: integer('guest_id'),
+    })
+    const ofBoth = defineTables({
+      lines: watchOf(lines, {
+        personId: watch(people, ['place'], (row) => [`group/${row.place}`]),
+        guestId: watch(guests, ['host'], (row) => [`user/${row.host}`]),
+      }),
+    })
+    await owner`create table theirs.people (id int primary key, place text not null)`
+    await owner`create table theirs.guests (id int primary key, host text not null)`
+    await owner`create table theirs.lines (id int primary key, person_id int, guest_id int)`
+    await owner`grant trigger on theirs.lines to ${owner(PORTAL)}`
+    const rights = [
+      `grant select ("id", "place") on "theirs"."people" to "${PORTAL}"`,
+      `grant select ("id", "host") on "theirs"."guests" to "${PORTAL}"`,
+    ]
+    const error = await installAs(ofBoth).catch((caught: unknown) => String(caught))
+    for (const right of rights) expect(error).toContain(right)
+    await owner.unsafe(rights[0]!)
+    await expect(installAs(ofBoth)).rejects.toThrow(rights[1]!)
+
+    await owner.unsafe(rights[1]!)
+    expect(await installAs(ofBoth)).toEqual(['functions: lines', 'lines is watched'])
+    await owner`insert into theirs.guests values (1, 'ann')`
+    await owner`insert into theirs.lines values (7, null, 1)`
+    expect(await told()).toEqual([['lines', [{ '@id': '7', '@by': { guestId: { host: 'ann' } } }]]])
+    expect(warnings).toEqual([])
+  })
+
   test('the right is taken away: what is watched stays, and can be given up', async () => {
     await owner`grant trigger on theirs.orders to ${owner(PORTAL)}`
     await installAs(list)
@@ -764,3 +963,11 @@ watchOf(typed, 'id', entry)
 void (() => watchOf(typed, 'lost', entry))
 // @ts-expect-error -- the owner of an owner
 void (() => watchOf(typed, 'id', watchOf(typed, 'id', entry)))
+const pair = pgTable('pair', { id: integer('id').primaryKey(), oneId: integer('one_id'), otherId: integer('other_id') })
+watchOf(pair, { oneId: entry, otherId: entry }, { noise: ['id'] })
+// @ts-expect-error -- no such column
+void (() => watchOf(pair, { lost: entry, otherId: entry }))
+// @ts-expect-error -- the owner of an owner
+void (() => watchOf(pair, { oneId: watchOf(typed, 'id', entry), otherId: entry }))
+// @ts-expect-error -- a row handed to another owner would say nothing
+void (() => watchOf(pair, { oneId: entry, otherId: entry }, { noise: ['otherId'] }))

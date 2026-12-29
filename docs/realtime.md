@@ -243,6 +243,16 @@ the drizzle table, the key in `defineTables` and the name in `meta.live`.
     everybody read who names the table (the log: `everybody is told of …`, `owner`).
   - **A change of the owner says nothing of his children.** A designer goes to another partner: his clients have not changed, and only `designers` is told. So a page that
     chooses clients by the partner names both tables, as it reads both, and the owner's table is watched too.
+  - **One of several owners:** a file belongs to a claim or, before the claim is sent, to a draft. Name the owners by their keys, and the first key that is set decides:
+
+    ```ts
+    claimFiles: watchOf(claimFiles, { claimId: claim, draftId: draft }, { noise: ['checkedAt'] }),
+    ```
+
+    When the draft becomes a claim (`draftId` emptied, `claimId` set in one update), the circles of both hear. A key that is set decides also when its owner is gone:
+    the next one is not asked, and everybody hears. While a rollout changes one owner into several, pods and triggers of different lists tell everybody (`column`).
+    Each further owner costs some 0.01 ms for one row and 10 ms for an update of 5,000.
+
   - An open record of the child itself, `item/claimFiles/<id>`, is not told of: whoever has it open has to be in a circle of the owner.
   - The trigger looks the owner up by his primary key: 0.07 ms more than `watch` for one row, some 5 ms more for an update of 5,000.
 - **Name the primary key, or leave it out on purpose.** With it a message names the rows (up to 50 a circle, up to 4 KB), and a page of one record does not read
@@ -258,7 +268,7 @@ the drizzle table, the key in `defineTables` and the name in `meta.live`.
   outside of any request, whoever waits for it.
 - **A table of another application** in the same database, whose owner is another role, is watched as any other. The owner gives the migrator's role the right:
   `grant trigger on orders to my_portal` (and `grant usage on schema …` where it is not `public`); without it the step stops and names the grant.
-  For the owner in a `watchOf` it is `grant select` on his key and the named columns, no more.
+  For each owner in a `watchOf` it is `grant select` on his key and the named columns, no more.
   - For the owner: `TRIGGER` lets the portal run code of its own **with the rights of whoever writes** to that table. Give it only to a portal you trust so far.
   - What the package installs is `security definer`: it runs with the rights of the portal's migrator, sees the changed rows alone, and the owner's programs need no
     right on its schema. Their writes do not fail because of it.

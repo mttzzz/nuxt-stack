@@ -2896,6 +2896,17 @@ export async function add(rows: Item[]): Promise<void> {
     `erased by age, ${condition}`,
     syncing(`await tx.delete(items).where(${condition})`, 'await tx.insert(items).values(row)'),
   ]),
+  [
+    'a stamp among the noise of a row with several owners',
+    {
+      ...edit(SCHEMA, 'orderId: integer()', 'syncedAt: timestamp(), orderId: integer()'),
+      ...edit(
+        LIVE_TABLES,
+        ITEMS,
+        "items: watchOf(items, { orderId: order, draftId: draft }, { noise: ['syncedAt'] }),",
+      ),
+    },
+  ],
   ['a table nobody watches is written anew', { 'server/utils/sync.ts': REWRITTEN.replaceAll('(items)', '(contacts)') }],
   ['a table written anew on purpose', { 'server/utils/sync.ts': REWRITTEN }, { rewritten: { items: 'once a year' } }],
 ])('liveTables is silent: %s', async (_, changes, liveTables) => {

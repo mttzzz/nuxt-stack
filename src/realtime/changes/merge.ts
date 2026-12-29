@@ -2,7 +2,7 @@ import { type Days, daysOfRow, united } from '../days.ts'
 import { type Circle, type Frame, isCircle, isOpenItems, MESSAGE_BYTES_MAX, type RowsChanged } from '../protocol.ts'
 import { circlesWithoutId, openItemsOf } from './bulk.ts'
 import { IDS_MAX as ROWS_MAX, VALUES_MAX } from './schema.ts'
-import { idOf, isChild, isWatched, OWNER, type Tables, type Watched } from './tables.ts'
+import { DECIDED, everyOwnerOf, idOf, isChild, isWatched, OWNER, type Tables, type Watched } from './tables.ts'
 
 /* WHAT ONE PASS SAYS: the rows of the log, merged by table and circle. */
 
@@ -58,10 +58,19 @@ interface Heard {
 
 type Row = Readonly<Record<string, unknown>>
 
-/** The named columns; null: of an owner who is not known, `undefined`: not said. */
-const columnsOf = (watched: Watched, row: Row): Row | null | undefined =>
+/** The named columns, and the entry that tells by them; null: of an owner who is not known, `undefined`: not said. */
+type Named = readonly [entry: Watched, named: Row] | null | undefined
+
+function namedIn(watched: Watched, row: Row): Named {
+  if (!isChild(watched)) return [watched, row]
   /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- written by the function of the table, see `triggers.ts` */
-  isChild(watched) ? (row[OWNER] as Row | null | undefined) : row
+  const said = row[watched.or ? DECIDED : OWNER] as Row | null | undefined
+  if (!said) return said
+  if (!watched.or) return [watched, said]
+  const entry = everyOwnerOf(watched).find(({ of }) => of!.key in said)
+  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the same */
+  return entry && [entry, said[entry.of!.key] as Row]
+}
 
 /** What each circle hears of, or why anybody may be concerned. */
 function circlesOf(
@@ -70,27 +79,27 @@ function circlesOf(
   wrong: (circle: unknown) => void,
 ): Map<Circle, Heard> | Reason {
   const id = idOf(watched)
-  const others = watched.columns.filter((column) => column !== id)
   const rows: Row[] = []
   if (lines.some(([, own]) => own === null)) return 'any'
   if (lines.some(([, own]) => own?.length === 0)) return 'many'
   for (const [, own] of lines) for (const row of own ?? []) rows.push(row)
   /* A function of the former or of the next version wrote it, before or after a column was named. */
-  const isOther = (named: Row | null | undefined): boolean =>
-    named === undefined || (named !== null && others.some((column) => !(column in named)))
-  if (rows.some((row) => isOther(columnsOf(watched, row)))) return 'column'
+  const isOther = (found: Named): boolean =>
+    found === undefined || (found !== null && found[0].columns.some((column) => column !== id && !(column in found[1])))
+  if (rows.some((row) => isOther(namedIn(watched, row)))) return 'column'
   /* Many small statements come to the same as one big. */
   const isBulk = id !== undefined && new Set(rows.map((row) => row[id])).size > ROWS_MAX
   const circles = new Map<Circle, Heard>()
   for (const row of rows) {
     const days = daysOfRow(row)
     const isKnown = id !== undefined && id in row
-    const named = columnsOf(watched, row)
+    const found = namedIn(watched, row)
     let circlesOfRow: readonly Circle[] | undefined
-    if (!named) circlesOfRow = EVERYBODY
+    if (!found) circlesOfRow = EVERYBODY
     else if (id === undefined || isKnown || watched.of) {
       /* Nobody can be in a circle the gate refuses, `group/two words`: a name somebody has typed must not have everybody read. */
-      circlesOfRow = watched.circlesOf(named).filter((circle) => {
+      const [entry, named] = found
+      circlesOfRow = entry.circlesOf(named).filter((circle) => {
         if (!isCircle(circle)) wrong(circle)
         return isCircle(circle)
       })
@@ -153,7 +162,7 @@ export function mergeChanges(
     if (entry === undefined || !isWatched(entry)) return [{ name, circles: 'column', size: 1 }]
     try {
       const circles = circlesOf(entry, own, (circle) => wrong(name, circle))
-      const isLost = own.some(([, rows]) => rows?.some((row) => columnsOf(entry, row) === null) === true)
+      const isLost = own.some(([, rows]) => rows?.some((row) => namedIn(entry, row) === null) === true)
       if (typeof circles !== 'string' && isLost) everybody(name, 'owner')
       return [{ name, circles, size: typeof circles === 'string' ? 1 : circles.size }]
     } catch (error) {
