@@ -7,10 +7,12 @@ export default defineNuxtConfig({
   css: ['~/assets/main.css'],
   ui: { fonts: false, experimental: { componentDetection: ['Alert', 'Button'] } },
   nitro: { preset: 'bun' },
+  /* For `client-weight.test.ts`. */
+  vite: { define: { __LIVE__: JSON.stringify(!process.env.WITHOUT_REALTIME) } },
   stack: {
     sentry: false,
     access: true,
-    realtime: true,
+    realtime: !process.env.WITHOUT_REALTIME,
     /* As in `nuxt dev`: nobody tells of the end of the first screen. */
     ...(process.env.WITHOUT_DEPLOY_GUARD && { deployGuard: false }),
   },

@@ -12,7 +12,8 @@
 import type { Cookie, Response } from '@playwright/test'
 
 import { type Days, textOf } from '../../../realtime/days.ts'
-import { REREAD_HEADER, STATE_HEADER } from '../../../realtime/protocol.ts'
+import { STATE_HEADER } from '../../../realtime/headers.ts'
+import { REREAD_HEADER } from '../../../realtime/protocol.ts'
 import { circlesOf, isConcernedBy, isNarrow, isThroughOwn, tableOf, type Way } from '../../../realtime/through.ts'
 import { checkout } from '../../guards/checkout.ts'
 import { excusedTables } from '../../guards/live-tables.ts'

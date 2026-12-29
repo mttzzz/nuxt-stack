@@ -20,8 +20,9 @@ interface Probe {
   applied: number[]
   rang: number[]
   states: string[]
+  starts: boolean[]
   phase: () => string | undefined
-  state: () => { is: string; since?: number }
+  state: () => { is: string; since?: number; isStarting?: true }
   poison: number
   /** What `watchSession` would have told the person. */
   notices: string[]
@@ -63,6 +64,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     stand.network.isCaptive = false
     stand.network.isPassSilent = false
     stand.network.areReadsDown = false
+    stand.network.holdSession = undefined
     await stand.set({ delays: {} })
     await Promise.all(contexts.splice(0).map((context) => context.close()))
     await until(() => stand.links.size === 0, 'все соединения закрыты')
@@ -239,6 +241,30 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await readsAfter(tab, () => stand.publish('group/team', { t: 'users', d: { ids: ['8'] } }))).toEqual([])
       expect(await readsAfter(tab, () => stand.publish(tab.circle, { t: 'unheard-of' }))).toEqual([])
       expect(tab.problems).toEqual([])
+    })
+
+    test('a write that leaves in the task of a read carries nothing of it', async () => {
+      const tab = await open()
+      const sent: Record<string, (string | undefined)[]> = {}
+      tab.page.on('request', (request) => {
+        const headers = request.headers()
+        const own = (sent[request.method()] ??= [])
+        own.push(headers['x-realtime-read'], headers['x-realtime-state'])
+      })
+      await probe(tab.page, ({ queries }) => {
+        const stop = queries.getQueryCache().subscribe(({ type, query }) => {
+          if (type !== 'updated' || query.queryKey[0] !== 'claims' || query.state.fetchStatus !== 'fetching') return
+          stop()
+          /* `queryFn` is called right after its listeners. */
+          queueMicrotask(() => {
+            void fetch('/api/stand', { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } })
+          })
+        })
+      })
+      await stand.publish(tab.circle, { t: 'claims' })
+      await until(() => sent.GET !== undefined && sent.POST !== undefined, 'чтение и запись')
+      expect(sent.POST).toEqual([undefined, undefined])
+      expect(sent.GET).toEqual(['1', expect.any(String)])
     })
 
     test('a lost message: everything live is read again, and nothing else', async () => {
@@ -982,6 +1008,48 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(tab.asked()).toBe(1)
     })
 
+    describe('a pass that is answered before the session that has been asked for', () => {
+      const passes = () => stand.network.asked.filter((path) => path === '/api/realtime/token').length
+
+      test('says what that answer says too: not asked for again', async () => {
+        const tab = await watched()
+        await tab.grant()
+        const { promise, resolve } = Promise.withResolvers<void>()
+        stand.network.holdSession = promise
+        const before = passes()
+        await stand.call('disconnect', { user: tab.user })
+        await until(() => tab.asked() === 1 && passes() > before, 'сеанс и пропуск спрошены')
+        await tab.turns('live')
+        await Bun.sleep(500)
+        expect(tab.asked()).toBe(1)
+        resolve()
+        await tab.knows()
+        await Bun.sleep(500)
+        expect(tab.asked()).toBe(1)
+      })
+
+      test('has read newer rights than it: asked for once more', async () => {
+        const tab = await watched()
+        const { promise, resolve } = Promise.withResolvers<void>()
+        stand.network.holdSession = promise
+        await stand.call('move', { user: tab.user, join: [], leave: [] })
+        await until(() => tab.asked() === 1, 'сеанс спрошен')
+        await Bun.sleep(200)
+        await tab.grant()
+        const before = passes()
+        await probe(tab.page, ({ revive }) => revive())
+        stand.cut()
+        await until(() => passes() > before, 'пропуск')
+        await tab.turns('live')
+        await Bun.sleep(300)
+        expect(tab.asked()).toBe(1)
+        stand.network.holdSession = undefined
+        resolve()
+        await tab.knows()
+        expect(tab.asked()).toBe(2)
+      })
+    })
+
     test('nothing in it has changed: nothing is read for it', async () => {
       const tab = await watched()
       const reads = await readsAfter(tab, () => stand.call('move', { user: tab.user, join: [], leave: [] }))
@@ -1341,6 +1409,170 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await tab.turns('live')
       const idle = stand.network.reports.slice(from).map((text) => new Map(sumsOf(text)).get('marks idle')?.[0])
       expect(new Set(idle)).toEqual(new Set([1]))
+    })
+  })
+
+  describe('before the machinery is there', () => {
+    let file: string
+    beforeAll(async () => {
+      file = await stand.machinery()
+    })
+    /** Its file waits for `come`, or is not there. */
+    async function slowed(options: Parameters<typeof open>[0] = {}) {
+      const came = Promise.withResolvers<boolean>()
+      let asked = 0
+      const tab = await open({
+        isOn: false,
+        ...options,
+        async prepare(page) {
+          await page.route(`**/${file}`, async (route) => {
+            asked += 1
+            if (await came.promise) await route.continue()
+            else await route.fulfill({ status: 404, body: '' })
+          })
+        },
+      })
+      return { ...tab, come: came.resolve, asked: () => asked }
+    }
+    const write = (tab: { page: Page }) => probe(tab.page, ({ mutate }) => mutate(20))
+    const opened = async (tab: Awaited<ReturnType<typeof slowed>>) => {
+      await until(async () => (await tab.reads()).length === 5, 'первые чтения')
+      /* Vite asks for it with a `modulepreload` too. */
+      await until(() => tab.asked() > 0, 'файл спрошен')
+    }
+
+    test('a write of the person is read at once, and the opening costs no other read', async () => {
+      const tab = await slowed()
+      await opened(tab)
+      expect(names(await readsAfter(tab, () => write(tab), 500))).toEqual(LIVE.toSorted())
+      await tab.forget()
+      tab.come(true)
+      await tab.turns('live')
+      await Bun.sleep(500)
+      expect(await tab.reads()).toEqual([])
+      expect(await readsAfter(tab, () => write(tab), 500)).toEqual([])
+      expect(tab.problems).toEqual([])
+    })
+
+    test('a write while the first reads are under way: they are made anew', async () => {
+      await stand.set({ delays: { claims: 700 } })
+      const tab = await slowed()
+      await until(async () => (await tab.reads()).length === 5, 'первые чтения')
+      await write(tab)
+      await until(async () => names(await tab.reads()).filter((name) => name === 'claims').length === 2, 'заново')
+      tab.come(true)
+      await tab.turns('live')
+    })
+
+    test('a write that leaves in the task of a read carries nothing of it', async () => {
+      const tab = await slowed()
+      await opened(tab)
+      const sent: Record<string, string | undefined> = {}
+      tab.page.on('request', (request) => (sent[request.method()] = request.headers()['x-realtime-state']))
+      await probe(tab.page, ({ queries }) => {
+        const queryFn = async (): Promise<unknown> => (await fetch('/api/rows')).json()
+        void queries.prefetchQuery({ queryKey: ['early'], queryFn, meta: { live: ['claims'] } })
+        void fetch('/api/stand', { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } })
+      })
+      await until(() => 'GET' in sent && 'POST' in sent, 'чтение и запись')
+      expect(sent).toEqual({ GET: 'none', POST: undefined })
+      tab.come(true)
+    })
+
+    test('a read under way when it comes: the next one brings only what has changed', async () => {
+      await stand.set({
+        rows: Array.from({ length: 20 }, (_, id) => ({ id, title: `row ${String(id)}`, note: 'x'.repeat(50) })),
+      })
+      const tab = await slowed()
+      await opened(tab)
+      const release = Promise.withResolvers<void>()
+      const states: (string | undefined)[] = []
+      await tab.page.route('**/api/rows', async (route) => {
+        states.push(route.request().headers()['x-realtime-state'])
+        if (states.length === 1) await release.promise
+        await route.continue()
+      })
+      await probe(tab.page, ({ queries }) => {
+        const queryFn = async (): Promise<unknown> => (await fetch('/api/rows')).json()
+        void queries.prefetchQuery({ queryKey: ['late'], queryFn, meta: { live: ['claims'] } })
+      })
+      await until(() => states.length === 1, 'чтение ушло')
+      tab.come(true)
+      await tab.turns('live')
+      release.resolve()
+      const isRead = () => probe(tab.page, ({ queries }) => queries.getQueryData(['late']) !== undefined)
+      await until(isRead, 'ответ')
+      await probe(tab.page, ({ queries }) => queries.refetchQueries({ queryKey: ['late'], type: 'all' }))
+      expect(states[0]).toBe('none')
+      expect(states[1]).toMatch(/^(?!none$)\w+$/u)
+    })
+
+    test('his rights have changed: all that is live is read again', async () => {
+      const tab = await slowed()
+      await opened(tab)
+      await stand.set({ rights: { [tab.user]: ['view'] } })
+      const reads = await readsAfter(tab, () => probe(tab.page, ({ readSession }) => readSession()), 500)
+      expect(names(reads)).toEqual(LIVE.toSorted())
+      tab.come(true)
+    })
+
+    test('a record opened and left before it came is read again when it is shown again', async () => {
+      const tab = await slowed({ path: '/item/17?seeded' })
+      await until(async () => (await tab.reads()).length === 1, 'запись прочитана')
+      await tab.page.getByText('Назад').click()
+      await tab.page.getByTestId('version').waitFor()
+      tab.come(true)
+      await tab.turns('live')
+      expect(await probe(tab.page, ({ queries }) => queries.getQueryState(['claim', '17'])?.isInvalidated)).toBe(true)
+    })
+
+    test('signing out while it is on its way: nothing is started, and the next person has a connection', async () => {
+      const tab = await slowed()
+      await opened(tab)
+      const from = stand.network.asked.length
+      await tab.context.clearCookies()
+      await probe(tab.page, ({ readSession }) => readSession())
+      tab.come(true)
+      await Bun.sleep(500)
+      expect(stand.network.asked.slice(from)).not.toContain('/api/realtime/token')
+      expect(await tab.phase()).toBeUndefined()
+      expect(await probe(tab.page, ({ state }) => state())).toEqual({ is: 'off' })
+
+      await tab.context.addCookies([{ name: 'user', value: `later-${engine}`, url: stand.origin }])
+      await probe(tab.page, ({ readSession }) => readSession())
+      await tab.turns('live')
+    })
+
+    test('it does not come: the page stays, works by its own rules, and has it later', async () => {
+      const tab = await slowed()
+      await opened(tab)
+      let documents = 0
+      tab.page.on('request', (request) => {
+        if (request.isNavigationRequest()) documents += 1
+      })
+      expect(await probe(tab.page, ({ state }) => state())).toEqual({ is: 'off', isStarting: true })
+      tab.come(false)
+      await until(async () => (await probe(tab.page, ({ state }) => state().isStarting)) !== true, 'не начинается')
+      expect(names(await readsAfter(tab, () => write(tab), 500))).toEqual(LIVE.toSorted())
+      /* The guard asks four times whether the file is gone, and then would reload the tab. */
+      await Bun.sleep(2500)
+      expect(documents).toBe(0)
+      await tab.page.unroute(`**/${file}`)
+      await until(async () => (await tab.phase()) === 'live', 'соединение', 40_000)
+    })
+
+    test('«not yet» is told from «not here», and ends with the first connection or a refusal', async () => {
+      const starts = (tab: { page: Page }) => probe(tab.page, (own) => own.starts)
+      const live = await open()
+      expect(await starts(live)).toEqual([true, false])
+      stand.network.passStatus = 204
+      const refused = await open({ isOn: false })
+      await refused.turns('closed')
+      expect(await starts(refused)).toEqual([true, false])
+      expect(await probe(refused.page, ({ states }) => states)).toEqual(['off'])
+      stand.network.passStatus = undefined
+      const guest = await open({ user: null, isOn: false })
+      await until(async () => (await starts(guest)).length === 2, 'гость')
     })
   })
 

@@ -1,7 +1,7 @@
 /* A portal in its production build behind one address with the real gate and the real Centrifugo, as in the cluster:
    `/connection/*` goes to Centrifugo, the rest to the portal. The front is ours, so that a network can be bad. */
 
-import { cp } from 'node:fs/promises'
+import { cp, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { ServerWebSocket } from 'bun'
@@ -85,6 +85,8 @@ export async function startStand({ redis, build = {}, overlay, project = [], env
     itemStatus: undefined as number | undefined,
     /** The request for a pass hangs. */
     isPassSilent: false,
+    /** The session is read, and its answer waits for it. */
+    holdSession: undefined as Promise<void> | undefined,
     /** Reads of the portal fail, and nothing else does. */
     areReadsDown: false,
     /** Centrifugo runs with settings of before streams. */
@@ -132,6 +134,7 @@ export async function startStand({ redis, build = {}, overlay, project = [], env
         redirect: 'manual',
         signal: request.signal,
       }).catch(() => undefined)
+      if (url.pathname === '/api/auth/get-session') await network.holdSession
       if (!answer) return new Response(null, { status: 502 })
       const response = new Response(answer.body, answer)
       if (network.isKept) response.headers.delete('cache-control')
@@ -244,9 +247,19 @@ export async function startStand({ redis, build = {}, overlay, project = [], env
     return answer.body
   }
 
+  /** The file with the machinery of the tab and the SDK, known by a word of `src/realtime/client/ring.ts`. */
+  async function machinery(): Promise<string> {
+    const assets = join(dir, '.output/public/_nuxt')
+    for (const name of await readdir(assets)) {
+      if (name.endsWith('.js') && (await Bun.file(join(assets, name)).text()).includes('nuxt-stack:rang:')) return name
+    }
+    throw new Error('the machinery is in no file')
+  }
+
   return {
     kit,
     dir,
+    machinery,
     origin,
     links,
     network,

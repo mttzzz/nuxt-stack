@@ -4,7 +4,7 @@
 import type { Query } from '@tanstack/vue-query'
 
 import { applied, type Difference, type State, stateOf, textOf } from '../difference.ts'
-import { NO_STATE, STATE_HEADER } from '../protocol.ts'
+import { NO_STATE, STATE_HEADER } from '../headers.ts'
 
 /** Taken apart only when the first difference comes. */
 type Answer = { name: string; text: string } | { name: string; state: State }
@@ -21,6 +21,11 @@ function stateBy(answer: Answer): State | undefined {
 }
 const textBy = (answer: Answer): string => ('state' in answer ? textOf(answer.state) : answer.text)
 
+function wordsOf({ headers }: Response): { way?: string | undefined; name?: string | undefined } {
+  const [way, name] = (headers.get(STATE_HEADER) ?? '').split(' ')
+  return { way, name }
+}
+
 /** As if the server had sent the whole. */
 function response(text: string, url: string, sent?: Headers): Response {
   const headers = new Headers(sent)
@@ -30,6 +35,8 @@ function response(text: string, url: string, sent?: Headers): Response {
 }
 
 export interface Kept {
+  /** A whole answer with its state: the next read brings what has changed since. */
+  take: (query: Query, url: string, answer: Response) => Promise<void>
   /** Sends the read with the state the tab has, and returns the whole answer, whatever the server has sent. */
   read: (query: Query, url: string, send: (state?: string) => Promise<Response>) => Promise<Response>
   /** A difference that has come in a message. `true`: a read of the query that begins in this very task is answered from here, without a
@@ -58,7 +65,18 @@ export function createKept(): Kept {
     if (known.size > ADDRESSES_MAX) known.delete(known.keys().next().value!)
   }
 
+  async function take(query: Query, url: string, answer: Response): Promise<void> {
+    const { way, name } = wordsOf(answer)
+    if (way !== 'whole' || name === undefined) return
+    try {
+      keep(query, url, { name, text: await answer.text() })
+    } catch {
+      /* The read was given up; whoever has asked hears of it from the answer itself. */
+    }
+  }
+
   return {
+    take,
     push(query, difference) {
       for (const [url, former] of answers.get(query) ?? []) {
         const state = former && stateBy(former)
@@ -86,17 +104,10 @@ export function createKept(): Kept {
       if (isPushed && former) return response(textBy(former), url)
       if (former === undefined && known?.has(url)) return send()
       const answer = await send(former?.name ?? NO_STATE)
-      const [way, name] = (answer.headers.get(STATE_HEADER) ?? '').split(' ')
+      const { way, name } = wordsOf(answer)
       if (name === undefined) return answer
       if (way === 'whole') {
-        answer
-          .clone()
-          .text()
-          .then(
-            (text) => keep(query, url, { name, text }),
-            /* The read was given up; whoever has asked hears of it from the answer itself. */
-            () => {},
-          )
+        void take(query, url, answer.clone())
         return answer
       }
       if (way === 'same' && former?.name === name) return response(textBy(former), url, answer.headers)

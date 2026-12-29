@@ -5,7 +5,10 @@ import { CancelledError, type Query, type QueryClient, type QueryFunction } from
 
 import { describeFailure, isOutage } from '../../errors/index.ts'
 import type { LabelsOf } from '../sums.ts'
-import { isLiveQuery, isSeenHidden, pauseOf } from './live.ts'
+import type { EarlyRead } from './early.ts'
+import { isLiveQuery } from './is-live.ts'
+import { isSeenHidden, pauseOf } from './live.ts'
+import { isShownAhead } from './shown-ahead.ts'
 import { sums } from './sums.ts'
 
 /* What comes together is one read. */
@@ -53,6 +56,9 @@ export class Unread {
     this.hasRows = hasRows
   }
 }
+/** Of a read that has failed, or whose answer tells so. */
+const failureOf = ({ status, error, data }: Pick<Query['state'], 'status' | 'error' | 'data'>) =>
+  status === 'error' ? { error } : data instanceof Unread ? data : undefined
 const hasData = ({ state: { data } }: Query): boolean => (data instanceof Unread ? data.hasRows : data !== undefined)
 
 interface Read {
@@ -86,10 +92,8 @@ export interface Rereads {
   /** Something live on the screen is known to be old and has not been read since: an open connection does not prove that a page can read.
    *  A change that still waits for its turn does not count. */
   isBehind: () => boolean
-  /** The page has got its first answer, or asks for nothing. */
-  firstRead: () => Promise<void>
-  /** Ends with the reads that are under way now, whatever becomes of them; `undefined`: nothing is being read. */
-  underWay: () => Promise<unknown> | undefined
+  /** A read that has left before anybody watched, under way or over. The answer of such a one is told to what comes back. */
+  takeOver: (query: Query, read: Pick<EarlyRead, 'startedAt'>) => Leaving
   /** The person looks at the page again. */
   back: () => void
   /** Old from now on, but not read before somebody shows them again. */
@@ -112,10 +116,6 @@ export interface Rereads {
 function readAgain(client: QueryClient, due: ReadonlySet<Query>): void {
   void client.invalidateQueries({ predicate: (query) => due.has(query) }, { cancelRefetch: false })
 }
-
-/* The screen already shows what the server has not confirmed yet: an answer from before it would take that back. */
-export const isShownAhead = (client: QueryClient): boolean =>
-  client.isMutating({ predicate: ({ options }) => options.onMutate !== undefined }) > 0
 
 const isWatched = (): boolean => document.visibilityState !== 'hidden'
 
@@ -220,6 +220,31 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
     })
   }
 
+  function begin(query: Query, startedAt: number, known: Partial<Read>): Leaving {
+    lastRead += 1
+    const read: Read = {
+      endedAt: Number.NEGATIVE_INFINITY,
+      rest: REST_MS,
+      isOwing: false,
+      isPart: false,
+      ...known,
+      number: lastRead,
+      startedAt,
+    }
+    reads.set(query, read)
+    let rest = 0
+    const own: Leaving = {
+      query,
+      isCaused: caused.delete(query),
+      setRest(ms) {
+        read.rest = rest = Math.max(rest, ms)
+      },
+    }
+    follow(query, own)
+    heedCancel(query, read)
+    return own
+  }
+
   const stopReads = cache.subscribe((event) => {
     if (event.type === 'removed') {
       reads.delete(event.query)
@@ -234,12 +259,7 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
     }
     if (event.type !== 'updated') return
     const { query, action } = event
-    const failure =
-      action.type === 'error'
-        ? action
-        : action.type === 'success' && action.data instanceof Unread
-          ? action.data
-          : undefined
+    const failure = action.type === 'error' || action.type === 'success' ? failureOf(query.state) : undefined
     const at = now()
     const read = reads.get(query)
     if (action.type === 'fetch') {
@@ -253,26 +273,8 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
         owe(query)
         changed()
       }
-      lastRead += 1
-      let rest = 0
-      const started: Read = {
-        endedAt: read?.endedAt ?? Number.NEGATIVE_INFINITY,
-        rest: read?.rest ?? REST_MS,
-        number: lastRead,
-        startedAt: at,
-        isOwing: isOwing && !isPart && hasData(query),
-        isPart,
-      }
-      reads.set(query, started)
       /* The library calls `queryFn` right after this event. */
-      follow(query, {
-        query,
-        isCaused: caused.delete(query),
-        setRest(ms) {
-          started.rest = rest = Math.max(rest, ms)
-        },
-      })
-      heedCancel(query, started)
+      begin(query, at, { ...read, isOwing: isOwing && !isPart && hasData(query), isPart })
     } else if (failure === undefined && action.type === 'success' && action.manual !== true && read) {
       read.endedAt = at
       if (!read.isPart) {
@@ -412,24 +414,11 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
       void client.refetchQueries({ predicate: (one) => one === query }, { cancelRefetch: false })
     },
     isBehind: () => owed.size > 0,
-    firstRead: () =>
-      new Promise((resolve) => {
-        const isAnswered = (): boolean => {
-          const queries = cache.getAll()
-          return queries.length === 0 || queries.some(hasData)
-        }
-        if (isAnswered()) resolve()
-        const stopWaiting = cache.subscribe(() => {
-          if (!isAnswered()) return
-          stopWaiting()
-          resolve()
-        })
-      }),
-    underWay() {
-      const own = cache
-        .getAll()
-        .flatMap(({ state, promise }) => (state.fetchStatus === 'fetching' && promise ? [promise] : []))
-      return own.length === 0 ? undefined : Promise.allSettled(own)
+    takeOver(query, { startedAt }) {
+      const { state } = query
+      const failure = failureOf(state)
+      if (failure && isOutage(failure.error) && query.isActive()) owe(query)
+      return begin(query, startedAt, { endedAt: state.dataUpdatedAt })
     },
     back() {
       backAt = now()

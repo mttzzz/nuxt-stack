@@ -6,7 +6,7 @@ import { H3, type H3Event } from 'nitro/h3'
 import { defineAuthenticatedEventHandler, defineSessionPlugin } from '../../src/access/server/index.ts'
 import { createKept } from '../../src/realtime/client/kept.ts'
 import type { Difference } from '../../src/realtime/difference.ts'
-import { STATE_HEADER } from '../../src/realtime/protocol.ts'
+import { STATE_HEADER } from '../../src/realtime/headers.ts'
 
 /* Both halves: the wrapper of `/access` on a real h3 app, and what the tab does with its answers. */
 

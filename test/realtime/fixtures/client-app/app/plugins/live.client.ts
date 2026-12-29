@@ -4,6 +4,7 @@ import {
   joinStream,
   type Position,
   provideRealtime,
+  type RealtimeState,
   reviveRealtime,
   seedRealtime,
   realtimeSteps,
@@ -20,6 +21,8 @@ const probe = {
   applied: [] as number[],
   rang: [] as number[],
   states: [] as string[],
+  /** Whether `off` was still said of a page that starts, at each change. */
+  starts: [] as boolean[],
   notices: [] as string[],
   keys: 0,
   phase: () => realtimeSteps().at(-1)?.phase,
@@ -104,7 +107,11 @@ export default defineNuxtPlugin((nuxtApp) => {
     },
   )
   const state = useRealtimeState()
-  watch(state, (next) => probe.states.push(next.is), { immediate: true, flush: 'sync' })
+  function noteState({ is, isStarting = false }: RealtimeState): void {
+    if (probe.states.at(-1) !== is) probe.states.push(is)
+    if (probe.starts.at(-1) !== isStarting) probe.starts.push(isStarting)
+  }
+  watch(state, noteState, { immediate: true, flush: 'sync' })
 
   if (location.search.includes('seeded')) {
     void $fetch('/api/positions').then((positions) => {

@@ -5,10 +5,13 @@ import { effectScope, type EffectScope, shallowRef } from 'vue'
 
 import { directReads } from '../../src/errors/direct-reads.ts'
 import { createQueryClient } from '../../src/query/index.ts'
+import { noteReads } from '../../src/realtime/client/early.ts'
 import { trustConnection } from '../../src/realtime/client/freshness.ts'
+import { isLiveQuery } from '../../src/realtime/client/is-live.ts'
 import { followLists } from '../../src/realtime/client/lists.ts'
-import { isLiveQuery, isMadeOf } from '../../src/realtime/client/live.ts'
+import { isMadeOf } from '../../src/realtime/client/live.ts'
 import { createRereads, type Rereads } from '../../src/realtime/client/rereads.ts'
+import { firstRead, underWay } from '../../src/realtime/client/rest.ts'
 import { liveLists } from '../../src/tables/live-lists.ts'
 import { type InfiniteRowsOptions, type ListPage, useInfiniteRows } from '../../src/tables/rows.ts'
 import { startPage } from './client-page.ts'
@@ -44,7 +47,7 @@ beforeEach(() => {
   })
   rereads = createRereads(client, page.clock)
   trustConnection(client, { isSure: () => false, isComing: () => false, isReturning: () => false })
-  stopLists = followLists(client, rereads)
+  stopLists = followLists(client, { goesOn: rereads.goesOn, takeOver: rereads.takeOver })
   rows = Array.from({ length: 500 }, (_, at) => ({ id: 500 - at, title: `row ${String(500 - at)}` }))
   asked = []
   takes = 0
@@ -82,6 +85,7 @@ function open(options: Partial<Options> = {}) {
   )!
   return { list, query, scope }
 }
+const reading = () => underWay(client.getQueryCache()).length > 0
 const mark = (table = 'claims') => rereads.mark((query) => isMadeOf(query, table))
 const lose = () => rereads.mark(isLiveQuery, { isLoss: true, isAtOnce: true })
 const change = (id: number, title = 'changed') => {
@@ -119,10 +123,10 @@ describe('the opening', () => {
     takes = 1000
     const { list } = open()
     void list.refresh()
-    void rereads.firstRead().then(() => (isAnswered = true))
-    expect(rereads.underWay()).toBeDefined()
+    void firstRead(client.getQueryCache()).then(() => (isAnswered = true))
+    expect(reading()).toBe(true)
     await page.pass(3000)
-    expect([isAnswered, rereads.underWay()]).toEqual([false, undefined])
+    expect([isAnswered, reading()]).toEqual([false, false])
     /* The strip asks for it, not the tab. */
     await page.pass(120_000)
     expect(asked).toHaveLength(1)
@@ -144,6 +148,63 @@ describe('the opening', () => {
     await page.pass(60_000)
     expect(asked).toEqual(['all 0+50', 'all 0+50!'])
     expect(list.rows.value[0]?.title).toBe('changed')
+  })
+})
+
+describe('followed only after its first request has left', () => {
+  let stopNoting: () => void
+  beforeEach(() => {
+    stopLists()
+    stopNoting = noteReads(client)
+  })
+  const followAll = () => {
+    stopNoting()
+    stopLists = followLists(client, { goesOn: rereads.goesOn, takeOver: rereads.takeOver })
+  }
+  const standsFor = () => client.getQueryCache().getAll()[0]!
+
+  test('one that has been read is not read again, and hears from then on', async () => {
+    const { list } = open()
+    void list.refresh()
+    const startedAt = Date.now()
+    await page.pass(1000)
+    followAll()
+    await page.pass(60_000)
+    expect(asked).toEqual(['all 0+50?'])
+    expect(rereads.startedAt(standsFor())).toBeWithin(startedAt - 1000, startedAt + 1000)
+
+    change(500)
+    mark()
+    await page.pass(60_000)
+    expect(asked).toEqual(['all 0+50?', 'all 0+50!'])
+    expect(list.rows.value[0]?.title).toBe('changed')
+  })
+
+  test('one that is being read is waited for, and a change meanwhile is read after it', async () => {
+    takes = 1000
+    const { list } = open()
+    void list.refresh()
+    await page.pass(500)
+    followAll()
+    expect(reading()).toBe(true)
+    change(500)
+    mark()
+    await page.pass(60_000)
+    expect(asked).toEqual(['all 0+50?', 'all 0+50!'])
+    expect(list.rows.value[0]?.title).toBe('changed')
+  })
+
+  test('one that has failed: the screen is behind until it is read', async () => {
+    fails = down()
+    const { list } = open()
+    void list.refresh()
+    await page.pass(1000)
+    followAll()
+    expect(rereads.isBehind()).toBe(true)
+    fails = undefined
+    void list.retry()
+    await page.pass(1000)
+    expect(rereads.isBehind()).toBe(false)
   })
 })
 

@@ -6,7 +6,7 @@
 
 import type { Query, QueryClient, QueryObserverOptions } from '@tanstack/vue-query'
 
-import { isLive } from './live.ts'
+import { isLive } from './is-live.ts'
 
 export interface Trust {
   /** Whatever has changed since the last read of the query, the tab would have heard. */
@@ -48,12 +48,15 @@ export function trustConnection(client: QueryClient, { isSure, isComing, isRetur
   /* oxlint-disable-next-line typescript/no-unsafe-type-assertion */
   const original = client.defaultQueryOptions.bind(client) as unknown as Defaulted
   const trusting: Defaulted = (options) => {
-    /* oxlint-disable-next-line no-underscore-dangle -- the library's own sign that nothing is left to be done */
-    if (options._defaulted) return original(options)
     const full = original(options)
+    /* oxlint-disable-next-line no-underscore-dangle -- the library's own sign that nothing is left to be done */
+    if (!options._defaulted) trust(full)
+    return full
+  }
+  function trust(full: QueryObserverOptions): void {
     const { staleTime } = full
-    if (!isLive(full.meta) || full.meta?.outside !== undefined || staleTime === 'static') return full
-    return Object.assign(full, {
+    if (!isLive(full.meta) || full.meta?.outside !== undefined || staleTime === 'static') return
+    Object.assign(full, {
       staleTime(query: Query) {
         const own = staleTimeOf(staleTime, query) ?? 0
         return isSure(query) && own !== 'static' ? Math.max(own, TRUSTED_MS) : own
@@ -65,8 +68,9 @@ export function trustConnection(client: QueryClient, { isSure, isComing, isRetur
   /* oxlint-disable-next-line typescript/no-unsafe-type-assertion */
   client.defaultQueryOptions = trusting as unknown as typeof client.defaultQueryOptions
 
-  /* For the inspection of pages: from now on a read has to say what it is made of. */
-  Reflect.set(client, Symbol.for('nuxt-stack:live'), true)
+  /* What is on the screen already goes on with the options it has: the observer and whoever has made it hold the same object. */
+  const shown = client.getQueryCache().getAll()
+  for (const options of new Set(shown.flatMap(({ observers }) => observers.map((one) => one.options)))) trust(options)
 
   return () => {
     const asked = [...postponed]

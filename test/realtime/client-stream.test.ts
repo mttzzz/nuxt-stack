@@ -156,6 +156,56 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     until(async () => (await turn(page, id)).shown === n, `frame ${String(n)}`)
   const phase = (page: Page) => page.evaluate(`window.probe.phase()`)
 
+  describe('joined before the machinery has come', () => {
+    /** Its file waits for `come`. */
+    async function slowed() {
+      const { promise, resolve: come } = Promise.withResolvers<void>()
+      const file = await stand.machinery()
+      const { page, context } = await stand.openTab(browser, {
+        path: '/?seeded',
+        isOn: false,
+        prepare: (own) => own.route(`**/${file}`, (route) => promise.then(() => route.continue())),
+      })
+      contexts.push(context)
+      return { page, come }
+    }
+
+    test('it waits, and each joining before it is told of its end', async () => {
+      const [id, gone] = [`early-${engine}`, `gone-early-${engine}`]
+      const { page, come } = await slowed()
+      const from0 = stand.network.asked.length
+      await follow(page, id)
+      await follow(page, gone)
+      await page.evaluate(`window.probe.turns['${gone}'].leave()`)
+      for (const n of from(1, 3)) await write(id, n)
+      await follow(page, id)
+      expect((await turn(page, id)).events).toEqual(['snapshot empty', 'snapshot of a part', 'taken'])
+      come()
+      await until(async () => (await turn(page, id)).events.at(-1) === 'joined', 'joined')
+      await write(id, 4)
+      await shows(page, id, 4)
+      expect(await turn(page, id)).toMatchObject({ frames: 1 })
+      expect((await turn(page, gone)).events).toEqual(['snapshot empty'])
+      const passes = stand.network.asked.slice(from0).filter((path) => path.endsWith('/pass'))
+      expect(passes).toEqual([`/api/turn/${id}/pass`])
+      /* The way out that was given before still leads out. */
+      await page.evaluate(`window.probe.turns['${id}'].leave()`)
+      await write(id, 5)
+      await Bun.sleep(300)
+      expect((await turn(page, id)).shown).toBe(4)
+    })
+
+    test('the person has signed out meanwhile: it is closed', async () => {
+      const id = `early-out-${engine}`
+      const { page, come } = await slowed()
+      await follow(page, id)
+      await page.context().clearCookies()
+      await page.evaluate(`window.probe.readSession()`)
+      await until(async () => (await turn(page, id)).events.at(-1) === 'closed', 'closed')
+      come()
+    })
+  })
+
   test('whoever has no right hears nothing and does not ask again; whoever has hears it', async () => {
     const id = `of-owner-${engine}`
     const [owner, stranger] = [await open(`owner-${engine}`), await open()]

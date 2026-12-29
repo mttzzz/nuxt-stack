@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
+import { afterEach, beforeEach, expect, jest, spyOn, test } from 'bun:test'
 
 import { type QueryClient, type QueryMeta, QueryObserver } from '@tanstack/vue-query'
 
@@ -200,6 +200,28 @@ test('a read that had left before the moment is repeated after it', async () => 
   void client.refetchQueries({ queryKey: ['today'] })
   await page.pass(10 * SECOND)
   expect(taken().map(({ at }) => at > MINUTE)).toEqual([false, true])
+})
+
+test('answers from before the watch: read at their moment, and at once when that has passed in between', async () => {
+  for (const stop of stops.splice(0)) stop()
+  show('today', nextHour)
+  await page.pass(SECOND)
+  const watch = () => stops.push(watchUntil(client, rereads, page.clock, () => ahead))
+  watch()
+  await page.pass(HOUR + 5 * SECOND)
+  expect(taken()).toHaveLength(2)
+
+  /* It answers on the last second of the hour, and is watched on the first one of the next. */
+  stops.pop()!()
+  await page.pass(HOUR - (page.clock.now() - start - HOUR) - 500)
+  /* The library notes the time of an answer by the clock of the computer. */
+  jest.setSystemTime(page.clock.now())
+  void client.refetchQueries({ queryKey: ['today'] })
+  await page.pass(SECOND)
+  expect(taken()).toHaveLength(1)
+  watch()
+  await page.pass(6 * SECOND)
+  expect(taken()).toHaveLength(1)
 })
 
 test('a function that throws takes the moment from its own query alone', async () => {

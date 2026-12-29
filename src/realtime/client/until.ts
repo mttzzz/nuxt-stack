@@ -18,6 +18,8 @@ const AGAIN_MS = 60_000
 /* A timer stands still while a computer sleeps, and the clock of the server becomes known later: the moment is looked at again. */
 const TICK_MS = 60_000
 
+const minuteOf = (at: number): number => Math.floor(at / 60_000)
+
 /** `ahead`: how far the clock of the server is ahead of ours. Returns how to stop. */
 export function watchUntil(
   client: QueryClient,
@@ -61,6 +63,17 @@ export function watchUntil(
     if (over.size > 0) reading.mark((query) => over.has(query), { amongMs })
     arm()
   }
+
+  /* Answers from before. `until` that counts from now, «the next midnight», is asked later than the answer came: if a minute has begun in between,
+     its moment may be over. */
+  for (const query of client.getQueryCache().getAll()) {
+    const { data, dataUpdatedAt } = query.state
+    if (data === undefined) continue
+    ask(query)
+    const end = ends.get(query)
+    if (end !== undefined && minuteOf(dataUpdatedAt) !== minuteOf(now())) ends.set(query, Math.min(end, dataUpdatedAt))
+  }
+  arm()
 
   const stopReads = client.getQueryCache().subscribe((event) => {
     const { query, type } = event

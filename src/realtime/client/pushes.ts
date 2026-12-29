@@ -11,7 +11,8 @@ import { covers, isBefore } from '../place.ts'
 import { CHANNEL_HEADER, JOIN_HEADER, PUSH, type Push, REREAD_HEADER } from '../protocol.ts'
 import type { Connection } from './connection.ts'
 import type { Kept } from './kept.ts'
-import { type Clock, isShownAhead, type Rereads } from './rereads.ts'
+import type { Clock, Rereads } from './rereads.ts'
+import { isShownAhead } from './shown-ahead.ts'
 
 /* A pod that has not written the change itself hears of it by its next look, a quarter of a second at most; twice that for a busy one. */
 const LOOK_MS = 500

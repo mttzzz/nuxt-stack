@@ -22,14 +22,20 @@ afterEach(() => {
 })
 
 /** A page with the query, and how often it was read. */
-function open({ outside, ...options }: { staleTime?: number; refetchOnReturn?: boolean; outside?: string } = {}): {
+function open({
+  outside,
+  isLate = false,
+  ...options
+}: { staleTime?: number; refetchOnReturn?: boolean; outside?: string; isLate?: boolean } = {}): {
   show: () => void
   reads: () => number
 } {
   setSystemTime(START)
   client = createQueryClient({ staleTime: 0, refetchOnReturn: true, retries: 0, ...options })
   client.mount()
-  stops.push(trustConnection(client, { isSure: () => true, isComing: () => false, isReturning: () => false }))
+  const trust = () =>
+    stops.push(trustConnection(client, { isSure: () => true, isComing: () => false, isReturning: () => false }))
+  if (!isLate) trust()
   let count = 0
   const queryFn = () => Promise.resolve((count += 1))
   const show = (): void => {
@@ -40,6 +46,7 @@ function open({ outside, ...options }: { staleTime?: number; refetchOnReturn?: b
     )
   }
   show()
+  if (isLate) trust()
   return { show, reads: () => count }
 }
 
@@ -61,6 +68,14 @@ test('a return and a page opened again read nothing for ten minutes, then once',
   await comeBack(11)
   expect(reads()).toBe(2)
   await comeBack(12)
+  expect(reads()).toBe(2)
+})
+
+test('what was on the screen before the connection is trusted like the rest', async () => {
+  const { reads } = open({ isLate: true })
+  await comeBack(9)
+  expect(reads()).toBe(1)
+  await comeBack(11)
   expect(reads()).toBe(2)
 })
 

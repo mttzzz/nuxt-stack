@@ -4,7 +4,7 @@
 import type { H3Event } from 'nitro/h3'
 
 import { differenceOf, lengthOf, type Print, printOf, type State, stateOf, textOf } from './difference.ts'
-import { NO_STATE, STATE_HEADER } from './protocol.ts'
+import { NO_STATE, STATE_HEADER } from './headers.ts'
 
 /* An answer longer than this is sent as it is: to take it apart would hold the pod. */
 const LENGTH_MAX = 1_000_000

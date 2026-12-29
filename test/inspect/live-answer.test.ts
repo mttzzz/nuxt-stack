@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { STATE_HEADER } from '../../src/realtime/protocol.ts'
+import { STATE_HEADER } from '../../src/realtime/headers.ts'
 import { wholeAnswer } from '../../src/test/inspect/live/proof.ts'
 
 /* From the values of an answer the inspection chooses which rows to touch: a difference would show it one row, «the same» none. */
