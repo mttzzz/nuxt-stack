@@ -120,6 +120,22 @@ test.each<[string, string, string[]]>([
   await journal.close()
 })
 
+test("what live messages remember is the server's own, and is not taken back", async () => {
+  await journal.close()
+  await database.client.unsafe(`
+    drop schema if exists nuxt_stack_realtime cascade; create schema nuxt_stack_realtime;
+    create table nuxt_stack_realtime.reader (id int primary key, place text);
+    insert into nuxt_stack_realtime.reader values (1, 'a');
+  `)
+  journal = await openJournal(database.url)
+  await database.client`update nuxt_stack_realtime.reader set place = 'b'`
+  await database.client`insert into twins values ('два')`
+  expect((await journal.take()).map(({ table }) => table)).toEqual(['twins'])
+  expect(await database.client`select place from nuxt_stack_realtime.reader`).toEqual([{ place: 'b' }] as never)
+  await journal.close()
+  await database.client`drop schema nuxt_stack_realtime cascade`
+})
+
 test('оставленное `keep` живёт до `close`, а с ним уходит всё, вместе с триггерами', async () => {
   const before = await contents()
   await database.client`update owners set name = 'временно' where id = 'o1'`

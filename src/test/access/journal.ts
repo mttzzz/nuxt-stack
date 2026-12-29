@@ -79,14 +79,17 @@ const REMOVE = 'drop schema if exists nuxt_stack_access cascade'
    triggers do next.
 
    Of the pg-boss tables only the jobs themselves are here. The server creates queues on the first send and
-   will not do it a second time: revert them and it sends nothing more until it is restarted. */
+   will not do it a second time: revert them and it sends nothing more until it is restarted.
+
+   The log of changes and the place where the server has read it to are its own memory and move while a request is taken back: reverted, the
+   place would meet a newer one, and what has been told would be told again. */
 const INSTALL = `
 ${REMOVE};
 create schema nuxt_stack_access;
 create view nuxt_stack_access.tables as
   select c.oid::regclass as relation from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where c.relkind in ('r', 'p') and not c.relispartition and c.relpersistence <> 't'
-    and n.nspname !~ '^pg_' and n.nspname not in ('information_schema', 'nuxt_stack_access')
+    and n.nspname !~ '^pg_' and n.nspname not in ('information_schema', 'nuxt_stack_access', 'nuxt_stack_realtime')
     and (n.nspname <> 'pgboss' or c.relname = 'job');
 /* Tables whose primary key is one column: a record is found in them by its id. */
 create view nuxt_stack_access.keyed as

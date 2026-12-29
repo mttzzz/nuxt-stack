@@ -290,6 +290,8 @@ silent while the tab itself changes the person.
 - **Name every table the endpoint reads**: joins, relations of `db.query`, permission checks, the tables of a view. What is not named stays old on the screen:
   while the connection is on and nothing was missed, a live query is read for no other reason. Only data older than ten minutes are asked for anew on return to the
   tab or when the page is opened again. Its `staleTime` and `refetchOnReturn` hold without a connection; `refetchOnMount: 'always'` and `staleTime: 'static'` stay.
+- `meta` written over shared options (`useQuery({ ...historyQuery, meta: { ownFailure: true } })`) takes `live` away in silence: spread the former one,
+  `meta: { ...historyQuery.meta, ownFailure: true }`.
 - **`outside` is for an answer that is also made of what no message comes of**: a bank, another program, a file. The tables are heard as ever, but the answer is
   not trusted for ten minutes: it is read again as without live messages.
 - **A `GET` that writes a table it names wakes itself**: read, write, message, read. Let such a table say in `defineTables` why nobody hears of it, or move the write
