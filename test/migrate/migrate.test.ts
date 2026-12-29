@@ -8,6 +8,7 @@ import pgBossPackage from 'pg-boss/package.json' with { type: 'json' }
 
 import { pgBossSchema } from '../../src/jobs/migrate.ts'
 import { migrate, type MigrationStep } from '../../src/migrate/index.ts'
+import { realtimeSchema } from '../../src/realtime/changes/migrate.ts'
 import { openTestDatabase, reinstallPgBossSchema } from '../jobs/database.ts'
 
 /* The whole migrator, as in the rollout Job: real Postgres, real drizzle migrations, a single-file bundle. */
@@ -112,6 +113,51 @@ describe('порядок и лок', () => {
     } finally {
       process.env.POSTGRES_URL = saved
     }
+  })
+})
+
+describe('live messages', () => {
+  const NAMES = [
+    'KUBERNETES_SERVICE_HOST',
+    'HOSTSTACK_DB_BASE',
+    'NODE_ENV',
+    'NUXT_TEST_MODE',
+    'SENTRY_DISABLED',
+    'REALTIME_GATE_URL',
+    'REALTIME_GATE_KEY',
+  ]
+  const saved = NAMES.map((name) => [name, process.env[name]] as const)
+  const setEnv = (values: Record<string, string | undefined>): void => {
+    for (const name of NAMES) {
+      if (values[name] === undefined) delete process.env[name]
+      else process.env[name] = values[name]
+    }
+  }
+  afterEach(async () => {
+    setEnv(Object.fromEntries(saved))
+    await client`drop schema if exists nuxt_stack_realtime cascade`
+  })
+  const pod = { KUBERNETES_SERVICE_HOST: '10.0.0.1' }
+  const gate = { REALTIME_GATE_URL: 'http://gate.example.com', REALTIME_GATE_KEY: 'k' }
+  const isInstalled = async (): Promise<boolean> =>
+    (await client`select from pg_namespace where nspname = 'nuxt_stack_realtime'`).length > 0
+
+  it.each([
+    ['REALTIME_GATE_URL', { REALTIME_GATE_KEY: 'k' }],
+    ['REALTIME_GATE_KEY', { REALTIME_GATE_URL: gate.REALTIME_GATE_URL }],
+  ])('a deployed migrator without %s stops before the migrations', async (name, own) => {
+    setEnv({ ...pod, ...own })
+    await expect(run({ steps: [realtimeSchema()] })).rejects.toThrow(name)
+    expect([await notesExist(), await isInstalled()]).toEqual([false, false])
+  })
+
+  it.each([
+    ['a deployed one with both', { ...pod, ...gate }],
+    ['one of a test or of a lane without either', { ...pod, HOSTSTACK_DB_BASE: 'x' }],
+  ])('%s goes on', async (_name, env) => {
+    setEnv(env)
+    await run({ steps: [realtimeSchema()] })
+    expect([await notesExist(), await isInstalled()]).toEqual([true, true])
   })
 })
 

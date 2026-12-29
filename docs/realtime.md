@@ -41,6 +41,9 @@ export default defineNuxtConfig({
 | `REALTIME_GATE_KEY` | the key of this portal. An address without a key, or an address that is not one, stops the server from starting                        |
 | (ingress)           | the portal's host leads `/connection/` to Centrifugo ([what the cluster gives](realtime-gate.md#what-a-portal-needs-from-the-cluster)) |
 
+**The pod of the migrator needs both variables too,** and it often has a list of its own. In a deployment `realtimeSchema` stops without them, before the first migration: else the
+rollout would be green and no page live. To roll out before the gate exists give both the address and the key it will have: the pages work as with a gate that is down.
+
 ### 2. `server/realtime.ts`
 
 Without this file the build fails. The topics, what a portal tells beside changed rows, are listed once, in a type both sides import:
