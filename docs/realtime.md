@@ -45,6 +45,9 @@ export default defineNuxtConfig({
 **The pod of the migrator needs both variables too,** and it often has a list of its own. In a deployment `realtimeSchema` stops without them, before the first migration: else the
 rollout would be green and no page live. To roll out before the gate exists give both the address and the key it will have: the pages work as with a gate that is down.
 
+**A portal that leaves a socket of its own:** tabs opened before that rollout lose it and hear nothing new until they are reloaded (`/version` offers it, a forgotten tab
+reloads itself). Where that is too long, let the former socket live for one release more.
+
 ### 2. `server/realtime.ts`
 
 Without this file the build fails. The topics, what a portal tells beside changed rows, are listed once, in a type both sides import:
@@ -618,6 +621,9 @@ names the row, `['claims', id]`, is read again on joining, since the circle keep
 - **Tests with live messages belong outside the parallel crowd,** also with `settled(db)`: run them on their own (`--grep @serial`).
 - **A re-read may answer 204 or a difference.** A test that takes the body of such a request (`waitForResponse`, `route.fetch`) looks at `x-realtime-state` first,
   or at the page.
+- **A test that is not about live messages turns them off for its page:** `page.route('**/api/realtime/token', (route) => route.fulfill({ status: 204 }))`. It needs that if
+  it counts requests, fails a read once and presses «Повторить», or fails the next page of a list: the read after connecting, or a row a neighbouring test has written, comes in between.
+- A dispute over a field: type first, then change the row. A colleague's value written before the typing is in the field already.
 - Guards: `liveQueries`, `liveTables`, `liveReads`. One change costs one read for each query and each list that names the table: count the requests with `x-realtime-read`.
 
 ## What the inspection finds
