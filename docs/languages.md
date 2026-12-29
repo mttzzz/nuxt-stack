@@ -36,7 +36,9 @@ useHead({ htmlAttrs: { lang: locale } })
 - Write the texts of pages as `$t('orders.title')` from the first day, also with one language: the second one is then a file.
 - `language` is required: times are written by it (`en-US`: 2:05 PM), and `en` or `es-MX` are matched to our words by it.
 - `<UApp>` needs no `:locale`: Nuxt UI follows the module. It has one Spanish, that of Spain: weeks from Monday and a decimal comma, whatever stands in `language`. The filters of the
-  package pass the exact tag; to a `UCalendar` or a `UInputNumber` of your own give `:locale="localeProperties.language"` of `useI18n()`. A number field takes both `2.5` and `2,5`.
+  package pass the exact tag; to a `UCalendar` or a `UInputNumber` of your own give `:locale="localeProperties.language"` of `useI18n()`.
+- A number field takes the decimal separator of another habit: where a comma parts thousands, `2,5` is two and a half. Only before exactly three digits is it that of thousands:
+  `1,234`, and `0,500` too. The same with a dot where the comma is decimal.
 - Only the languages in `locales` are in the build.
 
 ## Add another
@@ -45,9 +47,9 @@ Add a line to `locales` and a file next to the first. The switch is `setLocale('
 The choice is kept in the cookie of the module, and a first visit takes the language of the browser. `detectBrowserLanguage: false` turns off both: the choice is forgotten on reload.
 
 The guard `messages` keeps the files together: the keys of all languages are the same, and a key written in the code exists. The module checks neither. It reads JSON files: where
-messages are also in code, in `i18n.config.ts` or in a component, it is silent about them.
+messages are also in code, in `i18n.config.ts` or in a component (`<i18n>`, `useI18n({ messages })`), it is silent about them.
 
-A language we do not have (`de`) works for your pages, and our words in it are English.
+A language we do not have (`de`) works for your pages. Our words in it are English, and days, numbers and the week are written its own way.
 
 Russian has three plural forms, and the module does not know the rule. Either give it `pluralRules.ru` in `i18n/i18n.config.ts`, or count with `Intl.PluralRules` yourself.
 Dates, sums and numbers: `Intl` with the language, not `$d` and `$n` with formats for each one.
@@ -64,11 +66,12 @@ Dates, sums and numbers: `Intl` with the language, not `$d` and `$n` with format
 
 In a portal without the module a text in Russian is taken for ours. With the module letters prove nothing:
 
-- **A refusal of the package** is said in the language of the page. The server sends it in the default language of the portal, for whoever reads the answer without a tab; the tab knows
-  it by the text or by `data.code`. A tab that has not loaded a part does not know its texts: a refusal of `/people` on a page without `definePeoplePolicy` stays in the default language.
-- **Your own text under a code of ours** (`STALE_RECORD`) stays yours.
-- **A text of your own** is shown when it is marked: `createAppError({ code: 'TRUCK_TAKEN', message: '…' })`, `forbiddenAppError('…')`. It is shown as the server has said it. For
-  several languages give the words to the tab by the code. The getter reads them anew at each refusal:
+- **A refusal of the package** is said in the language of the page. The server sends it in the default language of the portal, for whoever reads the answer without a tab, and the
+  tab knows it by the text itself. Where a text has values in it, the server names the word too, in `data.said`. During a rollout a server of a version before 3.27 does not: such
+  a refusal is then shown as the server has said it. A tab that has not loaded a part does not know its texts: a refusal of `/people` on a page without `definePeoplePolicy` stays in
+  the default language, and so does a file refused by its rule on a page without `/uploads/client`.
+- **A text of your own** is shown when it is marked: `createAppError({ code: 'TRUCK_TAKEN', message: '…' })`, `forbiddenAppError('…')`. It is shown as the server has said it, under a
+  code of ours too (`STALE_RECORD`, `UPLOAD_NOT_FOUND`). For several languages give the words to the tab by the code. The getter reads them anew at each refusal:
 
   ```ts
   export const failureText = createFailureText({
@@ -94,7 +97,7 @@ In your message files, under `stack.<part>.<word>`: the parts and the words are 
 { "stack": { "sign-in": { "codeHint": "Nothing yet? Look in Spam", "sentTo": "The code went to {0}" } } }
 ```
 
-`{0}` is the value of the word; a refusal with details has names, `{limitMb}`. The guard `messages` names a key the package does not have. A portal without the module, as before, uses props and dictionaries. The screens before the start and letters do not read your messages.
+`{0}` is the value of the word; a refusal has names, `{limitMb}`. The guard `messages` names a key the package does not have. A portal without the module, as before, uses props and dictionaries. The screens before the start and letters do not read your messages.
 
 ## Before the app starts
 
@@ -118,4 +121,5 @@ and the build of a portal with languages puts all of the listed ones in its plac
 - A word with a number takes its form from `plural` (`src/words/plural.ts`).
 - Without the module `src/words/inline.ts` writes the Russian words into the code before it is compiled, or a page would carry the whole dictionary of a part. It puts an expression in
   place of an expression and leaves alone what it does not know, so a word may stand anywhere. `test/words/inline.test.ts` runs the same source both ways.
-- A refusal goes into `refusals` of `errors`, by code: the tab always has them. One with values is a function of its `details`.
+- A refusal goes into `refusals` of `errors`: the tab always has them. One with values is a function of them, thrown by `createOwnError` with `said`: the name of the word and the
+  values. A text put together in the tab and kept on the screen goes through `keptSaid`.

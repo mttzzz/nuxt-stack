@@ -9,8 +9,10 @@
     "@nuxt/ui": "*",
     "@nuxtjs/i18n": "*",
     "@tanstack/vue-query": "*",
+    "drizzle-orm": "*",
     "nitro": "*",
     "nuxt": "*",
-    "tailwindcss": "*"
+    "tailwindcss": "*",
+    "zod": "*"
   }
 }

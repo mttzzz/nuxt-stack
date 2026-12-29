@@ -25,7 +25,7 @@ if (i18n !== undefined) useHead({ htmlAttrs: { lang: i18n.locale } })
       style="position: fixed; right: 0; bottom: 0; z-index: 9"
     >
       <button
-        v-for="code in ['en', 'ru', 'es']"
+        v-for="code in ['en', 'ru', 'es', 'gb', 'de']"
         :key="code"
         type="button"
         :data-testid="`to-${code}`"

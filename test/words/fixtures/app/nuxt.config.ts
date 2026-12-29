@@ -5,6 +5,9 @@ const LOCALES = [
   { code: 'en', language: 'en-US', file: 'en.json' },
   { code: 'ru', language: 'ru-RU', file: 'ru.json' },
   { code: 'es', language: 'es-MX', file: 'es.json' },
+  { code: 'gb', language: 'en-GB', file: 'gb.json' },
+  /* The package has no words in it. */
+  { code: 'de', language: 'de-DE', file: 'de.json' },
 ]
 const locales = LOCALES.filter(({ code }) => listed.split(',').includes(code))
 

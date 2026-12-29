@@ -17,7 +17,16 @@ let url: string
 beforeAll(async () => {
   dir = await installFixture({
     fixture: join(import.meta.dir, 'fixtures/app'),
-    project: ['@iconify-json', '@internationalized', '@nuxt', '@nuxtjs', '@tanstack', 'tailwindcss'],
+    project: [
+      '@iconify-json',
+      '@internationalized',
+      '@nuxt',
+      '@nuxtjs',
+      '@tanstack',
+      'drizzle-orm',
+      'tailwindcss',
+      'zod',
+    ],
   })
   /* It does not take port 0. */
   const probe = Bun.serve({ port: 0, fetch: () => new Response() })

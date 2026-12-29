@@ -8,6 +8,7 @@ import { PAGE_UNREACHABLE_EVENT } from '../../src/deploy-guard/events.ts'
 import { failures, version } from '../../src/test/inspect/steps/failures.ts'
 import { WINDOWS } from '../../src/test/inspect/visit.ts'
 import { openWindow } from '../../src/test/inspect/window.ts'
+import signIn from '../../src/words/sign-in/en.ts'
 import { engines } from '../errors/helpers/browsers.ts'
 import { type Portal, startPortal } from './portal.ts'
 
@@ -30,8 +31,8 @@ let guessing: Portal
 let russian: Portal
 beforeAll(async () => {
   ;[portal, open, english, guessing, russian] = await Promise.all([
-    startPortal('en,ru,es'),
-    startPortal('en,ru,es', { FIXTURE_OPEN: '1' }),
+    startPortal('en,ru,es,de'),
+    startPortal('en,ru,es,gb,de', { FIXTURE_OPEN: '1' }),
     startPortal('en'),
     startPortal('en,ru,es', {
       FIXTURE_OPEN: '1',
@@ -142,8 +143,9 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
   test('a refusal of Better Auth is said by its code', async () => {
     await tab('es')
+    let message = signIn.refusals.EMAIL_NOT_ALLOWED
     await page.route('**/api/send', (route) =>
-      route.fulfill({ status: 403, json: { code: 'EMAIL_NOT_ALLOWED', message: 'We don’t have this email address' } }),
+      route.fulfill({ status: 403, json: { code: 'EMAIL_NOT_ALLOWED', message } }),
     )
     await page.goto(`${portal.origin}/auth/signin`)
     await page.getByLabel('Correo electrónico').fill('user@example.com')
@@ -152,6 +154,11 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       .getByRole('alert')
       .getByText('Este correo no está registrado. Revise si hay un error o pida acceso al administrador')
       .waitFor()
+
+    /* A hook of the project under the same code has its own words. */
+    message = 'Drivers sign in through the app'
+    await page.keyboard.press('Enter')
+    await page.getByRole('alert').getByText(message).waitFor()
   })
 
   test('our refusals are in the language of the page, those of the project in its own words, the rest is technical', async () => {
@@ -168,7 +175,8 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     expect(await said('own')).toBe('Der Name ist vergeben')
     expect(await said('coded')).toBe('Truck 7 is taken')
     expect(await said('borrowed')).toBe('Reload the route sheet')
-    expect(await said('damaged')).toBe('El archivo «a.pdf» está dañado o no es PNG o PDF')
+    expect(await said('search')).toBe('Pick a depot first')
+    expect(await said('file')).toBe('Scan the page again')
     expect(await said('unmarked')).toBe('No se guardó')
     expect(await said('russian')).toBe('No se guardó')
 
@@ -225,12 +233,34 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     await page.getByRole('checkbox', { name: 'Select row 1', exact: true }).click()
     await page.getByText('Selected: 1').waitFor()
 
-    /* A dot stays a dot, and a comma is taken for one. */
     await page.getByRole('button', { name: 'Miles from 1,234.5' }).click()
     const from = page.getByRole('spinbutton', { name: 'From' })
-    await from.fill('')
-    await from.pressSequentially('2.5')
-    await page.getByRole('button', { name: 'Apply' }).click()
+    const left = async (): Promise<string> => {
+      await page.getByRole('spinbutton', { name: 'To' }).focus()
+      /* The field writes its number once more in the next frame: nobody types that fast. */
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      return from.inputValue()
+    }
+    const typed = async (text: string): Promise<string> => {
+      await from.selectText()
+      await from.pressSequentially(text)
+      return left()
+    }
+    expect(await typed('2.5')).toBe('2.5')
+    /* A comma out of another habit; before three digits it is that of thousands. */
+    expect(await typed('2,5')).toBe('2.5')
+    expect(await typed('1234,56')).toBe('1,234.56')
+    expect(await typed('-0,25')).toBe('-0.25')
+    expect(await typed('1,234,5')).toBe('12,345')
+    expect(await typed('1,234.5')).toBe('1,234.5')
+    /* Once read, the comma is the field's own and says nothing. */
+    expect(await typed('1,234')).toBe('1,234')
+    await from.press('End')
+    await from.press('Backspace')
+    expect(await left()).toBe('123')
+    await from.selectText()
+    await from.pressSequentially('2,5')
+    await from.press('Enter')
     await sees('from 2.5')
 
     await to('ru')
@@ -253,6 +283,23 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     await page.getByRole('button', { name: 'Hoy', exact: true }).click()
     await page.getByTestId('asked').getByText('"dayFrom":"2026-12-29","dayTo":"2026-12-29"').waitFor()
 
+    /* The calendar is at one with the presets about today, the clock of the person says the day before. */
+    await page.getByRole('button', { name: 'Quitar el filtro Day' }).click()
+    await page.getByRole('button', { name: 'Agregar filtro' }).click()
+    await page.getByTestId('mega-filter-option-day').click()
+    const marked = page.locator('.period [data-slot=cellTrigger]:not([data-outside-view]) .today')
+    await marked.waitFor()
+    expect(await marked.innerText()).toBe('29')
+    const looks = (day: string) =>
+      page
+        .locator('.period [data-slot=cellTrigger]:not([data-outside-view])')
+        .getByText(day, { exact: true })
+        .first()
+        .evaluate((element) => [getComputedStyle(element).color, getComputedStyle(element).fontWeight])
+    expect(await looks('28')).toEqual(await looks('27'))
+    expect(await looks('29')).not.toEqual(await looks('27'))
+    expect(await page.locator('.period [data-slot=cellTrigger][tabindex="0"]').innerText()).toBe('29')
+
     await page.goto(`${portal.origin}/list?state=free`)
     await sees('No se encontró nada')
     await page.getByRole('button', { name: 'Borrar la búsqueda y los filtros' }).waitFor()
@@ -260,6 +307,33 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     await sees('Hay un error en esta búsqueda. Borre la búsqueda y los filtros.')
     await to('en')
     await sees('Something is wrong with this search. Clear the search and filters.')
+    expect(problems).toEqual([])
+  })
+
+  test('an empty list says so in the present language', async () => {
+    await tab()
+    await page.route('**/api/trucks*', (route) =>
+      route.fulfill({ json: { data: [], nextCursor: null, totalItems: 0 } }),
+    )
+    await page.goto(`${portal.origin}/list`)
+    await sees('Nothing here yet')
+    await to('es')
+    await sees('Todavía no hay nada aquí')
+  })
+
+  test('a language the package does not have: our words are English, days and numbers are its own', async () => {
+    await tab('de')
+    await page.goto(`${portal.origin}/list?dayFrom=2026-12-01&milesMin=1234.5`)
+    await sees('Showing 50 of 12.363')
+    await sees('from 1.12.2026')
+    await page.getByRole('button', { name: 'Miles from 1.234,5' }).click()
+    const from = page.getByRole('spinbutton', { name: 'From' })
+    await from.selectText()
+    await from.pressSequentially('2.5')
+    await from.press('Enter')
+    await sees('from 2,5')
+    await page.getByRole('button', { name: 'Day from 1.12.2026' }).click()
+    expect(await page.locator('[data-slot=headCell]').first().innerText()).toMatch(/^m/iu)
     expect(problems).toEqual([])
   })
 
@@ -283,9 +357,17 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     await sees('No puede bloquearse a sí mismo', 'people')
     await sees('El archivo «b.png» pesa más de 1 MB', 'file')
     await page.getByRole('button', { name: 'Tema oscuro' }).waitFor()
+    /* The server refuses by the same rule, in its own language. */
+    await page.evaluate(() => refuse('ticket'))
+    await failure.getByText('El archivo «c.txt» no sirve aquí. Se permite: PNG o PDF').waitFor()
+    await to('ru')
+    await failure.getByText('Файл «c.txt» не подходит: нужен PNG или PDF').waitFor()
+    await to('es')
     await page.route('**/storage', (route) => route.abort())
     await page.evaluate(() => upload())
     await failure.getByText('El archivo «a.png» no se subió. Inténtelo de nuevo').waitFor()
+    await to('en')
+    await failure.getByText('The file “a.png” didn’t upload. Try again').waitFor()
     expect(problems).toEqual([])
   })
 
@@ -310,8 +392,8 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       .waitFor()
     await sees('Нельзя заблокировать себя', 'people')
     await sees('Файл «a.txt» не подходит: нужен PNG или PDF', 'file')
-    await page.evaluate(() => refuse('damaged'))
-    await page.getByTestId('failure').getByText('the server says it in the default language').waitFor()
+    await page.evaluate(() => refuse('ticket'))
+    await page.getByTestId('failure').getByText('Файл «c.txt» не подходит: нужен PNG или PDF').waitFor()
     await page.goto(`${russian.origin}/auth/signin`)
     await page.getByLabel('Электронная почта', { exact: true }).fill('user@example.com')
     await page.getByRole('button', { name: 'Получить код', disabled: false }).waitFor()
@@ -403,7 +485,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       ['ru', 'Загрузка', 'обновите страницу'],
       ['es', 'Cargando', 'actualícela'],
       /* A cookie of a language the portal has dropped. */
-      ['de', 'Loading', 'reload the page'],
+      ['fr', 'Loading', 'reload the page'],
     ] as const
 
     test.each(LOADING)('cookie %s: the loading screen', async (language, label, link) => {
@@ -439,11 +521,27 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
   })
 
+  test('of two kinds of English the page is drawn in the one the browser names', async () => {
+    const drawnIn = async (accepted: string): Promise<string | undefined> => {
+      const headers = { accept: 'text/html', 'accept-language': accepted }
+      const html = await (await fetch(`${open.origin}/auth/signin`, { headers })).text()
+      return /<html[^>]*\blang="(?<code>\w+)"/u.exec(html)?.groups?.code
+    }
+    expect(await drawnIn('en-GB,en;q=0.9')).toBe('gb')
+    expect(await drawnIn('en-US,en-GB;q=0.9')).toBe('en')
+    expect(await drawnIn('en-AU,en-GB;q=0.9')).toBe('en')
+    await tab(undefined, open, 'en-GB')
+    await page.goto(`${open.origin}/auth/signin`)
+    await page.locator('.shine').waitFor()
+    expect(await page.locator('html').getAttribute('lang')).toBe('gb')
+    expect(problems).toEqual([])
+  })
+
   describe('sign-in as ready HTML', () => {
     test.each<[string | undefined, string, string, string, (() => Portal)?]>([
       [undefined, 'en-US', 'Get a code', 'Email'],
       ['es', 'en-US', 'Obtener un código', 'Correo electrónico'],
-      ['de', 'en-US', 'Get a code', 'Email'],
+      ['fr', 'en-US', 'Get a code', 'Email'],
       /* The first visit: the module takes the browser's language, and the page has to be drawn in it. */
       [undefined, 'ru-RU', 'Получить код', 'Электронная почта'],
       [undefined, 'fr-FR', 'Get a code', 'Email'],
