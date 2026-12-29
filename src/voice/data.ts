@@ -7,7 +7,7 @@ import { computed, type MaybeRefOrGetter, onScopeDispose, toValue, watch } from 
 
 import { timeoutSignal } from '../errors/index.ts'
 import { useOperation } from '../operations/client.ts'
-import { voiceKeys } from './client.ts'
+import { useVoiceSummary, voiceKeys } from './client.ts'
 import { type InboxMessage, type InboxPage, LIVE, type NewsPage, type VoiceLaunch, type VoiceState } from './types.ts'
 
 interface Options {
@@ -53,6 +53,7 @@ export interface InboxSelection {
 }
 
 export function useVoiceInbox(selection: MaybeRefOrGetter<InboxSelection>) {
+  const summary = useVoiceSummary()
   return useInfiniteQuery({
     queryKey: computed(() => [...voiceKeys.inbox, toValue(selection).state, toValue(selection).search]),
     queryFn: ({ pageParam, signal, queryKey }) => {
@@ -68,7 +69,7 @@ export function useVoiceInbox(selection: MaybeRefOrGetter<InboxSelection>) {
     },
     initialPageParam: 0,
     getNextPageParam: (last) => last.next,
-    meta: { live: [LIVE.messages] },
+    meta: computed(() => ({ live: [LIVE.messages, ...(summary.data.value?.live ?? [])] })),
   })
 }
 

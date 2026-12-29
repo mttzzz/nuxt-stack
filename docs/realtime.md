@@ -245,7 +245,8 @@ the drizzle table, the key in `defineTables` and the name in `meta.live`.
     ([one for a database](#not-promised)).
 - A table given up stays in the list with a sentence (or `drop function nuxt_stack_realtime."claims" cascade`); the whole part goes by `drop schema … cascade`.
 - **The package's own parts.** `/voice` and `/telegram/link` are live once the portal has `stack.realtime` and the migrator has the step: not in `defineTables` or
-  `circles`, and their `changed` is not needed. `/avatars` says nothing by itself: ``changed: (owner) => realtime.tell(`user/${owner}`, 'profile')``, with
+  `circles`, and their `changed` is not needed. What `people` and `audiences` of `defineVoice` ask is the portal's: name those tables in its `live`, as in
+  `meta.live`. `/avatars` says nothing by itself: ``changed: (owner) => realtime.tell(`user/${owner}`, 'profile')``, with
   `profile: Changed` in `Topics`. A portal that watches no table of its own calls `realtimeSchema()` without `tables` and leaves `tables` and `db` out.
 
 ## When rights change
