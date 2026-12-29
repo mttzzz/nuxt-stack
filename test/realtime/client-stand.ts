@@ -85,6 +85,8 @@ export async function startStand({ redis, build = {}, overlay, project = [], env
     itemStatus: undefined as number | undefined,
     /** The request for a pass hangs. */
     isPassSilent: false,
+    /** The session is read, and its answer waits for it. */
+    holdSession: undefined as Promise<void> | undefined,
     /** Reads of the portal fail, and nothing else does. */
     areReadsDown: false,
     /** Centrifugo runs with settings of before streams. */
@@ -132,6 +134,7 @@ export async function startStand({ redis, build = {}, overlay, project = [], env
         redirect: 'manual',
         signal: request.signal,
       }).catch(() => undefined)
+      if (url.pathname === '/api/auth/get-session') await network.holdSession
       if (!answer) return new Response(null, { status: 502 })
       const response = new Response(answer.body, answer)
       if (network.isKept) response.headers.delete('cache-control')

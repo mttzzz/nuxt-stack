@@ -31,7 +31,7 @@ import { createPlace } from './place.ts'
 import { createProof, type Proof } from './proof.ts'
 import { createPushes } from './pushes.ts'
 import { CLOCK, createRereads, type Leaving } from './rereads.ts'
-import { underWay } from './rest.ts'
+import { underWay, wait } from './rest.ts'
 import { ringOnce } from './ring.ts'
 import { OFF, state } from './state.ts'
 import { sums } from './sums.ts'
@@ -324,11 +324,24 @@ export function startMachine({ queries, session, handlers, plain, url, headers }
   /* The session is no query and names no table: whatever was missed may have been of the person himself. Asked for past the cookie of Better
      Auth, which keeps it as it was minutes ago. `amongMs`: many tabs have come to it at one moment, and ask within so long. */
   let asking: ReturnType<typeof setTimeout> | undefined
+  /** Ends with the last question, whatever became of it. */
+  let asked: Promise<unknown> = Promise.resolve()
+  /** What the last pass has said. */
+  let known: string | undefined
   function askWho(amongMs = 0): void {
     asking ??= setTimeout(() => {
       asking = undefined
-      void session.value.refetch({ query: { disableCookieCache: true } })
+      asked = Promise.allSettled([session.value.refetch({ query: { disableCookieCache: true } })])
     }, Math.random() * amongMs)
+  }
+
+  /** The person as the server has read him for a pass. One question about him may be on its way already, and answer it. */
+  async function meet(who: string, own: Proof): Promise<void> {
+    saidAt = CLOCK.now()
+    known = who
+    await Promise.race([asked, wait(ASKED_MAX_MS)])
+    const user = userOf(session.value)
+    if (user && proof === own && known === who && nameOfPerson(user) !== who) askWho()
   }
 
   const strange = new Set<Circle>()
@@ -539,11 +552,7 @@ export function startMachine({ queries, session, handlers, plain, url, headers }
     connection = createConnection(
       {
         turned: living.turned,
-        passed(who) {
-          saidAt = CLOCK.now()
-          const user = userOf(session.value)
-          if (user && nameOfPerson(user) !== who) askWho()
-        },
+        passed: (who) => void meet(who, proving),
         heard: living.heard,
         joined: proving.joined,
         left: proving.left,

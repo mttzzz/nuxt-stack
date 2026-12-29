@@ -64,6 +64,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     stand.network.isCaptive = false
     stand.network.isPassSilent = false
     stand.network.areReadsDown = false
+    stand.network.holdSession = undefined
     await stand.set({ delays: {} })
     await Promise.all(contexts.splice(0).map((context) => context.close()))
     await until(() => stand.links.size === 0, 'все соединения закрыты')
@@ -1005,6 +1006,48 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await tab.knows()
       await Bun.sleep(1000)
       expect(tab.asked()).toBe(1)
+    })
+
+    describe('a pass that is answered before the session that has been asked for', () => {
+      const passes = () => stand.network.asked.filter((path) => path === '/api/realtime/token').length
+
+      test('says what that answer says too: not asked for again', async () => {
+        const tab = await watched()
+        await tab.grant()
+        const { promise, resolve } = Promise.withResolvers<void>()
+        stand.network.holdSession = promise
+        const before = passes()
+        await stand.call('disconnect', { user: tab.user })
+        await until(() => tab.asked() === 1 && passes() > before, 'сеанс и пропуск спрошены')
+        await tab.turns('live')
+        await Bun.sleep(500)
+        expect(tab.asked()).toBe(1)
+        resolve()
+        await tab.knows()
+        await Bun.sleep(500)
+        expect(tab.asked()).toBe(1)
+      })
+
+      test('has read newer rights than it: asked for once more', async () => {
+        const tab = await watched()
+        const { promise, resolve } = Promise.withResolvers<void>()
+        stand.network.holdSession = promise
+        await stand.call('move', { user: tab.user, join: [], leave: [] })
+        await until(() => tab.asked() === 1, 'сеанс спрошен')
+        await Bun.sleep(200)
+        await tab.grant()
+        const before = passes()
+        await probe(tab.page, ({ revive }) => revive())
+        stand.cut()
+        await until(() => passes() > before, 'пропуск')
+        await tab.turns('live')
+        await Bun.sleep(300)
+        expect(tab.asked()).toBe(1)
+        stand.network.holdSession = undefined
+        resolve()
+        await tab.knows()
+        expect(tab.asked()).toBe(2)
+      })
     })
 
     test('nothing in it has changed: nothing is read for it', async () => {
