@@ -185,6 +185,8 @@ const BUTTONS =
 
 /** Inspects the open dialog: space, words, colors in both themes, numbers, dates; then submits its form. */
 async function inspectDialog(window: InspectWindow, name: string, usual: ReadonlySet<string>): Promise<Finding[]> {
+  /* It may load what it shows, and unlike a page it has had no time for that: judged at once, its placeholder stands for ever. */
+  if (!(await window.call('isReady'))) await window.ready()
   const found = await window.call('measure', 'open')
   for (const theme of ['light', 'dark'] as const) {
     await window.call('setTheme', theme)

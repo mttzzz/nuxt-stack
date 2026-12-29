@@ -347,6 +347,15 @@ const WRITES: Record<string, Acted> = {
       </div>`)
     },
   },
+  '/dialog-stuck': {
+    step: 'кнопки',
+    rule: 'вечная загрузка',
+    html: page('Акты сверки', '<button id="open">Показать акты</button><div id="place"></div>'),
+    script: () =>
+      kit.popover(
+        '<div role="dialog" aria-label="Акты"><ul aria-busy="true" style="width:200px;height:80px"></ul></div>',
+      ),
+  },
   '/pale-dialog': {
     step: 'кнопки',
     rule: 'не прочесть',
@@ -700,6 +709,21 @@ export const ACTED_CORRECT: Record<string, { html: string; script?: () => unknow
           kit.show('said', 'Не удалось сохранить')
         })
       }),
+  },
+  /* The dialog opens with a placeholder and gets what it shows a moment later. */
+  '/ok-dialog-loads': {
+    html: page('Договоры клиента', '<button id="open">Показать договоры</button><div id="place"></div>'),
+    script: () => {
+      kit.popover(
+        '<div role="dialog" aria-label="Договоры"><ul aria-busy="true" style="width:200px;height:80px"></ul></div>',
+      )
+      kit.on('open', 'click', () =>
+        setTimeout(
+          () => kit.show('place', '<div role="dialog" aria-label="Договоры"><p>Договоров нет.</p></div>'),
+          1_500,
+        ),
+      )
+    },
   },
   '/ok-search-kept': {
     html: '<main></main>',
