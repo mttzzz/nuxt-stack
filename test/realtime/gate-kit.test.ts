@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterAll, beforeAll, expect, setDefaultTimeout, spyOn, test } from 'bun:test'
 
 import { type RealtimeKit, startRealtime } from '../../src/realtime/gate/kit.ts'
 import { ask, KEYS, REDIS } from './gate-helpers.ts'
@@ -31,6 +31,38 @@ test('a node is killed and started again on its own port, the gate too', async (
   await kit.gateProcess.start()
   expect(await ask(kit, 'token', { user: '1', circles: [], seconds: 60 })).toMatchObject({ status: 200 })
 })
+
+const neighbour = ({ url }: Request): Response =>
+  new Response(null, { status: new URL(url).pathname.startsWith('/api/') ? 401 : 200 })
+
+/* The port was free when it was chosen; somebody else is there by the time the program listens. */
+test.each(['CENTRIFUGO_HTTP_SERVER_PORT', 'CENTRIFUGO_HTTP_SERVER_INTERNAL_PORT', 'PORT'])(
+  'a port taken at the last moment (%s) is changed for another',
+  async (variable) => {
+    const { spawn } = Bun
+    let stranger: { port: number; stop: () => unknown } | undefined
+    const spy = spyOn(Bun, 'spawn').mockImplementation(((
+      command: string[],
+      options: { env: Record<string, string> },
+    ) => {
+      const port = options.env[variable]
+      /* A kit of a neighbour: healthy, and with a key of its own. */
+      if (port !== undefined) {
+        stranger ??= Bun.serve({ hostname: '127.0.0.1', port: Number(port), fetch: neighbour }) as never
+      }
+      return spawn(command, options)
+    }) as never)
+    try {
+      const small = await startRealtime({ portals: KEYS })
+      expect(await ask(small, 'token', { user: '1', circles: [], seconds: 60 })).toMatchObject({ status: 200 })
+      expect([small.gate, small.nodes[0]!.url]).not.toContain(`http://127.0.0.1:${String(stranger!.port)}`)
+      await small.stop()
+    } finally {
+      spy.mockRestore()
+      stranger?.stop()
+    }
+  },
+)
 
 test('without Redis there is one node with its own memory', async () => {
   const small = await startRealtime({ portals: KEYS })

@@ -7,6 +7,7 @@ import { join } from 'node:path'
 
 import { $ } from 'bun'
 
+import { freePort } from '../../../src/realtime/gate/free-port.ts'
 import { until } from '../../../src/test/inspect/wait.ts'
 
 /* PgBouncer and what it needs beyond a slim image of Debian or Ubuntu. */
@@ -38,12 +39,6 @@ async function fetched(): Promise<string> {
     await rm(own, { recursive: true, force: true })
   }
   return root
-}
-
-function freePort(): number {
-  const probe = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } })
-  probe.stop(true)
-  return probe.port
 }
 
 export interface Pooler {

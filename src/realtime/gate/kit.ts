@@ -7,6 +7,8 @@ import { join } from 'node:path'
 
 import type { Subprocess } from 'bun'
 
+import { onFreePorts } from './free-port.ts'
+
 /** The image for the cluster is of the same version: `centrifugo/centrifugo:v6.10.6`. */
 export const CENTRIFUGO_VERSION = '6.10.6'
 const SHA256 = 'c268d2a0afd5e9633aa48e460346c33b50d99a066d803bc79ba0eec8209fc26d'
@@ -88,23 +90,13 @@ export async function centrifugoProgram(): Promise<string> {
   return program
 }
 
-function freePort(): number {
-  const probe = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } })
-  probe.stop(true)
-  return probe.port
-}
-
 const local = (port: number): string => `http://127.0.0.1:${String(port)}`
 
-async function answers(url: string, child: Subprocess, output: () => string): Promise<void> {
+async function whenUp({ url, isUp }: ProcessOptions, child: Subprocess, output: () => string): Promise<void> {
   const deadline = Date.now() + START_MS
   for (;;) {
-    /* oxlint-disable-next-line no-await-in-loop -- asked until it answers */
-    const isUp = await fetch(url).then(
-      ({ ok }) => ok,
-      () => false,
-    )
-    if (isUp) return
+    /* oxlint-disable-next-line no-await-in-loop -- asked until it is up */
+    if (await isUp(output()).catch(() => false)) return
     if (child.exitCode !== null || Date.now() > deadline) throw new Error(`${url} не отвечает:\n${output()}`)
     /* oxlint-disable-next-line no-await-in-loop */
     await Bun.sleep(20)
@@ -115,10 +107,12 @@ interface ProcessOptions {
   command: string[]
   env: Record<string, string>
   url: string
-  health: string
+  /** Asked for what only this very process can answer: where its port has been taken, a neighbour's health is as good as its own. */
+  isUp: (output: string) => Promise<boolean>
 }
 
-async function run({ command, env, url, health }: ProcessOptions): Promise<KitProcess> {
+async function run(options: ProcessOptions): Promise<KitProcess> {
+  const { command, env, url } = options
   let child: Subprocess<'ignore', 'pipe', 'pipe'>
   let output = ''
   async function start(): Promise<void> {
@@ -129,7 +123,7 @@ async function run({ command, env, url, health }: ProcessOptions): Promise<KitPr
       const decoder = new TextDecoder()
       for await (const chunk of stream) output = (output + decoder.decode(chunk, { stream: true })).slice(-20_000)
     }
-    await answers(health, child, () => output)
+    await whenUp(options, child, () => output)
   }
   await start()
   return {
@@ -211,8 +205,7 @@ export async function startRealtime({
     await Promise.all(processes.map((started) => started.kill()))
   }
 
-  async function node(): Promise<{ port: number; api: number; process: KitProcess }> {
-    const [port, api] = [freePort(), freePort()]
+  async function node(port: number, api: number): Promise<{ port: number; api: number; process: KitProcess }> {
     const started = await run({
       command: [program, '-c', CENTRIFUGO_CONFIG],
       env: {
@@ -228,43 +221,48 @@ export async function startRealtime({
         GOMAXPROCS: '2',
       },
       url: local(port),
-      health: `${local(api)}/health`,
+      isUp: async () => {
+        const headers = { 'x-api-key': apiKey, 'content-type': 'application/json' }
+        return (await fetch(`${local(api)}/api/info`, { method: 'POST', headers, body: '{}' })).ok
+      },
     })
     processes.push(started)
     return { port, api, process: started }
   }
 
   try {
-    const nodes = await Promise.all(redis === undefined ? [node()] : [node(), node()])
+    const nodes = await Promise.all(Array.from({ length: redis === undefined ? 1 : 2 }, () => onFreePorts(2, node)))
     const [url, api] = await Promise.all([share(nodes.map(({ port }) => port)), share(nodes.map((each) => each.api))])
     closers.push(url.close, api.close)
 
-    const port = freePort()
-    const gateProcess = await run({
-      command: [process.execPath, join(import.meta.dir, 'main.ts')],
-      env: {
-        PORT: String(port),
-        GATE_CENTRIFUGO_URL: local(api.port),
-        GATE_CENTRIFUGO_KEY: apiKey,
-        GATE_CENTRIFUGO_NODES: String(nodes.length),
-        GATE_TOKEN_SECRET: tokenSecret,
-        GATE_PAIRS: pairs.join(' '),
-        GATE_STREAMS: Object.entries(streams)
-          .map(([name, mib]) => `${name}:${String(mib)}`)
-          .join(' '),
-        ...Object.fromEntries(
-          Object.entries(portals).map(([name, own]) => [
-            `GATE_KEY_${name.toUpperCase().replaceAll('-', '_')}`,
-            [own]
-              .flat()
-              .map((key) => sha256(key))
-              .join(','),
-          ]),
-        ),
-      },
-      url: local(port),
-      health: `${local(port)}/health/ready`,
-    })
+    const gateProcess = await onFreePorts(1, (port) =>
+      run({
+        command: [process.execPath, join(import.meta.dir, 'main.ts')],
+        env: {
+          PORT: String(port),
+          GATE_CENTRIFUGO_URL: local(api.port),
+          GATE_CENTRIFUGO_KEY: apiKey,
+          GATE_CENTRIFUGO_NODES: String(nodes.length),
+          GATE_TOKEN_SECRET: tokenSecret,
+          GATE_PAIRS: pairs.join(' '),
+          GATE_STREAMS: Object.entries(streams)
+            .map(([name, mib]) => `${name}:${String(mib)}`)
+            .join(' '),
+          ...Object.fromEntries(
+            Object.entries(portals).map(([name, own]) => [
+              `GATE_KEY_${name.toUpperCase().replaceAll('-', '_')}`,
+              [own]
+                .flat()
+                .map((key) => sha256(key))
+                .join(','),
+            ]),
+          ),
+        },
+        url: local(port),
+        isUp: async (output) =>
+          output.includes(`порт ${String(port)},`) && (await fetch(`${local(port)}/health/ready`)).ok,
+      }),
+    )
     processes.push(gateProcess)
     return {
       gate: gateProcess.url,
