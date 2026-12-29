@@ -28,7 +28,7 @@ const list = useList<OrderRow>({
   filters,
   cacheKey: () => session.user?.id,
 })
-onOrderChanged(() => void list.refreshHead()) // the project's event
+onOrderChanged(() => void list.refreshHead()) // the project's event; with `stack.realtime` say `live` instead
 
 const columns: DataTableColumn<OrderRow>[] = [
   { accessorKey: 'createdAt', header: createSortableHeader(list, 'createdAt', 'Дата'), meta: { width: '150px' } },
@@ -121,7 +121,43 @@ It needs `@nuxt/ui` and an `id` on every row. What limits the list by the page r
   halfway.
 - **For tests:** scroll `getByRole('region', { name: 'Заказы' })` (`caption`), a row is `tr[data-index]`, the new-rows pill is the «Новых: 3» button.
 
-A project on vue-query reaches a list with `invalidateQueries` through a query that only re-reads it. The key goes under what the project
+<a id="live-rows"></a>
+
+## Live rows
+
+With [`stack.realtime`](realtime.md) a list names the tables its endpoint reads, in the words of [`meta.live`](realtime.md#queries-name-their-tables), or says in a
+sentence why it is not live. A changed row is then on the screen by itself; the project sends no event and calls no `refreshHead`.
+
+```ts
+const claims = useList<Claim>({
+  route: useRoute(),
+  router: useRouter(),
+  url: '/api/claims',
+  defaultSort: { by: 'createdAt', order: 'desc' },
+  live: ['claims', 'partners'],
+  every: 5, // as beside `meta.live`: not more often than once in 5 s
+})
+const month = useInfiniteRows<Task>({
+  url: '/api/tasks',
+  query: () => ({ from: first.value, to: last.value }),
+  live: () => [{ table: 'tasks', days: [first.value, last.value] }], // a getter: the days follow the choice
+})
+```
+
+- **A change is a quiet refresh:** the loaded rows are read anew, those deep in the list keep their places, new ones wait under «Новых: 1», the selection and what is
+  being typed in a row stay. When it is read, how often, what a loss, a hidden tab or a lost right mean is the same as for a query, and so is
+  [the read after connecting](realtime.md#queries-name-their-tables).
+- **Without a connection** a list lives as without `live`: no read on a return to the tab. One thing is added: after a `useMutation` that has succeeded it is read
+  again.
+- **The person's own edit:** the message about it waits for the end of the quiet window (`updateRow`, `suspendInvalidation`) and costs one read. It is never thrown
+  away, even with `drop: true`: it cannot be told from a colleague's.
+- **A read that has failed** is told by the strip, which asks again, as before. A change that has not been read because of it is also read half a minute later, so a
+  list with `ownFailure` catches up too.
+- **In `<KeepAlive>`** a list out of sight reads nothing, and reads once when it is shown again if something has changed.
+- **The options of a select** need no `live`: with `openRef` they are read each time it opens. The name on the chip of a filter stays until the page is opened again.
+- **A query of your own that only calls `refreshHead`** (below) is needless when `meta.live` was all it was for: with both each change is read twice.
+
+Without live messages a project on vue-query reaches a list with `invalidateQueries` through a query that only re-reads it. The key goes under what the project
 invalidates:
 
 ```ts
@@ -278,7 +314,7 @@ dateRangeWhere(orders.createdAt, { ...bounds, kind: { moment: tz } })
 
 - **`useRoute` — from Nuxt**, not from `vue-router`: the latter already shows the other route while you are leaving the page.
 - **The page calls the first load of `useInfiniteRows`** (`onMounted(rows.refresh)`): it reads nothing by itself. It catches changes of `url` and `query` on its own.
-- **Echo of your own edit**: after `updateRow` an event waits 0.7 s and reads the head once. If you are sure it is only yours, `suspendInvalidation(700, { drop: true })` discards it; someone else's edit in this window will stay unnoticed until the next event.
+- **Echo of your own edit**: after `updateRow` an event waits 0.7 s and reads the head once. If you are sure it is only yours, `suspendInvalidation(700, { drop: true })` discards it (not what [`live`](#live-rows) hears); someone else's edit in this window will stay unnoticed until the next event.
 - **Request deadline — 20 s** for everything: retries and body. Only time on screen counts: in a hidden tab a retry waits for the return, and the deadline waits with it. There is only one first-page request at a time: the next one waits for it to end, but after the selection changes no longer than 3 s, and it does not wait out the retry pause of the previous selection (a custom `request` has its own retries and pauses).
 - **After a failure, loading more stays silent** until `retry()`. A silent refresh deep in the list updates rows but does not clear the next-page failure.
 - **A silent refresh near the top starts the list over** from the first page: rows below it will be loaded from its cursor. Deep in the list, new ones wait in `pendingHeadCount`.

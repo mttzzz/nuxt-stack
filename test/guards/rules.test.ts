@@ -92,6 +92,8 @@ const egress = (...rules: string[]): Changes =>
 const SCREEN = 'app/pages/screen.vue'
 const screen = (markup: string): Changes => ({ [SCREEN]: `<template>\n  ${markup}\n</template>\n` })
 
+const LIST_IMPORT =
+  "import { type List, useInfiniteRows, useInfiniteRows as rowsOf, useList } from '@mttzzz/nuxt-stack/tables'\n"
 /** A portal with live messages, and a file of its reads. */
 const live = (reads: string): Changes => ({
   ...edit('nuxt.config.ts', '  stack: {\n', '  stack: {\n    realtime: true,\n'),
@@ -1288,11 +1290,29 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
     ["queryFn: () => 1, meta: { live: [{ table: 'orders', days }] }", 'orders says of no change which day it is of'],
     ["queryFn: () => 1, meta: { live: [{ table: 'notice', days }] }", 'notice says of no change which day it is of'],
     ["queryFn: () => 1, refetchInterval: 5000, meta: { live: ['orders'] }", 'refetchInterval beside live'],
-  ].map(([read = '', says = '']) => ({
-    rule: 'every read names its tables, or a sentence says why not',
-    changes: live(`export const orders = (id: string) => queryOptions({ ${read} })\n`),
-    says,
-  })),
+  ]
+    .map(([read = '', says = '']) => ({
+      rule: 'every read names its tables, or a sentence says why not',
+      changes: live(`export const orders = (id: string) => queryOptions({ ${read} })\n`),
+      says,
+    }))
+    .concat(
+      [
+        [
+          "useList<{ done: () => void; more: () => void }>({ url: '/api/orders' })",
+          "orders.ts:2: live: ['orders'] — the tables",
+        ],
+        ['useInfiniteRows({ url, query: () => ({ live: 1 }) })', "live: ['orders'] — the tables"],
+        ['rowsOf({ url })', "live: ['orders'] — the tables"],
+        ["useList({ url, live: '' })", 'live is empty'],
+        ["useList({ url, live: ['orders', 'admins'] })", 'admins tells nobody of its changes'],
+        ["useList({ url, live: () => [{ table: 'orders', days: days.value }] })", 'orders says of no change which day'],
+      ].map(([call = '', says = '']) => ({
+        rule: 'every read names its tables, or a sentence says why not',
+        changes: live(`${LIST_IMPORT}export const list = () => ${call}\n`),
+        says,
+      })),
+    ),
   liveReads: [
     {
       rule: 'where readers share a run, their sessions are read together',
@@ -2381,6 +2401,22 @@ it.each([
   [
     'made elsewhere',
     "queryOptions({ queryFn: () => 1, meta: { live } })\nqueryOptions({ queryFn: () => 1, meta: liveOf('orders') })",
+  ],
+  [
+    'a list that names its tables, says why not, or takes it from its caller',
+    `${LIST_IMPORT}useList<Row>({ url, live: ['orders', ['orders', id]] })
+useList({ url, live: () => [{ table: 'orders', of: circle.value }] })
+useInfiniteRows({ url, live: 'the archive never changes' })
+const useAppList = ({ live, ...rest }: Options) => useList({ url, live, page: rest.page })
+const useOwnList = (options: Options) => useList({ route, ...options })
+const useSame = (options: Options) => useList(options)
+const { live } = list.useList({ url })
+// useList({ url })
+`,
+  ],
+  [
+    'a composable of the project with the same name',
+    'const useList = (options: object) => options\nuseList({ url })\n',
   ],
   [
     'a type and a word',

@@ -37,6 +37,8 @@ const QUIET_MS = 2_000
 const READ_MS = 10_000
 /* Other tabs of the walk touch rows, and this page reads again because of them. */
 const ALONE_MS = 30_000
+/* So many reads caused by messages while nobody changes anything: what was told before may still cause one, and a second that repeats it. */
+const ITSELF = 3
 const UNTOLD = 'сервер стенда не рассказывает об изменениях таблиц, смотрите его журнал'
 const CUT = 'связь вкладки оборвалась во время проверки'
 /* Rows asked about one at a time: where the messages do not name them, and where the tab has not heard. */
@@ -50,6 +52,8 @@ interface Answer {
   urls: Set<string>
   /** Every value in the bodies. */
   shown: Set<string>
+  /** Tables the query names and its own request writes to: through which route. */
+  written: Map<string, string>
 }
 interface Pair {
   answer: Answer
@@ -195,32 +199,36 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
       routes: new Set(responses.map((response) => response.headers()[ROUTE_HEADER]!)),
       urls: new Set(responses.map((response) => response.url())),
       shown,
+      written: new Map(),
     }
   }
 
   async function madeOf({ routes }: Pick<Answer, 'routes'>, asked: Reads) {
     const words = new Map<string, string>()
     const unheard = new Map<string, string>()
+    const written = new Map<string, string>()
     let isKnown = true
     for (const route of routes) {
       const by = (through: string | undefined): string =>
         `${route}${through === undefined ? '' : `, функция ${through}`}`
       for (const text of asked[route] ?? []) {
-        const { words: found, unwatched, notes } = await tables.madeOf(text)
+        const { words: found, unwatched, written: changed, notes } = await tables.madeOf(text)
+        for (const word of changed) written.set(word, route)
         for (const note of notes) report.notes.add(`${route}: ${note}`)
         if (notes.length > 0) isKnown = false
         for (const [word, through] of found) if (tables.watched.has(word)) words.set(word, by(through))
         for (const [name, through] of unwatched) if (excused.has(name)) unheard.set(name, by(through))
       }
     }
-    return { words, unheard, isKnown }
+    return { words, unheard, written, isKnown }
   }
 
   /** The tables the server has read against what the query names; answers with the named that are not read. */
   async function compare(window: InspectWindow, page: string, answer: Answer, asked: Reads): Promise<string[]> {
     const { read, routes } = answer
     const named = new Set(read.live.map(tableOf))
-    const { words, unheard, isKnown } = await madeOf(answer, asked)
+    const { words, unheard, written, isKnown } = await madeOf(answer, asked)
+    for (const [word, route] of written) if (named.has(word)) answer.written.set(word, route)
     let missing = [...words.keys()].filter((word) => !named.has(word))
     let silent = [...unheard.keys()]
     if (missing.length > 0 || silent.length > 0) {
@@ -239,7 +247,7 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
       report.seen.push({ page, finding: ofRequest('живая страница читает таблицу без сообщений', key, what) })
     }
     for (const word of missing) {
-      const what = `её читает ${words.get(word)!}: изменится — страница не узнает; впишите в meta.live`
+      const what = `её читает ${words.get(word)!}: изменится — страница не узнает; впишите в live`
       report.seen.push({ page, finding: ofRequest('таблица не названа в live', `${word} ← ${nameOf(read)}`, what) })
     }
     if (words.size === 0 || !isKnown) return []
@@ -416,8 +424,9 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
 
   /** What the page reads, what the server has asked for it, and what it says of that. */
   async function look(window: InspectWindow, page: string, role: string): Promise<Look | undefined> {
-    const isNew = ({ key }: LiveRead): boolean => {
-      const id = ofRequest('', `${role} ${key}`).kind
+    /* Two lists of one address may name different tables. */
+    const isNew = ({ key, live }: LiveRead): boolean => {
+      const id = ofRequest('', `${role} ${key} ${JSON.stringify(live)}`).kind
       if (proven.has(id)) return false
       proven.add(id)
       return true
@@ -452,6 +461,23 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
     return named.length === 0 ? undefined : { answers, named }
   }
 
+  /** A `GET` that writes a table its query names: read, changed, told, read again. A write that changes nothing, or only what is noise, does not
+   *  do it, so what the tab does is what counts. */
+  async function wakes(window: InspectWindow, page: string, { read, urls, written }: Answer): Promise<void> {
+    if (written.size === 0) return
+    window.heard.length = 0
+    await until(() => window.call('rereadAlone', read.hash), READ_MS)
+    /* What this read has written was told before the mark, if it is told at all. */
+    if ((await hasAll(window)) && !window.heard.some(({ word }) => written.has(word))) return
+    window.caused.length = 0
+    const own = (): number => window.caused.filter(({ url }) => urls.has(url)).length
+    if (!(await until(() => own() >= ITSELF, READ_MS))) return
+    for (const [word, route] of written) {
+      const what = `в неё пишет сам ${route}: прочитали, изменилась, читаем снова, и так без конца; уберите запись из GET`
+      report.seen.push({ page, finding: ofRequest('страница будит сама себя', `${word} ← ${nameOf(read)}`, what) })
+    }
+  }
+
   /** `cookies`: those the tab has come with. */
   async function proveRows(
     window: InspectWindow,
@@ -475,6 +501,7 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
     await rows.inTurn(async () => {
       /* While it waited, a right of the person may have stood changed. */
       if (!(await isWhole())) await openAgain()
+      for (const answer of answers) await wakes(window, page, answer)
       const pairs = (
         await Promise.all(
           named.map(async ({ answer, table }): Promise<Pair[]> => {

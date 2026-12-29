@@ -47,12 +47,14 @@ export function useList<Row, Extra = unknown>({
   ownFailure = false,
   memoryKey,
   failureText,
+  live,
+  every,
   ...options
 }: ListOptions<Row, Extra>): List<Row, Extra> {
   const filters = useFilters(definitions, { route: options.route, memoryKey })
   const address = useListAddress({ ...options, filters })
   const query = () => ({ ...address.query.value, ...scope?.() })
-  const rows = useInfiniteRows<Row, Extra>({ url, query, request, rowKey, cacheKey, ownFailure })
+  const rows = useInfiniteRows<Row, Extra>({ url, query, request, rowKey, cacheKey, ownFailure, live, every })
   onMounted(rows.refresh)
 
   const isLate = shallowRef(false)

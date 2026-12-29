@@ -111,6 +111,8 @@ const LIES = [
   /* A table nobody is told of, under a query that says it is live. */
   'живая страница читает таблицу без сообщений | * | audit ← ["claims"]: админ, менеджер',
   /* A manager sees every claim and hears of the own ones alone; the number of claims is a sight of them too. */
+  /* A `GET` that writes what it reads. */
+  'страница будит сама себя | * | looks ← ["looks"]: админ, менеджер',
   'страница не узнаёт об изменении | * | claims ← ["claims"]: менеджер',
   'страница не узнаёт об изменении | * | claims ← ["overview"]: менеджер',
   'страница не узнаёт об изменении | * | claims ← ["paid"]: менеджер',
@@ -130,6 +132,8 @@ const LIES = [
   'таблица не названа в live | * | comments ← ["overview"]: админ, менеджер',
   'таблица не названа в live | * | partners ← ["claims"]: админ, менеджер',
   'таблица не названа в live | * | payments ← ["paid"]: админ, менеджер',
+  /* A list of `/tables`; another page with the same address is honest. */
+  'таблица не названа в live | * | shifts ← ["useList","/api/feed"]: админ, менеджер',
 ]
 const SILENT = 'живые данные'
 const linesOf = ({ causes }: Report): string[] =>
@@ -155,18 +159,19 @@ describe('живые данные', () => {
           /изменилась строка shifts 703, .*: ответ \/api\/days\/mixed уже другой, но сказали, что она на 2027-01-15.*, а в live названы дни 2026-12-01…2026-12-31/u,
         ),
         'страница не узнаёт об изменении: members ← ["rights"] — изменилась строка members admin, столбец slug: ответ /api/rights уже 401, а вкладке не сказали',
-        'таблица не названа в live: payments ← ["paid"] — её читает GET /api/paid, функция paid: изменится — страница не узнает; впишите в meta.live',
+        'таблица не названа в live: payments ← ["paid"] — её читает GET /api/paid, функция paid: изменится — страница не узнает; впишите в live',
       ]),
     )
-    expect(report).toMatchObject({
+    /* Several tabs walk at once. */
+    expect({ ...report, notes: report.notes?.toSorted() }).toMatchObject({
       isComplete: true,
       notes: [
-        '["offices","south"]: назван круг group/office-closed, а человек не в нём — перечитывается от любой строки visits',
         '["days","march"]: ни одной из строк, взятых наугад, shifts в ответе не видно, говорить о них и не надо',
+        '["offices","south"]: назван круг group/office-closed, а человек не в нём — перечитывается от любой строки visits',
         '["offices","west"]: ни одной из строк, взятых наугад, visits в ответе не видно, говорить о них и не надо',
-        'drafts: на стенде нет ни одной строки, проверить нечем',
-        '["tasks"]: названа people, а ответ её не читает — лишние перечитывания',
         '["rights"]: ни одной из тронутых строк people в ответе не видно, говорить о них и не надо',
+        '["tasks"]: названа people, а ответ её не читает — лишние перечитывания',
+        'drafts: на стенде нет ни одной строки, проверить нечем',
       ],
     })
     expect(await data()).toEqual(before)
@@ -190,6 +195,19 @@ describe('живые данные', () => {
       expect(await window.call('push', '/wages')).toBe(false)
       await window.open('/')
       await expect(window.call('push', '/desk')).rejects.toThrow('Нет доступа')
+    } finally {
+      await window.close()
+    }
+  })
+
+  test('a list that says nothing of its tables is named', async () => {
+    const window = await openWindow(browser, { origin: stack.host, foreign: /(?!)/u, ...WINDOWS.компьютер })
+    try {
+      await window.page.context().addCookies([{ name: 'user', value: 'manager', url: stack.host }])
+      await window.open('/lists/silent')
+      expect(await window.call('unnamedReads')).toEqual(['useList//api/feed'])
+      await window.open('/lists/named')
+      expect(await window.call('unnamedReads')).toEqual([])
     } finally {
       await window.close()
     }

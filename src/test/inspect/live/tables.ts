@@ -18,6 +18,8 @@ export interface MadeOf {
   words: ReadonlyMap<string, string | undefined>
   /** The same of the tables nobody is told of, by their name in the database. */
   unwatched: ReadonlyMap<string, string | undefined>
+  /** Watched tables the query itself writes to. */
+  written: ReadonlySet<string>
   /** What could not be found out. */
   notes: readonly string[]
 }
@@ -49,7 +51,7 @@ const bare = (name: string): string => name.replaceAll('"', '')
 const isPlan = (value: unknown): value is Plan => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** Relations a plan scans and functions its expressions call. The table a write goes to is not read by it. */
-function readPlan(plan: Plan): { scanned: Set<string>; called: Set<string> } {
+function readPlan(plan: Plan): { scanned: Set<string>; called: Set<string>; written: Set<string> } {
   const scanned = new Set<string>()
   const called = new Set<string>()
   const written = new Set<string>()
@@ -67,7 +69,7 @@ function readPlan(plan: Plan): { scanned: Set<string>; called: Set<string> } {
     }
   }
   visit(plan)
-  return { scanned: scanned.difference(written), called }
+  return { scanned: scanned.difference(written), called, written }
 }
 
 export async function readTables(sql: Sql) {
@@ -96,11 +98,15 @@ export async function readTables(sql: Sql) {
   const known = new Map<string, Promise<MadeOf>>()
 
   /** The tables behind relations and functions. */
-  async function gather(scanned: Iterable<string>, called: Iterable<string>, seen: Set<string>): Promise<MadeOf> {
+  async function gather(
+    scanned: Iterable<string>,
+    called: Iterable<string>,
+    seen: Set<string>,
+  ): Promise<Omit<MadeOf, 'written'>> {
     const words = new Map<string, string | undefined>()
     const unwatched = new Map<string, string | undefined>()
     const notes = new Set<string>()
-    const take = (found: MadeOf, through?: string): void => {
+    const take = (found: Omit<MadeOf, 'written'>, through?: string): void => {
       for (const [word, own] of found.words) if (!words.has(word)) words.set(word, own ?? through)
       for (const [name, own] of found.unwatched) if (!unwatched.has(name)) unwatched.set(name, own ?? through)
       for (const note of found.notes) notes.add(note)
@@ -135,7 +141,7 @@ export async function readTables(sql: Sql) {
   }
 
   async function explain(text: string): Promise<MadeOf> {
-    const none = { words: new Map(), unwatched: new Map() }
+    const none = { words: new Map(), unwatched: new Map(), written: new Set<string>() }
     if (!EXPLAINED.test(text.replaceAll(COMMENTS, ' ').trim())) return { ...none, notes: [] }
     let answer: Record<string, unknown>[]
     try {
@@ -150,8 +156,11 @@ export async function readTables(sql: Sql) {
       }
     }
     const raw = answer[0]?.['QUERY PLAN']
-    const { scanned, called } = readPlan({ plan: typeof raw === 'string' ? JSON.parse(raw) : raw })
-    return gather(scanned, called, new Set())
+    const { scanned, called, written } = readPlan({ plan: typeof raw === 'string' ? JSON.parse(raw) : raw })
+    return {
+      ...(await gather(scanned, called, new Set())),
+      written: new Set([...written].flatMap((name) => byName.get(name)?.word ?? [])),
+    }
   }
 
   /** Asked once for each text. */

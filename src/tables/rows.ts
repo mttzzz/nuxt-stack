@@ -19,7 +19,9 @@ import {
 
 import { type Asking, watchDirectRead } from '../errors/direct-reads.ts'
 import { describeFailure, type Failure } from '../errors/index.ts'
+import type { Live } from '../realtime/types.ts'
 import { dropPage, readPage, writePage } from './cache.ts'
+import { type LiveList, offerList } from './live-lists.ts'
 import { fetchRead, type ReadRequest, withDeadline } from './read.ts'
 
 export interface ListPage<Row, Extra = unknown> {
@@ -48,6 +50,13 @@ export interface InfiniteRowsOptions<Row, Extra> {
    * a panel, or on a page without the strip.
    */
   ownFailure?: boolean
+  /**
+   * With `stack.realtime`: the tables the endpoint reads, in the words of `meta.live`, or a sentence why the list is not live. A changed row
+   * reads the loaded ones anew, as `refreshHead` does. A getter when `days` follow a filter.
+   */
+  live?: MaybeRefOrGetter<Live>
+  /** With `live`: a change is read not more often than once in so many seconds. */
+  every?: number
 }
 
 export interface InfiniteRows<Row, Extra = unknown> {
@@ -81,7 +90,7 @@ export interface InfiniteRows<Row, Extra = unknown> {
   applyPendingHead: () => Promise<void>
   /**
    * Postpone `refreshHead` for this long: the echo of one's own edit and its batch. `drop` — discard instead of postponing: someone else's
-   * edit that arrives within this window will go unnoticed until the next event.
+   * edit that arrives within this window will go unnoticed until the next event. What `live` hears of is never dropped.
    */
   suspendInvalidation: (ms: number, options?: { drop?: boolean }) => void
   updateRow: (predicate: (row: Row) => boolean, updater: Partial<Row> | ((row: Row) => Row)) => void
@@ -163,6 +172,11 @@ export function useInfiniteRows<Row, Extra = unknown>(
   let portion = PORTION
   const removals = new Set<(isGone: (row: Row) => boolean) => void>()
   let busy = false
+  /* Grows with every first-page turn, and what the last one has failed with. */
+  let turnsOfHead = 0
+  let unread: { error: unknown } | undefined
+  let hasLeft = false
+  let tellOfSending: ((isAsked: boolean) => void) | undefined
   const waiting: (() => void)[] = []
   const flights = new Set<AbortController>()
   /* Those of them waiting for a retry: they do not occupy the database, but they do hold the first-page slot. */
@@ -197,7 +211,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
   function send(
     { url, query }: Request,
     cursor: string | null,
-    { isQuiet = false, limit }: { isQuiet?: boolean; limit?: number } = {},
+    { isQuiet = false, isAsked = false, limit }: { isQuiet?: boolean; isAsked?: boolean; limit?: number } = {},
   ): Promise<ListPage<Row, Extra>> {
     const params = { ...query, ...(cursor !== null && { cursor }), ...(limit !== undefined && { limit }) }
     const controller = new AbortController()
@@ -206,6 +220,11 @@ export function useInfiniteRows<Row, Extra = unknown>(
     const since = Date.now()
     let asked: typeof asking.value = { since, isQuiet }
     asking.value = asked
+    const isNextPage = cursor !== null && !isQuiet
+    const tell = (): void => {
+      if (!isNextPage) tellOfSending?.(isAsked)
+    }
+    if (options.request) tell()
     const read =
       options.request ??
       fetchRead<ListPage<Row, Extra>>(isListPage, (sleeping, error) => {
@@ -213,8 +232,10 @@ export function useInfiniteRows<Row, Extra = unknown>(
           asked = { since, isQuiet, error }
           asking.value = asked
         }
-        if (!sleeping) paused.delete(controller)
-        else if (mine === epoch) paused.add(controller)
+        if (!sleeping) {
+          paused.delete(controller)
+          tell()
+        } else if (mine === epoch) paused.add(controller)
         else {
           /* The query has already been replaced: no point in retrying the previous one. */
           controller.abort()
@@ -320,7 +341,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
     wantsHead = undefined
     const request = selection()
     try {
-      const page = await send(request, null)
+      const page = await send(request, null, { isAsked: true })
       if (mine !== epoch) return
       if (written !== edits) {
         wantsLoad = true
@@ -336,6 +357,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
       }
     } catch (error) {
       if (mine !== epoch) return
+      unread = { error }
       /* Rows of the previous selection must not pass themselves off as the answer to the new one. */
       shown.value = undefined
       rows.value = []
@@ -384,7 +406,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
     const isOver = toTop || shown.value === undefined || rows.value.length === 0
     try {
       const page = isOver
-        ? await send(request, null, { isQuiet: shown.value !== undefined })
+        ? await send(request, null, { isQuiet: shown.value !== undefined, isAsked: toTop })
         : await readLoaded(request)
       if (mine !== epoch) return
       if (written !== edits) {
@@ -412,6 +434,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
         isLong ? { ...page, data: page.data.slice(0, pageSize), nextCursor: page.nextCursor ?? '' } : page,
       )
     } catch (error) {
+      if (mine === epoch) unread = { error }
       /* The rows stay, but the event is already counted and will not come a second time: the strip will make up for it. */
       /* Asked again meanwhile: that answer decides. */
       if (mine !== epoch || shown.value === undefined || wantsHead !== undefined) return
@@ -426,6 +449,8 @@ export function useInfiniteRows<Row, Extra = unknown>(
         /* The request going out now will also bring what a refresh was postponed or skipped for. */
         clearTimeout(deferred)
         missed = false
+        turnsOfHead += 1
+        unread = undefined
         if (wantsLoad) {
           wantsLoad = false
           // oxlint-disable-next-line no-await-in-loop -- that is the point: the first page is in flight alone
@@ -532,6 +557,24 @@ export function useInfiniteRows<Row, Extra = unknown>(
      check: nobody discarded those. */
   const refreshHead = (): Promise<void> => (Date.now() < droppedUntil ? Promise.resolve() : readHead())
 
+  /* Unlike `refreshHead` it does not end before the rows are read, or it would be taken for done. */
+  async function readLive(): ReturnType<LiveList['read']> {
+    const known = turnsOfHead
+    if (!busy) {
+      const left = (): number => Math.max(suspendedUntil, droppedUntil) - Date.now()
+      for (let wait = left(); wait > 0; wait = left()) {
+        // oxlint-disable-next-line no-await-in-loop -- another own edit has moved the end of the window
+        await new Promise((resolve) => {
+          setTimeout(resolve, wait)
+        })
+      }
+      if (hasLeft) return undefined
+    }
+    /* A request that has left meanwhile brings the change too. */
+    await (busy || turnsOfHead !== known ? queue() : head(false))
+    return unread && { ...unread, hasRows: shown.value !== undefined }
+  }
+
   function updateRow(predicate: (row: Row) => boolean, updater: Partial<Row> | ((row: Row) => Row)): void {
     edits += 1
     const update = typeof updater === 'function' ? updater : (row: Row) => ({ ...row, ...updater })
@@ -611,6 +654,15 @@ export function useInfiniteRows<Row, Extra = unknown>(
   function onVisible(): void {
     if (missed && !isHidden()) void readHead()
   }
+  offerList({
+    url: () => toValue(options.url),
+    live: () => toValue(options.live),
+    every: options.every,
+    read: readLive,
+    onSend(tell) {
+      tellOfSending = tell
+    },
+  })
   /* On the server the component scope is not closed: a listener would pile up with every request. */
   watchDirectRead({
     error: () => (ownFailure ? undefined : unanswered.value?.error),
@@ -641,6 +693,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
     onScopeDispose(() => {
       globalThis.document?.removeEventListener('visibilitychange', onVisible)
       clearTimeout(deferred)
+      hasLeft = true
       wantsLoad = false
       wantsHead = undefined
       epoch += 1

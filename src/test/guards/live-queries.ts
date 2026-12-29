@@ -5,6 +5,8 @@ import { lineOf, type Source, valueEnd } from './source.ts'
 
 const SCREENS = ['app/**/*.{ts,vue}', 'layers/**/*.{ts,vue}', 'shared/**/*.ts']
 const READ = /(?<![\w$.])queryFn\s*(?=[:(,}])/gu
+/* By the name it has in the file: a composable of the project may be called the same. */
+const LISTS = /\bimport\s*\{(?<names>[^}]*)\}\s*from\s*["']@mttzzz\/nuxt-stack\/tables["']/gu
 const TOPIC = /\b(?<name>[\w$]+)\s*:\s*(?:Changed|Told)\b/gu
 const QUOTED = /^(?<quote>["'`])(?<text>[\s\S]*)\k<quote>$/u
 
@@ -65,20 +67,11 @@ function heard(project: Checkout): Map<string, boolean> {
   return names
 }
 
-function problemsOf(source: Source, open: number, names: ReadonlyMap<string, boolean>): string[] {
-  const meta = valueOf(source, open, 'meta')
-  const isObject = meta?.text.startsWith('{') === true
-  const live = isObject ? valueOf(source, meta.start, 'live') : undefined
-  /* A `meta` made elsewhere is judged by its name: `meta: liveOf('orders')`. */
-  const isMadeElsewhere = isObject ? /\.\.\.[\w$.]*live/iu.test(meta.text) : /\blive/iu.test(meta?.text ?? '')
-  if (!live && !isMadeElsewhere) {
-    return ["meta: { live: ['orders'] } — the tables the answer is made of, or a sentence why it is not live"]
-  }
-  if (!live) return []
+/** What is wrong with a `live` that is written out here. */
+function wrongIn(source: Source, live: Value, names: ReadonlyMap<string, boolean>): string[] {
   if (literal(live.text)?.trim() === '') return ['live is empty: name the tables, or say why the read is not live']
   if (!live.text.startsWith('[')) return []
-
-  const problems = partsOf(source, live.start).flatMap(({ start, text }) => {
+  return partsOf(source, live.start).flatMap(({ start, text }) => {
     let named = text
     let days: Value | undefined
     if (text.startsWith('[')) named = partsOf(source, start)[0]?.text ?? ''
@@ -96,6 +89,55 @@ function problemsOf(source: Source, open: number, names: ReadonlyMap<string, boo
       ? [`${name} says of no change which day it is of, so days save nothing: watch(${name}, …, { days: 'column' })`]
       : []
   })
+}
+
+/** The calls of `name`, `useList<Row>({ … })`: where each stands and where its bracket opens. */
+function callsOf({ bare }: Source, name: string): { index: number; open: number }[] {
+  return Array.from(bare.matchAll(new RegExp(String.raw`(?<![\w$.])${name}\s*(?=[<(])`, 'gu')), (match) => {
+    let open = match.index + match[0].length
+    for (let depth = 0; open < bare.length && (bare[open] !== '(' || depth > 0); open += 1) {
+      if (bare[open] === '<') depth += 1
+      else if (bare[open] === '>' && bare[open - 1] !== '=') depth -= 1
+    }
+    return { index: match.index, open }
+  })
+}
+
+/** A wrapper that passes on what it was given, whole or by a spread, is passed over: the inspection sees the list itself. */
+function problemsOfList(source: Source, open: number, names: ReadonlyMap<string, boolean>): string[] {
+  const [options] = partsOf(source, open)
+  if (!options?.text.startsWith('{')) return []
+  const live = valueOf(source, options.start, 'live')
+  if (!live) {
+    return partsOf(source, options.start).some(({ text }) => text.startsWith('...'))
+      ? []
+      : ["live: ['orders'] — the tables the endpoint of the list reads, or a sentence why it is not live"]
+  }
+  const { length = 0 } = /^\(\)\s*=>\s*/u.exec(live.text)?.[0] ?? {}
+  return wrongIn(source, { start: live.start + length, text: live.text.slice(length) }, names)
+}
+
+function listsOf(source: Source): string[] {
+  return Array.from(source.code.matchAll(LISTS), ({ groups }) => groups!.names!.split(',')).flatMap((names) =>
+    names.flatMap((each) => {
+      const [name = '', own = name] = each.trim().split(/\s+as\s+/u)
+      return ['useList', 'useInfiniteRows'].includes(name) ? [own] : []
+    }),
+  )
+}
+
+function problemsOf(source: Source, open: number, names: ReadonlyMap<string, boolean>): string[] {
+  const meta = valueOf(source, open, 'meta')
+  const isObject = meta?.text.startsWith('{') === true
+  const live = isObject ? valueOf(source, meta.start, 'live') : undefined
+  /* A `meta` made elsewhere is judged by its name: `meta: liveOf('orders')`. */
+  const isMadeElsewhere = isObject ? /\.\.\.[\w$.]*live/iu.test(meta.text) : /\blive/iu.test(meta?.text ?? '')
+  if (!live && !isMadeElsewhere) {
+    return ["meta: { live: ['orders'] } — the tables the answer is made of, or a sentence why it is not live"]
+  }
+  if (!live) return []
+  const problems = wrongIn(source, live, names)
+  if (!live.text.startsWith('[')) return problems
   const interval = valueOf(source, open, 'refetchInterval')
   if (interval && interval.text !== 'false')
     problems.push('refetchInterval beside live is a leftover of polling: the changes come by themselves')
@@ -103,8 +145,8 @@ function problemsOf(source: Source, open: number, names: ReadonlyMap<string, boo
 }
 
 /**
- * Every read of the tab says what it is made of, right beside its `queryFn`, so whatever page shows it is live. A read that says nothing shows
- * old rows in silence.
+ * Every read of the tab says what it is made of, right beside its `queryFn` or in the options of its list, so whatever page shows it is live.
+ * A read that says nothing shows old rows in silence.
  */
 export const liveQueriesGuard = defineGuard('Live queries', (project) => ({
   async 'every read names its tables, or a sentence says why not'() {
@@ -113,14 +155,20 @@ export const liveQueriesGuard = defineGuard('Live queries', (project) => ({
     const names = heard(project)
     return SCREENS.flatMap((pattern) => project.files(pattern)).flatMap((file) => {
       const source = project.source(file)
-      return [...source.bare.matchAll(READ)].flatMap(({ index }) => {
+      const say = (index: number, problems: string[]): string[] =>
+        problems.map((text) => `${file}:${String(lineOf(source.code, index))}: ${text}`)
+      const lists = listsOf(source)
+        .flatMap((name) => callsOf(source, name))
+        .flatMap(({ index, open }) => say(index, problemsOfList(source, open, names)))
+      const queries = [...source.bare.matchAll(READ)].flatMap(({ index }) => {
         const open = opening(source.bare, index)
         /* `interface Options { queryFn: … }` and a parameter that takes the function apart are not reads. */
         const before = source.bare.slice(0, open).trimEnd()
         const isType = /\b(?:interface\s[^{};]*|type\s[^{};=]*=)$/u.test(before)
         if (source.bare[open] !== '{' || isType) return []
-        return problemsOf(source, open, names).map((text) => `${file}:${String(lineOf(source.code, index))}: ${text}`)
+        return say(index, problemsOf(source, open, names))
       })
+      return [...queries, ...lists]
     })
   },
 }))
