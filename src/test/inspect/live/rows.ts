@@ -55,6 +55,8 @@ const TURN = 1
 const STANDING = 2
 /** The inspection is looking at the changed row: the restore waits for it. */
 const LOOKING = 3
+/** Shared by those who open pages; whoever leaves a row changed has it alone: it may be a right of the person they all are. */
+const PEACE = 4
 /** A setting of the session: the rows the statements are about, as JSON. */
 const ROWS = 'nuxt_stack_inspect.rows'
 /** A setting of the session: the transaction of the restore. */
@@ -254,6 +256,19 @@ export function createRows(sql: Sql) {
     return false
   }
 
+  /** Works while a connection of its own holds the locks. */
+  async function holding<T>(locks: readonly string[], work: () => Promise<T>): Promise<T> {
+    const holder = await sql.reserve()
+    try {
+      await holder.unsafe(PATIENT)
+      for (const lock of locks) await holder.unsafe(lock)
+      return await work()
+    } finally {
+      await holder.unsafe('select pg_advisory_unlock_all()')
+      holder.release()
+    }
+  }
+
   let isClosed = false
   /** Undoes the change that stands now. */
   let standing: (() => Promise<unknown>) | undefined
@@ -320,25 +335,35 @@ export function createRows(sql: Sql) {
   return {
     /**
      * One tab of one inspection of the stand at a time: another's change must not pass for one's own, nor a changed row for the
-     * former one. Rows are found, touched and shown inside it.
+     * former one. Rows are found and touched inside it.
      */
     inTurn<T>(work: () => Promise<T>): Promise<T> {
-      const mine = last.then(async () => {
-        const turn = await sql.reserve()
-        try {
-          await turn.unsafe(PATIENT)
-          await turn.unsafe(`select pg_advisory_lock(${LOCKS}, ${TURN})`)
-          /* What a killed inspection has left standing the database is undoing: no row is read before. */
-          await turn.unsafe(`select pg_advisory_xact_lock(${LOCKS}, ${STANDING})`)
-          return await work()
-        } finally {
-          await turn.unsafe('select pg_advisory_unlock_all()')
-          turn.release()
-        }
-      })
+      const mine = last.then(() =>
+        holding(
+          [
+            `select pg_advisory_lock(${LOCKS}, ${TURN})`,
+            /* What a killed inspection has left standing the database is undoing: no row is read before. */
+            `select pg_advisory_xact_lock(${LOCKS}, ${STANDING})`,
+          ],
+          work,
+        ),
+      )
       last = mine.catch(() => {})
       return mine
     },
+
+    /** While the work goes on no row stands changed, whosever turn it is. Never asked for inside of a turn. */
+    inPeace: <T>(work: () => Promise<T>): Promise<T> =>
+      holding(
+        [
+          `select pg_advisory_lock_shared(${LOCKS}, ${PEACE})`,
+          `select pg_advisory_xact_lock_shared(${LOCKS}, ${STANDING})`,
+        ],
+        work,
+      ),
+
+    /** In one's turn: waits for those who open pages, and the next ones wait for the end of the work. Rows are shown inside it. */
+    alone: <T>(work: () => Promise<T>): Promise<T> => holding([`select pg_advisory_lock(${LOCKS}, ${PEACE})`], work),
 
     /** Nothing is changed any more, and what stands is put back before the answer. */
     async close(): Promise<void> {

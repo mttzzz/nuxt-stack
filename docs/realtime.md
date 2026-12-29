@@ -231,7 +231,8 @@ the drizzle table, the key in `defineTables` and the name in `meta.live`.
 - At least once. After a failover of the database, or ten minutes with nobody reading the log or a silent gate, everybody reads again. A dropped column makes every
   change «any row» until the migrator step has run.
 - **Rows a pod keeps in memory:** `realtime.onRows('claims', (ids) => …)` on every pod, without `ids` when any row may have changed (so at the start). A read
-  caused by a change waits for it; before another answer that must not be old, `await realtime.caughtUp()`.
+  caused by a change waits for it; before another answer that must not be old, `await realtime.caughtUp()`. The handler runs
+  outside of any request, whoever waits for it.
 - **A table of another application** in the same database, whose owner is another role, is watched as any other. The owner gives the migrator's role the right:
   `grant trigger on orders to my_portal` (and `grant usage on schema …` where it is not `public`); without it the step stops and names the grant.
   - For the owner: `TRIGGER` lets the portal run code of its own **with the rights of whoever writes** to that table. Give it only to a portal you trust so far.
@@ -360,6 +361,8 @@ export default defineLiveRead({
   `idIn(scope, 'group/office-')`; a scope that does not begin so fails the read.
 - **`read` does not get the person,** so an answer that depends on him does not compile: a right that changes what is shown belongs into `scope`. `own` adds fields
   beside the shared ones, never into the rows: the page joins them in `select`.
+- **A run belongs to no request:** nothing kept of one (an `AsyncLocalStorage`, the person and the trace of Sentry) is there. An error that
+  several people get is reported once, without a name.
 - **`db` of a run is one snapshot, read only.** Helpers take it as a parameter. A write inside fails with the name of the route.
 
 **Lists of one's own** take `readMany: ({ db, scopes, query }) => Map<scope, answer>` in place of `read` and `own`: up to a hundred scopes with one statement
@@ -537,6 +540,9 @@ names the row, `['claims', id]`, is read again on joining, since the circle keep
   `nuxt dev` has no gate either: [to have one](realtime-gate.md#tests-and-nuxt-dev), start the real one beside the dev server.
 - The test stand (`defineTestStack`) of a portal with `server/realtime.ts` has the real Centrifugo and gate (linux x64), so **e2e tests get real live messages:**
   a page may be read again after a write of the test itself.
+- **`await settled(db)` after a test has made its people and rights** (`/test/realtime`; `db`: a drizzle instance on the database of the stand). The server tells 800
+  circles a second and counts 200 for a message to everybody, so without it the change under test may be told ten seconds later. With it the log is told at once, and it
+  resolves when the gate has taken everything committed before the call. For tests alone.
 - **A re-read may answer 204 or a difference.** A test that takes the body of such a request (`waitForResponse`, `route.fetch`) looks at `x-realtime-state` first,
   or at the page.
 - Guards: `liveQueries`, `liveTables`, `liveReads`. One change costs one read for each query that names the table: count the requests with `x-realtime-read`.
@@ -555,6 +561,9 @@ what the tab hears. Nothing is written for it; `--quick` skips it.
 | «страница услышала, но не перечитала»         | the message came, and the query neither marked its data stale nor was read because of a message                                            |
 | «вкладка не слушает живые сообщения»          | `provideRealtime` is called on no page                                                                                                     |
 
+A changed row may be a right of the person himself: a refusal (401, 403) is then another answer, `realtime.move` or `realtime.end` called by an `onRows`
+counts as heard, and the page is opened again when the row is back. A table that could not be judged is named with the reason, the others of its page are proven.
+What reads the session is no part of an answer; a handler that asks Better Auth by itself does it for its answer: call `readSession` of `/access/server`.
 Views count, and a killed inspection leaves no change behind. A busy machine makes it slower, not blinder: what could not be judged fails the run. Not seen: the first row of its kind, reads past postgres.js, SQL built with `execute` in a function.
 
 ## Limits

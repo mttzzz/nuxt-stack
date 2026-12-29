@@ -16,10 +16,12 @@ import { authenticate, protect, refuseUnstorable } from '../../access/server/ind
 import { isSessionKnown, type RequestSession } from '../../access/server/session.ts'
 import { badRequestAppError, createAppError } from '../../errors/server.ts'
 import { hasSqlState } from '../../postgres/sql-state.ts'
+import { askingFor } from '../../server/asking.ts'
 import { answerFrom } from '../answer.ts'
 import { type ChangesDatabase, HERE, rowOf } from '../changes/reader.ts'
 import { merged, stateOf, type State } from '../difference.ts'
 import { countRun, metered } from '../meter.ts'
+import { reportShared } from '../outside.ts'
 import { gapOf, gapOfPushes, isDear, keyOf, notePrice, noteReader, readersOf, timingOf } from '../pace.ts'
 import {
   CHANNEL_HEADER,
@@ -230,15 +232,19 @@ export function defineLiveRead<
   /* oxlint-enable typescript/no-unsafe-type-assertion */
 
   const max = options.readMany ? SCOPES_MAX : Number.POSITIVE_INFINITY
+  const failed = (error: unknown, items: readonly Item[]): void => {
+    if (error instanceof Error && new Set(items.map(({ user }) => user.id)).size > 1) reportShared(error)
+  }
+  const runFor: typeof run = (items, key) => askingFor(items[0]!.route, () => run(items, key))
   /* Whoever waits in person never waits for the pace of the crowd, and does not hurry the crowd either. */
-  const personal = createLine<Item, Run>({ run, max })
+  const personal = createLine<Item, Run>({ run: runFor, max, failed })
   const crowd = createLine<Item, Run>({
     async run(items, key) {
       const now = performance.now()
       for (const { since } of items) if (since !== undefined) observe('line_wait', (now - since) / 1000, 'run')
       const note = noteRun(key)
       try {
-        const ran = await metered(() => run(items, key), countRun(items[0]!.route))
+        const ran = await metered(() => runFor(items, key), countRun(items[0]!.route))
         if (options.pushedOn) note({ state: ran.answerOf(items[0]!).state, at: ran.at })
         return ran
       } catch (error) {
@@ -247,6 +253,7 @@ export function defineLiveRead<
       }
     },
     max,
+    failed,
     /* The next hundred is another one. */
     gapOf: options.readMany ? undefined : (key) => (hasPushed(key) ? gapOfPushes(key) : gapOf(key)),
     gatherOf: (key) => (readersOf(key) === 1 ? 0 : GATHER_MS),

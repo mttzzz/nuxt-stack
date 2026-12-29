@@ -9,6 +9,7 @@ import { EXPIRED, withDeadline } from '../server/deadline.ts'
 import { type Changes, type ChangesDatabase, createChanges, type OnRows } from './changes/index.ts'
 import type { Tables } from './changes/tables.ts'
 import { gateFromEnv } from './gate-client.ts'
+import { outside } from './outside.ts'
 import type { LivePart } from './part.ts'
 import { CALL_MS, WAIT_MS } from './patience.ts'
 import type { Circle, Frame } from './protocol.ts'
@@ -227,7 +228,7 @@ export function defineRealtime<Topics extends object, ToAll extends MarkOf<Topic
       )
       if (isFresh) return
       count('memory_drops', 1)
-      forget()
+      outside(forget)
     },
 
     start(own = []) {

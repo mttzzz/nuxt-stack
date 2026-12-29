@@ -13,6 +13,8 @@ create table comments (id int primary key, claim_id int not null references clai
 create table payments (id int primary key, claim_id int not null references claims, amount numeric(12, 2) not null);
 create table tasks (id int primary key, person text not null references people, title text not null);
 create table teams (person text not null references people, team text not null);
+create table members (person text primary key references people, slug text not null);
+create table seats (person text primary key references people, slug text not null);
 create table drafts (id int primary key, title text not null);
 create table visits (id int primary key, office text not null, title text not null);
 create table audit (id int primary key, line text not null);
@@ -34,5 +36,7 @@ insert into payments values (1, 1, 100.50), (2, 2, 20);
 /* The third one is not of the one who looks, and its number is on the page all the same. */
 insert into tasks values (501, 'admin', 'Позвонить'), (502, 'manager', 'Написать'), (503, 'other', 'Чужая задача');
 insert into teams values ('admin', 'staff'), ('admin', 'office'), ('manager', 'field');
+insert into members values ('admin', 'member'), ('manager', 'member');
+insert into seats values ('admin', 'taken'), ('manager', 'taken');
 insert into visits values (601, 'north', 'Замер кухни'), (602, 'north', 'Выезд мастера'), (603, 'south', 'Сборка шкафа');
 insert into audit values (1, 'вход');

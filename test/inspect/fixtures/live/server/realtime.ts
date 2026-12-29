@@ -3,7 +3,7 @@ import { defineRealtime } from '@mttzzz/nuxt-stack/realtime'
 import { tables } from './realtime-tables'
 import { db } from './utils/db'
 
-export default defineRealtime({
+const realtime = defineRealtime({
   db,
   tables,
   circles: ({ user }) => [
@@ -12,3 +12,7 @@ export default defineRealtime({
   ],
   items: { claims: () => true },
 })
+
+realtime.onRows('seats', (ids) => void realtime.end(ids ?? []))
+
+export default realtime

@@ -35,7 +35,12 @@ export function withRelay(own?: Sockets): Sockets {
         else pass(data)
       })
       /* 1006 cannot be said, only happen. */
-      upstream.addEventListener('close', ({ code, reason }) => socket.close(code === 1006 ? 1012 : code, reason))
+      upstream.addEventListener('close', ({ code, reason }) => {
+        const close = (): void => socket.close(code === 1006 ? 1012 : code, reason)
+        /* After the messages, as it was sent. */
+        if (LATE_MS > 0) setTimeout(close, LATE_MS)
+        else close()
+      })
       return undefined
     },
     message(socket: Socket, message) {
