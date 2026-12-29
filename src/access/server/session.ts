@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 
 import { isTransientPgError } from '../../postgres/transient.ts'
+import { askingFor } from '../../server/asking.ts'
 import type { SessionUser } from '../index.ts'
 import { isUser } from '../user.ts'
 import { createFailureReporter, type ReadFailure, type ReportFailure } from './failure.ts'
@@ -75,7 +76,9 @@ const QUICK_MS = 1_000
 
 /** During a rollout of the pooler a pooled connection is closed under the query, and the next one already goes to a live pod. The read may be
  *  repeated: it changes nothing but the time of the session. */
-async function readPatiently<Found>(readFrom: () => Promise<Found>): Promise<Found> {
+async function readPatiently<Found>(work: () => Promise<Found>): Promise<Found> {
+  /* No part of the answer that waits for it. */
+  const readFrom = () => askingFor(undefined, work)
   const started = performance.now()
   try {
     return await readFrom()

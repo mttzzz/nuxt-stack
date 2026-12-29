@@ -10,7 +10,7 @@ import { until } from './until.ts'
    89–91 — `test/tables`, 92, 99 — `test/better-auth`, 93 — `test/flows`, 94 — `test/test-kit`,
    95 — `test/people`, 96 — `test/inspect`, 110–114 — `test/checks`, 131–134 — `test/voice`, 141–143 — `test/avatars` (server), 151–152 — `test/telegram`, 161 — `test/profile`,
    171–173, 176, 178–180 — `test/realtime` (changes, bulk, `gate-slow`), 177 — `test/realtime/live-read.test.ts`, 175 — `test/realtime/server-app.test.ts`, 174 — `test/voice/live.test.ts`,
-   181 — `test/realtime/outside.test.ts`. */
+   181 — `test/realtime/outside.test.ts`, 182 — `test/inspect/live-reads.test.ts`. */
 
 export interface TestDatabase {
   url: string
