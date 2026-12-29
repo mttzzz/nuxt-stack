@@ -408,7 +408,8 @@ export function provideRealtime<Topics extends object = object>(
     proof?.heard(circle, offset)
     if (topic === '@pass') {
       pushes?.clear()
-      askWho()
+      /* One that was missed may be older than the pass the tab has come back with, which has said who he is. */
+      if (!isMissed || saidAt < connection!.triedAt()) askWho()
     }
     const way = wayOf(circle, isMissed)
     const age = isMissed ? undefined : ageOf(frame.s)
@@ -555,8 +556,8 @@ export function provideRealtime<Topics extends object = object>(
       const former = person
       person = next !== undefined && user ? nameOfPerson(user) : undefined
       if (next === visitor) {
-        /* His rights stand behind every answer, and no query can name them. */
-        if (person !== former) readAll()
+        /* His rights stand behind every answer, and no query can name them. A rest is for changes of others, not for who he is. */
+        if (person !== former) readAll(true)
         return
       }
       if (visitor !== undefined) {

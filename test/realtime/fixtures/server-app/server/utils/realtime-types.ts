@@ -46,6 +46,8 @@ export function compiled(portal: typeof realtime, id: string, circle: string) {
 }
 
 defineRealtime<Topics>({})
+/* A portal without topics of its own. */
+defineRealtime({ db, tables })
 defineRealtime<Topics>({ db, tables })
 // @ts-expect-error changes are read from the database
 defineRealtime<Topics>({ tables })

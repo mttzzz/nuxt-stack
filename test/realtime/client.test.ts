@@ -863,12 +863,28 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       ],
       ['his connections are closed', (user: string) => stand.call('disconnect', { user })],
       ['something was lost', () => stand.publish('all', { t: '@resync' })],
-    ])('%s: the session is asked for once, and what is live is read with the new rights', async (_name, tell) => {
+    ])(
+      '%s: the session is asked for once, and what is live is read with the new rights, its `every` too',
+      async (_name, tell) => {
+        const tab = await watched({ path: '/?seeded&rare' })
+        await tab.grant()
+        await tell(tab.user)
+        await tab.knows()
+        await until(async () => new Set(names(await tab.reads())).size === LIVE.length, 'всё живое')
+        await Bun.sleep(1000)
+        expect(tab.asked()).toBe(1)
+      },
+    )
+
+    test('changed while the tab was away: the new pass says so, and the word of it from the history is not asked about again', async () => {
       const tab = await watched()
+      await tab.emit('freeze')
+      await until(() => stand.links.size === 0, 'соединение закрыто')
       await tab.grant()
-      await tell(tab.user)
+      await stand.call('move', { user: tab.user, join: [], leave: [] })
+      await tab.emit('resume')
+      await tab.turns('live')
       await tab.knows()
-      await until(async () => new Set(names(await tab.reads())).size === LIVE.length, 'всё живое')
       await Bun.sleep(1000)
       expect(tab.asked()).toBe(1)
     })

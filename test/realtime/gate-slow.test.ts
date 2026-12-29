@@ -129,7 +129,7 @@ beforeAll(async () => {
   process.env.REALTIME_GATE_KEY = KEYS['my-app']
   for (let at = 0; at < 2; at += 1) {
     const client = postgres(database.url, { max: 4, prepare: false, onnotice: () => {} })
-    const realtime = defineRealtime<object>({ db: drizzle({ client }), tables })
+    const realtime = defineRealtime({ db: drizzle({ client }), tables })
     realtime.start()
     pods.push({ realtime, client })
   }

@@ -8,13 +8,15 @@ const read =
   (name: string) =>
   ({ signal }: { signal: AbortSignal }) =>
     $fetch<{ version: number }>(`/api/read/${name}`, { signal })
-const named = (name: string, live: string | (string | [string, string])[]) => ({
+const named = (name: string, live: string | (string | [string, string])[], every?: number) => ({
   queryKey: [name] as QueryKey,
   queryFn: read(name),
-  meta: { live },
+  meta: { live, ...(every !== undefined && { every }) },
 })
+/* `?rare`: the person's own row is read once a minute at most. */
+const { rare } = useRoute().query
 const claims = useQuery(named('claims', ['claims']))
-useQuery(named('user', [['users', '7']]))
+useQuery(named('user', [['users', '7']], rare === undefined ? undefined : 60))
 useQuery(named('shifts', ['shifts']))
 const unread = useUnread(useQuery({ ...named('notices', ['notice']), select: ({ version }) => version }))
 useHead({ title: () => `(${unread.value ?? 0}) Заявки` })
