@@ -67,16 +67,16 @@ printf %s "$KEY" | sha256sum   # the hash for GATE_KEY_<PORTAL>
 
 ## Variables of the gate
 
-| Variable                | Needed       | Meaning                                                                                                                      |
-| ----------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `GATE_KEY_<PORTAL>`     | one at least | SHA-256 of the portal's key, 64 hex digits; `GATE_KEY_MY_APP` is the portal `my-app`. Two, with a comma, while it is changed |
-| `GATE_PAIRS`            | no           | `from>to`, with spaces or commas: `from` may publish to the circles of `to`                                                  |
-| `GATE_CENTRIFUGO_URL`   | yes          | the internal port with both nodes behind it: `http://centrifugo:9000`                                                        |
-| `GATE_CENTRIFUGO_KEY`   | yes          | the same as `CENTRIFUGO_HTTP_API_KEY`, 32 characters or more                                                                 |
-| `GATE_CENTRIFUGO_NODES` | no           | how many nodes there are, 2 when not given. While fewer answer, `present` refuses instead of saying that nobody is here      |
-| `GATE_LIMITS`           | no           | limits of a portal other than the common ones: `my-app:rate=2000 my-app:kept=20` (units a second, MiB; 40 MiB at most)       |
-| `GATE_TOKEN_SECRET`     | yes          | the same as `CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY`, 32 characters or more                                                 |
-| `PORT`                  | no           | 3000                                                                                                                         |
+| Variable                | Needed       | Meaning                                                                                                                                                                                                                                        |
+| ----------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GATE_KEY_<PORTAL>`     | one at least | SHA-256 of the portal's key, 64 hex digits; `GATE_KEY_MY_APP` is the portal `my-app`. Without any the gate does not start: at the first launch the hash of the first portal goes in before its rollout. Two, with a comma, while it is changed |
+| `GATE_PAIRS`            | no           | `from>to`, with spaces or commas: `from` may publish to the circles of `to`                                                                                                                                                                    |
+| `GATE_CENTRIFUGO_URL`   | yes          | the internal port with both nodes behind it: `http://centrifugo:9000`                                                                                                                                                                          |
+| `GATE_CENTRIFUGO_KEY`   | yes          | the same as `CENTRIFUGO_HTTP_API_KEY`, 32 characters or more                                                                                                                                                                                   |
+| `GATE_CENTRIFUGO_NODES` | no           | how many nodes there are, 2 when not given. While fewer answer, `present` refuses instead of saying that nobody is here                                                                                                                        |
+| `GATE_LIMITS`           | no           | limits of a portal other than the common ones: `my-app:rate=2000 my-app:kept=20` (units a second, MiB; 40 MiB at most)                                                                                                                         |
+| `GATE_TOKEN_SECRET`     | yes          | the same as `CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY`, 32 characters or more                                                                                                                                                                   |
+| `PORT`                  | no           | 3000                                                                                                                                                                                                                                           |
 
 A mistake in any of them stops the start and names the variable.
 
