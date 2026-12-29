@@ -108,6 +108,8 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     expect(await read()).toEqual(expected)
   }
   const closed = () => until(() => dialog().count(), 0)
+  /* Reka hears a press beside the window by a timer after it has given the focus; one of the page's own, set later, ends after it. */
+  const hearsOutside = () => page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)))
   const focused = (locator: Locator) => until(() => isFocused(locator), true)
 
   async function add(key: string): Promise<void> {
@@ -201,6 +203,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
       await addButton().click()
       await focused(finder())
+      await hearsOutside()
       await page.mouse.click(900, 600)
       await closed()
       await focused(addButton())
@@ -210,6 +213,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
       await addButton().click()
       await focused(finder())
+      await hearsOutside()
       await page.getByLabel('Найти в списке').click()
       await closed()
       await page.waitForTimeout(200)

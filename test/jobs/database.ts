@@ -68,5 +68,9 @@ export function disconnected(database: TestDatabase, name: string): Promise<true
 export function reaches(database: TestDatabase, id: string | null, state: string): Promise<true> {
   return until(`задача ${String(id)}: ${state}`, async () =>
     (await stateOf(database, id)) === state ? true : undefined,
-  )
+  ).catch(async (error: unknown) => {
+    const [job] = await database.client`
+      select name, state, retry_count, started_on, heartbeat_on, now() from pgboss.job where id = ${id}`
+    throw new Error(`${String(error)}, а она ${JSON.stringify(job)}`, { cause: error })
+  })
 }
