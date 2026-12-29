@@ -78,7 +78,7 @@ export function codeLetter({
     `<div style="border-top:1px solid ${card.border};margin:${margin};line-height:0;font-size:0">&nbsp;</div>`
 
   const html = `<!doctype html>
-<html lang="${escapeHtml(tag)}">
+<html lang="${tag.startsWith(words) ? tag : words}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">

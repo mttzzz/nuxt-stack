@@ -7,7 +7,7 @@ import { isFields } from '../errors/fields.ts'
 import { type Ours, ourWords } from './ours.ts'
 
 export interface Languages {
-  /** By the portal's code: its own tag, whose words are said in it and the tag these go with. */
+  /** By the portal's code: its own tag, whose words are said in it and the tag for `Intl`. */
   each: Readonly<Record<string, { language: string; words: Ours; tag: string }>>
   /** The code of the default one. */
   first: string

@@ -14,10 +14,10 @@ describe('a portal with the module', () => {
     detection: undefined,
   }
 
-  test('a language we do not have is English, and of ours only the listed ones are in the page', async () => {
+  test('the words of a language we do not have are English, its formats are its own, and of ours only the listed ones are in the page', async () => {
     const file = await spokenFile('query', languages, true)
     expect(file).toContain(
-      'spoken("query", { "de": { ...en, language: "en-US" }, "mx": { ...es, language: "es-MX" } }, "de")',
+      'spoken("query", { "de": { ...en, language: "de-DE" }, "mx": { ...es, language: "es-MX" } }, "de")',
     )
     expect(file).not.toContain('./ru.ts')
   })
@@ -47,7 +47,8 @@ describe('the letter with a code', () => {
   test('its language is named to the reader, as a tag and nothing else', () => {
     expect(said('es-MX', 60).html).toContain('<html lang="es-MX">')
     expect(said('es_MX', 60).html).toContain('<html lang="es-MX">')
-    expect(said('fr', 60).html).toContain('<html lang="en-US">')
+    /* An English text is not to be read out as French. */
+    expect(said('fr', 60).html).toContain('<html lang="en">')
     expect(said('en-"><script>', 60).html).not.toContain('<script>')
   })
 })
