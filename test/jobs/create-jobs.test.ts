@@ -3,7 +3,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn
 import type { NitroAppPlugin } from 'nitro/types'
 import { z } from 'zod'
 
+import { createJobsWithDeadline } from '../../src/jobs/create-jobs.ts'
 import { createJobs, defineQueues, defineSchedules, type JobInfo, SCHEDULE_TICK } from '../../src/jobs/index.ts'
+import { logger } from '../../src/jobs/logging.ts'
 import { connections, disconnected, dropPgBossSchema, openTestDatabase, reinstallPgBossSchema } from './database.ts'
 import { captureLogs } from './logs.ts'
 import { until } from './until.ts'
@@ -95,6 +97,56 @@ describe('старт', () => {
     process.env.NUXT_JOBS_SCHEDULE = '1'
     expect(await schedulesAfterStart('sender', () => false)).toEqual([])
     expect(await schedulesAfterStart('schedules')).toEqual([{ name: 'report.daily', key: 'schedules' }])
+  })
+
+  describe('a schedule dropped from the registry', () => {
+    /* The release that still has `report.daily`, with its last tick waiting; then the one without it. */
+    async function dropped(queues: object = { 'mail.send': FAST }) {
+      await reinstallPgBossSchema(database)
+      process.env.NUXT_JOBS_SCHEDULE = '1'
+      const former = createTestJobs('dropping')
+      const tick = await former.send('report.daily', { v: 1 })
+      const work = await former.send('mail.send', { v: 1 })
+      await former.close(1_000)
+      const next = createJobsWithDeadline(
+        { name: 'dropping', queues: defineQueues(queues as typeof QUEUES), url: () => database.url },
+        undefined,
+        500,
+      )
+      const boss = await next.get()
+      return { boss, next, tick, work }
+    }
+    const said = () => logs.of('info').find(({ message }) => message === 'тики снятых расписаний удалены')
+
+    it("its last tick goes a while after the start, somebody's work in the same queue stays", async () => {
+      const { boss, next, tick, work } = await dropped()
+      const own = await boss.send('report.daily', { v: 1, month: 5 }, { singletonKey: 'own' })
+      expect(await jobRow(tick)).toMatchObject({ state: 'created' })
+
+      expect(await until('тики удалены', async () => said())).toMatchObject({ queues: ['report.daily'], count: 1 })
+      expect(await jobRow(tick)).toBeUndefined()
+      expect(await jobRow(own)).toMatchObject({ state: 'created' })
+      expect(await jobRow(work)).toMatchObject({ state: 'created' })
+      await next.close(1_000)
+    })
+
+    it('its queue is in the registry still: whoever takes from it takes the tick too', async () => {
+      const { next, tick } = await dropped({ 'mail.send': FAST, 'report.daily': QUEUES['report.daily'] })
+      await Bun.sleep(1_200)
+      expect(await jobRow(tick)).toMatchObject({ state: 'created' })
+      expect(said()).toBeUndefined()
+      await next.close(1_000)
+    })
+
+    it('a pod that is stopped before that says nothing', async () => {
+      const warn = spyOn(logger, 'warn').mockImplementation(() => {})
+      const { next } = await dropped()
+      await next.close(1_000)
+      await Bun.sleep(800)
+      expect(said()).toBeUndefined()
+      expect(warn).not.toHaveBeenCalled()
+      warn.mockRestore()
+    })
   })
 
   it('имя, которым не назвать ключ расписания, — отказ сразу', () => {

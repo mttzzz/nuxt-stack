@@ -10,7 +10,13 @@ import { createStartFailureReporter, logger } from './logging.ts'
 import { LOST_QUEUE, registerLostWorker } from './lost.ts'
 import { shouldRegisterWorker, shouldRunSchedules } from './modes.ts'
 import { ensureQueues, missingQueues, OBJECT_NAME, type QueueRegistry } from './queues.ts'
-import { ensureSchedules, type ScheduleRegistry, type ScheduleTick, scheduleTickSchema } from './schedules.ts'
+import {
+  dropTicks,
+  ensureSchedules,
+  type ScheduleRegistry,
+  type ScheduleTick,
+  scheduleTickSchema,
+} from './schedules.ts'
 import { type JobHandler, registerWorker, type WorkOptions } from './worker.ts'
 
 export interface JobsOptions<Q extends QueueRegistry, S extends ScheduleRegistry> {
@@ -64,6 +70,9 @@ export interface Jobs<QueueName extends string, ScheduleName extends string> {
    the phase would take up the whole pod grace period. It can't take less than two seconds: pg-boss always gives one to active jobs. */
 const limitOf = (timeoutMs: number): number => Math.max(2_000, timeoutMs - 1_000)
 
+/* By then the pod of the previous release is gone, and with it the last ticks of what the registry has dropped. */
+const LEFTOVER_MS = 60_000
+
 function defaultUrl(): string {
   const url = process.env.POSTGRES_URL
   if (!url) throw new Error('не задан адрес базы: переменная POSTGRES_URL или опция url')
@@ -81,6 +90,7 @@ export function createJobs<const Q extends QueueRegistry, const S extends Schedu
 export function createJobsWithDeadline<const Q extends QueueRegistry, const S extends ScheduleRegistry>(
   options: JobsOptions<Q, S>,
   statementDeadlineMs?: number,
+  leftoverMs = LEFTOVER_MS,
 ): Jobs<keyof Q & string, keyof S & string> {
   const { name, queues, url = defaultUrl, consumes = () => true } = options
   const schedules: ScheduleRegistry = options.schedules ?? {}
@@ -92,6 +102,21 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
 
   /* Each start attempt is a new pg-boss instance, and it doesn't close connections behind it: all attempts share them. */
   const database = openBusDatabase(() => openBusPool(url(), name), statementDeadlineMs)
+
+  /* The last tick of a dropped schedule has no consumer any more: it would lie in its queue for as long as the queue keeps jobs, and look like
+     one that is stuck. */
+  let leftovers: ReturnType<typeof setTimeout> | undefined
+  function dropLeftovers(boss: PgBoss, removed: readonly string[]): void {
+    const orphaned = removed.filter((queue) => queues[queue] === undefined)
+    if (orphaned.length === 0) return
+    leftovers = setTimeout(() => {
+      void dropTicks(boss, orphaned).then(
+        (count) => logger.info('тики снятых расписаний удалены', { queues: orphaned, count }),
+        (error: unknown) => logger.warn('тики снятых расписаний не удалены', { queues: orphaned, error }),
+      )
+    }, leftoverMs)
+    leftovers.unref()
+  }
 
   const bus = createBusHandle(
     (sendsOnly) =>
@@ -107,6 +132,7 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
       if (!sendsOnly && runsSchedules()) {
         const { doubled, ...changes } = await ensureSchedules(boss, schedules, name)
         logger.info('расписания сведены с реестром', changes)
+        dropLeftovers(boss, changes.removed)
         if (doubled.length > 0) logger.warn('у расписаний есть строки под чужим ключом: тики пойдут дважды', doubled)
       }
     },
@@ -128,6 +154,7 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
   let stopped = false
   async function stopInTime(timeoutMs: number): Promise<void> {
     const limitMs = limitOf(timeoutMs)
+    clearTimeout(leftovers)
     try {
       if ((await withDeadline(bus.stop(timeoutMs), limitMs)) === EXPIRED) {
         logger.info('шина не остановилась в срок: незаписанные итоги задач снимет надзор', { limitMs })

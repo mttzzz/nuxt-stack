@@ -127,3 +127,20 @@ export async function ensureSchedules(
   const doubled = rows.filter((row) => row.key !== owner && schedules[row.name] !== undefined)
   return { written, removed, doubled: doubled.map((row) => `${row.name} (ключ «${row.key}»)`) }
 }
+
+/** Deletes the ticks that wait in these queues, and nothing else: a job with any other body is somebody's work. Returns how many. */
+export async function dropTicks(
+  boss: Pick<PgBoss, 'findJobs' | 'deleteJob'>,
+  queues: readonly string[],
+): Promise<number> {
+  const counts = await Promise.all(
+    queues.map(async (queue) => {
+      /* pg-boss looks for bodies that contain this one. */
+      const found = await boss.findJobs(queue, { data: SCHEDULE_TICK_DATA, queued: true })
+      const ticks = found.filter(({ data }) => isDeepStrictEqual(data, SCHEDULE_TICK_DATA)).map(({ id }) => id)
+      if (ticks.length > 0) await boss.deleteJob(queue, ticks)
+      return ticks.length
+    }),
+  )
+  return counts.reduce((sum, count) => sum + count, 0)
+}
