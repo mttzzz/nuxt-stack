@@ -89,7 +89,8 @@ export interface PageApi {
   resolve: (path: string) => string | undefined
   /** Links within the portal and the routes they lead to. */
   links: (inside?: string) => [route: string, path: string][]
-  push: (path: string) => Promise<void>
+  /** `false`: the gate of that page (`definePageMeta({ ability })`) has turned the person away. Any other failure is thrown. */
+  push: (path: string) => Promise<boolean>
 
   /** Labels of visible and enabled elements; `isShell`: in the menu or header, the same on every page. */
   names: (selector: string) => { name: string; isShell: boolean }[]
