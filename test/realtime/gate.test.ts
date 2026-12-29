@@ -216,14 +216,16 @@ describe('the person', () => {
     expect(topics(tab)).toEqual(['@pass'])
   })
 
-  test('disconnected with the tab open: the word comes before the break, for whoever keeps the pass', async () => {
+  /* The word is written first, but goes to the node by another way and may come too late for the break. */
+  test('disconnected with the tab open: a new pass, and the tab is told that it may have missed something', async () => {
     const user = crypto.randomUUID()
     const tab = await openTab(kit, { user, circles: [`user/${user}`] })
-    let heardAtBreak: string[] | undefined
-    tab.client.on('connecting', () => (heardAtBreak = topics(tab)))
+    const joined: { wasRecovering: boolean; recovered: boolean }[] = []
+    tab.client.on('subscribed', ({ wasRecovering, recovered }) => joined.push({ wasRecovering, recovered }))
     await ask(kit, 'disconnect', { user })
-    await until(() => tab.passes() === 2 && tab.client.state === ('connected' as never), 'новый пропуск')
-    expect(heardAtBreak).toEqual(['@pass'])
+    await until(() => joined.length > 0, 'новое соединение')
+    expect([tab.passes(), tab.breaks]).toEqual([2, [3014]])
+    expect(joined).toEqual([{ wasRecovering: true, recovered: false }])
   })
 
   test('a pass says where the person stands, and whether his rights may have changed since they were read', async () => {
