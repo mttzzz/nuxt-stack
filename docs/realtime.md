@@ -232,6 +232,13 @@ the drizzle table, the key in `defineTables` and the name in `meta.live`.
   change «any row» until the migrator step has run.
 - **Rows a pod keeps in memory:** `realtime.onRows('claims', (ids) => …)` on every pod, without `ids` when any row may have changed (so at the start). A read
   caused by a change waits for it; before another answer that must not be old, `await realtime.caughtUp()`.
+- **A table of another application** in the same database, whose owner is another role, is watched as any other. The owner gives the migrator's role the right:
+  `grant trigger on orders to my_portal` (and `grant usage on schema …` where it is not `public`); without it the step stops and names the grant.
+  - For the owner: `TRIGGER` lets the portal run code of its own **with the rights of whoever writes** to that table. Give it only to a portal you trust so far.
+  - What the package installs is `security definer`: it runs with the rights of the portal's migrator, sees the changed rows alone, and the owner's programs need no
+    right on its schema. Their writes do not fail because of it.
+  - Given up, it is let go with the same right, or without it if it has been taken away since. That application has no `stack.realtime` of its own
+    ([one for a database](#not-promised)).
 - A table given up stays in the list with a sentence (or `drop function nuxt_stack_realtime."claims" cascade`); the whole part goes by `drop schema … cascade`.
 - **The package's own parts.** `/voice` and `/telegram/link` are live once the portal has `stack.realtime` and the migrator has the step: not in `defineTables` or
   `circles`, and their `changed` is not needed. `/avatars` says nothing by itself: ``changed: (owner) => realtime.tell(`user/${owner}`, 'profile')``, with
@@ -574,7 +581,7 @@ Views count, and a killed inspection leaves no change behind. A busy machine mak
   a call, the gate has everybody read again 2 s after it is back (`@resync`), once in 10 s at most.
 - **History.** A tab away for longer than the history of a circle reads all its live queries again.
 - **Delivery of data.** What a `Told` carries may be lost on the way: its queries must be readable from the server.
-- **Two applications on one database.** Each needs its own.
+- **Two applications with `stack.realtime` on one database.** Each needs its own.
 
 ## It does not renew itself
 

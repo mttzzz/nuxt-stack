@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 
-import { integer, pgTable, text } from 'drizzle-orm/pg-core'
+import { integer, pgSchema, pgTable, text } from 'drizzle-orm/pg-core'
 import postgres from 'postgres'
 
 import { defineTables, type Tables, watch } from '../../src/realtime/changes/index.ts'
@@ -279,9 +279,9 @@ describe('the migrator step', () => {
 
     const narrower = defineTables({ requests: watch(claims, ['partnerId'], () => ['all']), members: 'nobody' })
     expect(await install(narrower)).toEqual([
+      'members is not watched any more',
       'functions: requests',
       'requests is watched',
-      'members is not watched any more',
     ])
     expect(await count()).toBe(4)
     expect(
@@ -302,6 +302,24 @@ describe('the migrator step', () => {
     expect(await told()).toEqual([['visitors', [{ page: '/a' }]]])
     await client.unsafe(`drop function nuxt_stack_realtime."visitors" cascade`)
     expect(await install()).toEqual([])
+  })
+
+  test('a name that goes to another table leaves the former one, also when a former run was cut short', async () => {
+    await client.unsafe(`create trigger nuxt_stack_realtime_insert after insert on visits referencing new table as new_rows
+      for each statement execute function nuxt_stack_realtime."claims"()`)
+    expect(
+      await install({ claims: watch(visits, ['page'], () => ['all']), members: 'nobody', visits: 'nobody' }),
+    ).toEqual(
+      expect.arrayContaining([
+        'claims is not watched any more',
+        'members is not watched any more',
+        'claims is watched',
+      ]),
+    )
+    expect(await count()).toBe(4)
+    await client`insert into claims (id, partner_id) values (1, 7)`
+    await client`insert into visits values ('/a', 1)`
+    expect(await told()).toEqual([['claims', [{ page: '/a' }]]])
   })
 
   test('a trigger switched off or dropped by hand is put back', async () => {
@@ -336,7 +354,6 @@ describe('the migrator step', () => {
   test('names that need quotes, and a table of another schema', async () => {
     await client.unsafe(`drop schema if exists "Old site" cascade; create schema "Old site";
       create table "Old site"."user's ""list""" (id int primary key, "Full name" text)`)
-    const { pgSchema } = await import('drizzle-orm/pg-core')
     const people = pgSchema('Old site').table(`user's "list"`, {
       id: integer('id').primaryKey(),
       name: text('Full name'),
@@ -352,6 +369,97 @@ describe('the migrator step', () => {
     expect(() => defineTables({ 'a b': 'x' })).toThrow('not a name')
     const entry = watch(claims, ['id'], () => ['all'])
     expect(() => defineTables({ one: entry, two: entry })).toThrow('two and one are one table')
+  })
+})
+
+describe('a table of another application, whose role is another', () => {
+  const PORTAL = 'realtime_portal'
+  const OWNER = 'realtime_owner'
+  const orders = pgSchema('theirs').table('orders', { id: integer('id').primaryKey(), place: text('place').notNull() })
+  const list = defineTables({ orders: watch(orders, ['id', 'place'], (row) => [`group/${row.place}`]) })
+  let portal: postgres.Sql
+  let owner: postgres.Sql
+
+  const installAs = async (tablesOf: Tables): Promise<string[]> => {
+    const said: string[] = []
+    await realtimeSchema({ tables: tablesOf }).run(portal, (line) => said.push(line))
+    return said
+  }
+  const dropRoles = () =>
+    client.unsafe(`do $$ declare name text; begin
+      foreach name in array array['${PORTAL}', '${OWNER}'] loop
+        if exists (select from pg_roles where rolname = name) then
+          execute format('drop owned by %I cascade', name);
+          execute format('drop role %I', name);
+        end if;
+      end loop;
+    end $$`)
+
+  beforeEach(async () => {
+    await client`drop schema nuxt_stack_realtime cascade`
+    await dropRoles()
+    await client.unsafe(`create role ${PORTAL}; create role ${OWNER};
+      create schema theirs authorization ${OWNER}; grant usage on schema theirs to ${PORTAL}`)
+    await client`grant create on database ${client(new URL(database.url).pathname.slice(1))} to ${client(PORTAL)}`
+    const as = async (role: string) => {
+      const own = postgres(database.url, {
+        max: 1,
+        prepare: false,
+        onnotice: ({ severity, message }) => severity === 'WARNING' && warnings.push(message ?? ''),
+      })
+      await own`select set_config('role', ${role}, false)`
+      return own
+    }
+    ;[portal, owner] = await Promise.all([as(PORTAL), as(OWNER)])
+    await owner`create table theirs.orders (id int primary key, place text not null)`
+  })
+  afterEach(async () => {
+    await Promise.all([portal.end(), owner.end()])
+    await dropRoles()
+  })
+
+  test('with the right of a trigger it is watched, given up and watched again; its owner needs none of ours', async () => {
+    await owner`grant trigger on theirs.orders to ${owner(PORTAL)}`
+    expect(await installAs(list)).toEqual(['schema installed', 'functions: orders', 'orders is watched'])
+    const [rights] = await owner`select has_schema_privilege('nuxt_stack_realtime', 'usage') as "has"`
+    expect(rights).toEqual({ has: false })
+    await owner`insert into theirs.orders values (1, 'north')`
+    await owner`update theirs.orders set place = 'south'`
+    expect(await told()).toEqual([
+      ['orders', [{ id: 1, place: 'north' }]],
+      [
+        'orders',
+        [
+          { id: 1, place: 'north' },
+          { id: 1, place: 'south' },
+        ],
+      ],
+    ])
+
+    expect(await installAs({ orders: 'nobody looks at it live' })).toEqual(['theirs.orders is not watched any more'])
+    await owner`delete from theirs.orders`
+    expect(await told()).toEqual([])
+    expect(await client`select from pg_trigger where tgrelid = 'theirs.orders'::regclass`).toHaveLength(0)
+
+    expect(await installAs(list)).toEqual(['functions: orders', 'orders is watched'])
+    await owner`insert into theirs.orders values (2, 'north')`
+    expect(await told()).toHaveLength(1)
+    expect(warnings).toEqual([])
+  })
+
+  test('without it the step names the grant, and nothing is watched by half', async () => {
+    await expect(installAs(list)).rejects.toThrow(`grant trigger on "theirs"."orders" to "${PORTAL}"`)
+    await owner`insert into theirs.orders values (1, 'north')`
+    expect(warnings).toEqual([])
+  })
+
+  test('the right is taken away: what is watched stays, and can be given up', async () => {
+    await owner`grant trigger on theirs.orders to ${owner(PORTAL)}`
+    await installAs(list)
+    await owner`revoke trigger on theirs.orders from ${owner(PORTAL)}`
+    expect(await installAs(list)).toEqual([])
+    expect(await installAs({})).toEqual([expect.stringContaining('drop function nuxt_stack_realtime."orders" cascade')])
+    expect(await installAs({ orders: 'nobody' })).toEqual(['theirs.orders is not watched any more'])
   })
 })
 
