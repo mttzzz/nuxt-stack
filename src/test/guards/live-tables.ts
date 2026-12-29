@@ -1,5 +1,6 @@
 import { at, type Checkout } from './checkout.ts'
 import { defineGuard, type Exceptions, staleExceptions } from './guard.ts'
+import { rewritesOf } from './rewrites.ts'
 import { closing, findCalls, lineOf, valueEnd } from './source.ts'
 
 /* `export const claims = pgTable(…)`, `snakeCase.table(…)`, `schema.table(…)`. */
@@ -108,43 +109,15 @@ function loudStamps(project: Checkout): Map<string, string> {
   )
 }
 
-/* `tx.delete(orders)` and further on `tx.insert(orders)` in one function. */
-const REWRITE = /\.\s*(?<what>delete|insert)\s*\(\s*(?<table>[\w$]+)/gu
-
-/* `if (…)` and the like open a block of the same function. */
-const BLOCK = /\b(?:if|for|for\s+await|while|switch|catch)\s*\([^{}]*\)\s*$/u
-const FUNCTION = /(?:=>|\))\s*(?::[^{};=]*)?$/u
-
-/** Where the body of the innermost function around `offset` opens. */
-function functionAround(bare: string, offset: number): number {
-  for (let depth = 0, index = offset; index >= 0; index -= 1) {
-    if (bare[index] === '}') depth += 1
-    else if (bare[index] === '{') {
-      if (depth > 0) depth -= 1
-      else {
-        const before = bare.slice(Math.max(0, index - 200), index)
-        if (FUNCTION.test(before) && !BLOCK.test(before)) return index
-      }
-    }
-  }
-  return 0
-}
-
 /** Watched tables that one function empties and fills again: `orders`, with the places. */
 function rewritten(project: Checkout): Map<string, string[]> {
   const watched = new Set([...(entriesOf(project) ?? [])].flatMap(([name, entry]) => (entry.watched ? [name] : [])))
   const found = new Map<string, string[]>()
   if (watched.size === 0) return found
   for (const file of project.files('server/**/*.ts')) {
-    const { bare, code } = project.source(file)
-    const deleted = new Set<string>()
-    for (const { index, groups } of bare.matchAll(REWRITE)) {
-      const { what, table = '' } = groups ?? {}
-      if (!watched.has(table)) continue
-      const own = `${table} ${String(functionAround(bare, index))}`
-      if (what === 'delete') deleted.add(own)
-      else if (deleted.delete(own))
-        found.set(table, [...(found.get(table) ?? []), `${file}:${String(lineOf(code, index))}`])
+    const source = project.source(file)
+    for (const { table, at: offset } of rewritesOf(source, (name) => watched.has(name))) {
+      found.set(table, [...(found.get(table) ?? []), `${file}:${String(lineOf(source.code, offset))}`])
     }
   }
   return found

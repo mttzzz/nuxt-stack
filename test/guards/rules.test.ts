@@ -54,6 +54,12 @@ const REWRITTEN = `export const sync = (rows: Item[]) =>
   })
 `
 
+/** `items` written by the lines of one function. */
+const syncing = (...lines: string[]): Changes => ({
+  'server/utils/sync.ts': `export async function sync(tx: Tx, { order, rows, added, gone }: Input): Promise<void> {\n${lines.join('\n')}\n}\n`,
+})
+const EMPTY = 'await tx.delete(items).where(eq(items.orderId, order))'
+
 /** A project with a single step in pre-push; `scripts` are appended to the shared ones, `own` are its own checks in `package.json`. */
 function oneStep(run: string, scripts: Record<string, string> = {}, own: string[] = ['test:project']): Changes {
   const manifest: { scripts: Record<string, string> } = JSON.parse(GREEN['package.json'] ?? '')
@@ -1327,6 +1333,18 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       changes: { 'server/utils/sync.ts': REWRITTEN },
       says: 'server/utils/sync.ts:4: items is deleted and inserted again, which tells of every row though none has changed',
     },
+    ...[
+      [EMPTY, 'if (rows.length > 0) await tx.insert(items).values(rows.map(toItem))'],
+      ['if (isWhole(order, { deep: true })) {', EMPTY, 'await tx.insert(items).values(rows)', '}'],
+      ['for (const order of orders) {', EMPTY, 'await tx.insert(items).values(rows)', '}'],
+      [EMPTY, 'for (const row of rows) await tx.insert(items).values(row)'],
+      ['switch (kind) {', "case 'all':", EMPTY, 'await tx.insert(items).values(rows)', '}'],
+      ['try {', EMPTY, 'await Promise.all([tx.insert(items).values(rows)])', '} finally { done() }'],
+    ].map((lines) => ({
+      rule: 'a watched table is not emptied to be filled again',
+      changes: syncing(...lines),
+      says: `server/utils/sync.ts:${String(lines.findIndex((line) => line.includes('insert')) + 2)}: items is deleted and inserted again`,
+    })),
   ],
   manifestReload: [
     "nuxtApp.hook('app:manifest:update', () => reloadNuxtApp())\n",
@@ -2591,6 +2609,45 @@ export async function add(rows: Item[]): Promise<void> {
 `,
     },
   ],
+  ...[
+    [
+      'the gone by a list, the new after them',
+      'await tx.delete(items).where(and(eq(items.orderId, order), inArray(items.id, gone)))',
+      'await tx.insert(items).values(added)',
+    ],
+    ['the same in SQL', 'await tx.delete(items).where(sql`id = any(${gone})`)', 'await tx.insert(items).values(added)'],
+    [
+      'the gone one by one',
+      'for (const id of gone) await tx.delete(items).where(eq(items.id, id))',
+      'await Promise.all(gone.map((id) => tx.delete(items).where(eq(items.id, id))))',
+      'await tx.insert(items).values(added)',
+    ],
+    [
+      'each under its own `if`',
+      `if (gone.length > 0) ${EMPTY}`,
+      'if (added.length > 0) await tx.insert(items).values(added)',
+    ],
+    ['one of them under an `if`', EMPTY, 'if (isOn(order)) {', 'await tx.insert(items).values(added)', '}'],
+    ['two branches', 'if (isOff) {', EMPTY, '} else {', 'await tx.insert(items).values(added)', '}'],
+    [
+      'two branches without brackets',
+      'if (isOn)',
+      'await tx.insert(items).values(added)',
+      `else ${EMPTY}`,
+      'await tx.insert(items).values(added)',
+    ],
+    ['two expressions', `gone.length > 0 && (${EMPTY})`, 'await (isOn ? tx.insert(items).values(added) : undefined)'],
+    [
+      'two cases',
+      'switch (kind) {',
+      "case 'off':",
+      EMPTY,
+      'break',
+      "case 'on':",
+      'await tx.insert(items).values(added)',
+      '}',
+    ],
+  ].map(([name = '', ...lines]): [string, Changes] => [`a difference, ${name}`, syncing(...lines)]),
   ['a table nobody watches is written anew', { 'server/utils/sync.ts': REWRITTEN.replaceAll('(items)', '(contacts)') }],
   ['a table written anew on purpose', { 'server/utils/sync.ts': REWRITTEN }, { rewritten: { items: 'once a year' } }],
 ])('liveTables is silent: %s', async (_, changes, liveTables) => {
