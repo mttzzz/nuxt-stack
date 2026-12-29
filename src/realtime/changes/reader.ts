@@ -9,6 +9,7 @@ import { rootCauseMessage } from '../../postgres/root-cause.ts'
 import { createLogger } from '../../sentry/runtime/logger.ts'
 import { createLogThrottle } from '../../sentry/runtime/utils/log-throttle.ts'
 import { EXPIRED, withDeadline } from '../../server/deadline.ts'
+import { DAYS } from '../days.ts'
 import { outside } from '../outside.ts'
 import { CALL_MS, PASS_HELD_MS, PASS_MS } from '../patience.ts'
 import { type Frame, isOpenItems } from '../protocol.ts'
@@ -79,7 +80,7 @@ const unseenBy = (cursor: ReturnType<typeof sql>) => sql`(
    Postgres guesses that a fifth of the log is unseen and that the table of one row has hundreds. `order by tx` leads it to the index in place
    of reading the whole log, `limit 1` and `jit` keep it from compiling a plan of a millisecond for two hundred. */
 const MOST = sql.raw(String(VALUES_MAX))
-/* A table with too many values in one pass is what a bulk is: without the ids they may be few. `spares`: which column that is, by table. */
+/* A table with too many values in one pass is what a bulk is: without the ids and the days they may be few. `spares`: which column that is, by table. */
 const linesUnseenBy = (cursor: ReturnType<typeof sql>, spares: string) => sql`(
   with found as (
     select tab, rows, sum(coalesce(jsonb_array_length(rows), 1)) over own as total, count(*) over own as lines,
@@ -91,7 +92,7 @@ const linesUnseenBy = (cursor: ReturnType<typeof sql>, spares: string) => sql`(
     select distinct tab, rows, lines, since from found where total <= ${MOST} or (is_any and (rows is null or rows = '[]'))
     union all
     select tab, case when count(*) <= ${MOST} then jsonb_agg(value) else '[]' end, lines, since from (
-      select distinct tab, lines, since, each.value - coalesce(${spares}::text::jsonb ->> tab, '') as value
+      select distinct tab, lines, since, each.value - coalesce(${spares}::text::jsonb ->> tab, '') - ${sql.raw(`'${DAYS}'`)} as value
       from found cross join lateral jsonb_array_elements(rows) as each (value)
       where not is_any and total > ${MOST}
     ) as few group by tab, lines, since

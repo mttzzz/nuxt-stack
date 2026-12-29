@@ -53,7 +53,11 @@ export function compiled(take: (text: string) => void): void {
   queryOptions({ ...read, meta: { live: [{ table: 'tasks', of: 'salon-88' }] } })
   // @ts-expect-error everybody hears of an open record by its row, `['tasks', id]`
   queryOptions({ ...read, meta: { live: [{ table: 'tasks', of: 'item/tasks/7' }] } })
-  // @ts-expect-error through whose circle
+  queryOptions({ ...read, meta: { live: [{ table: 'tasks', days: ['2026-12-01', '2026-12-31'] }, 'users'] } })
+  queryOptions({ ...read, meta: { live: [{ table: 'tasks', of: 'group/a', days: [place, place] }] } })
+  // @ts-expect-error the first day and the last one
+  queryOptions({ ...read, meta: { live: [{ table: 'tasks', days: ['2026-12-01'] }] } })
+  // @ts-expect-error through whose circle, or of which days
   queryOptions({ ...read, meta: { live: [{ table: 'tasks' }] } })
   // @ts-expect-error a table is a word
   queryOptions({ ...read, meta: { live: [7] } })

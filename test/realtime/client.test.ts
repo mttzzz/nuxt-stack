@@ -374,6 +374,35 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
   })
 
+  describe('a query that says which days it shows', () => {
+    let people = 0
+    const openDays = () => open({ user: `places-days-${engine}-${String((people += 1))}`, path: '/days?seeded' })
+    const day = (text: string): number => Date.parse(text) / 86_400_000
+    const change = (to: Circle, ...days: string[]) =>
+      stand.publish(to, { t: 'tasks', d: { ids: ['1'], at: '1:1', ...(days.length > 0 && { days: days.map(day) }) } })
+    const ALL = ['any', 'december', 'january', 'north', 'wrong']
+
+    test('it sleeps through a change of other days, and through no other', async () => {
+      const tab = await openDays()
+      const after = async (...what: Parameters<typeof change>) => names(await readsAfter(tab, () => change(...what)))
+      expect(await after('group/north', '2026-12-31', '2026-12-31')).toEqual(['any', 'december', 'north', 'wrong'])
+      expect(await after('group/south', '2026-12-05', '2026-12-05')).toEqual(['any', 'december', 'wrong'])
+      expect(await after('group/south', '2027-02-01', '2027-02-03')).toEqual(['any', 'wrong'])
+      /* It has gone from one month to the other. */
+      expect(await after('group/north', '2026-12-05', '2026-12-05', '2027-01-07', '2027-01-07')).toEqual(ALL)
+      expect(await after('all', '2027-01-01', '2027-01-01')).toEqual(['any', 'january', 'wrong'])
+    })
+
+    test('a message without days, an open record and a loss have it read', async () => {
+      const tab = await openDays()
+      const after = async (send: () => Promise<unknown>) => names(await readsAfter(tab, send))
+      expect(await after(() => change('group/north'))).toEqual(ALL)
+      expect(await after(() => change('item/tasks/7', '2020-01-01', '2020-01-01'))).toEqual(ALL)
+      expect(await after(() => stand.publish('group/north', { t: '@resync' }))).toEqual(ALL)
+      expect(tab.problems).toEqual([])
+    })
+  })
+
   describe('while the connection is on, nothing is read twice', () => {
     test('returns to the tab, the network and walks between pages cost no request', async () => {
       const tab = await open()

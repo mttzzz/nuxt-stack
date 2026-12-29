@@ -1,6 +1,7 @@
 import { getColumns } from 'drizzle-orm'
 import { getTableConfig, type PgTable } from 'drizzle-orm/pg-core'
 
+import { DAYS } from '../days.ts'
 import { spareIdOf } from './bulk.ts'
 import { ASLEEP, IDS_MAX, LOG, READER, SCHEMA_NAME, VALUES_MAX } from './schema.ts'
 import { idOf, primaryKeyOf, type Watched } from './tables.ts'
@@ -28,6 +29,35 @@ const OPTIONS = `security definer set search_path = '' set lock_timeout = '1s' s
 /* As JSON has it, or as text: `numeric` and `bigint` would lose digits. */
 const isPlain = (dataType: string): boolean => /^(?:number|boolean)\b/u.test(dataType)
 
+/* So long the text of the days of one value may be: some fourteen spans, more are one from the first to the last. */
+const DAYS_LENGTH = 200
+
+/** The days of all the rows that give one value, as `int4multirange` has them; null when one of them has none, or an endless one. The time zone is that of
+ *  nobody: a moment is of the day it is in UTC, of the one before or of the one after. */
+function daysIn({ table, days = [] }: Watched): { columns: { alias: string; sql: string }[]; sql: string } {
+  const columns = getColumns(table)
+  const found = days.map((key, index) => {
+    const type = columns[key]!.getSQLType()
+    const alias = `d${String(index)}`
+    const moment = type.includes('with time zone') ? `(${alias} at time zone 'UTC')` : alias
+    return {
+      alias,
+      sql: quoted(columns[key]!.name),
+      isDate: type === 'date',
+      day: `${moment}::date - '1970-01-01'::date`,
+    }
+  })
+  const list = found.map(({ day }) => day).join(', ')
+  const wide = found.every(({ isDate }) => isDate) ? '0' : '1'
+  const isKnown = found.map(({ alias }) => `isfinite(${alias})`).join(' and ')
+  const spans = `range_agg(case when ${isKnown} then int4range(least(${list}) - ${wide}, greatest(${list}) + ${wide}, '[]') end)`
+  return {
+    columns: found,
+    sql: `case when bool_and(coalesce(${isKnown}, false)) then
+      case when length(${spans}::text) <= ${String(DAYS_LENGTH)} then ${spans} else multirange(range_merge(${spans})) end::text end`,
+  }
+}
+
 /** The body of the function: its text in the database is compared with this one. */
 export function bodyOf(name: string, watched: Watched): string {
   const { of, word = name } = watched
@@ -50,7 +80,8 @@ export function bodyOf(name: string, watched: Watched): string {
   const enough = idOf(watched) === undefined ? '' : ` limit ${String(2 * most + 2)}`
   const aliases = named.map(({ alias }) => alias).join(', ')
   /* What is taken of the changed rows themselves: the named columns, or the key of the row they belong to. */
-  const taken = of ? [{ alias: 'owner', sql: quoted(columns[of.key]!.name) }] : named
+  const days = watched.days && daysIn(watched)
+  const taken = of ? [{ alias: 'owner', sql: quoted(columns[of.key]!.name) }] : [...named, ...(days?.columns ?? [])]
   const takenAliases = taken.map(({ alias }) => alias).join(', ')
   const values = (side: string): string => taken.map(({ alias, sql }) => `${side}.${sql} as ${alias}`).join(', ')
   const found = (rows: string, limit = enough): string =>
@@ -59,7 +90,7 @@ export function bodyOf(name: string, watched: Watched): string {
           join ${addressOf(of.table)} o on o.${quoted(primaryKeyOf(of.table)[0]!)} = own.owner)`
       : `(${rows}${limit})`
 
-  const objectOf = (columnsOf: typeof named): string =>
+  const objectOf = (columnsOf: readonly { key: string; alias: string }[]): string =>
     `jsonb_agg(jsonb_build_object(${columnsOf.map(({ key, alias }) => `${text(key)}, ${alias}`).join(', ')}))`
   const kept = named.filter(({ key }) => key !== spare)
   /* All the changed rows are gone through for it, and the first question has stopped at the first few hundred. */
@@ -68,10 +99,15 @@ export function bodyOf(name: string, watched: Watched): string {
       ? `told := '[{}]';`
       : `select case when count(*) <= ${String(VALUES_MAX)} then ${objectOf(kept)} else '[]' end into told
         from (select distinct ${kept.map(({ alias }) => alias).join(', ')} from ${found(rows, '')} as found limit ${String(VALUES_MAX + 1)}) as few;`
+  /* Not among what is distinct: a row that goes to another day stays one value, and a table does not reach its bound sooner for its days. A bulk
+     without the ids gives them up too. */
+  const told = days ? [...named, { key: DAYS, alias: 'days' }] : named
+  const few = days ? `select ${aliases}, ${days.sql} as days` : `select distinct ${aliases}`
+  const grouped = days ? ` group by ${aliases}` : ''
   const say = (
     rows: string,
-  ): string => `select count(*), case when count(*) <= ${String(most)} then ${objectOf(named)} else '[]' end into amount, told
-      from (select distinct ${aliases} from ${found(rows)} as found limit ${String(most + 1)}) as few;${
+  ): string => `select count(*), case when count(*) <= ${String(most)} then ${objectOf(told)} else '[]' end into amount, told
+      from (${few} from ${found(rows)} as found${grouped} limit ${String(most + 1)}) as few;${
         spare === undefined
           ? ''
           : `

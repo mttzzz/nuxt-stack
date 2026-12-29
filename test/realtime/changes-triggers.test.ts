@@ -1,10 +1,11 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 
-import { integer, pgSchema, pgTable, text } from 'drizzle-orm/pg-core'
+import { date, integer, pgSchema, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
 import postgres from 'postgres'
 
 import { defineTables, type Tables, watch } from '../../src/realtime/changes/index.ts'
 import { realtimeSchema } from '../../src/realtime/changes/migrate.ts'
+import { bodyOf } from '../../src/realtime/changes/triggers.ts'
 import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
 import { claims, createTables, tables, visits } from './changes-tables.ts'
 
@@ -372,6 +373,100 @@ describe('the migrator step', () => {
   })
 })
 
+describe('the days of a row', () => {
+  const tasks = pgTable('tasks', {
+    id: integer().primaryKey(),
+    place: text().notNull(),
+    till: timestamp({ withTimezone: true }),
+  })
+  const bookings = pgTable('bookings', { place: text().notNull(), first: date(), last: date() })
+  const list = defineTables({
+    tasks: watch(tasks, ['id', 'place'], (row) => [`group/${row.place}`], { days: 'till' }),
+    bookings: watch(bookings, ['place'], (row) => [`group/${row.place}`], { days: ['first', 'last'] }),
+  })
+  const day = (value: string): number => Date.parse(value) / 86_400_000
+  /** As the trigger writes them, the end not included. */
+  const span = (first: string, last = first, wide = 0) =>
+    `[${String(day(first) - wide)},${String(day(last) + 1 + wide)})`
+  const daysTold = async () => (await told()).flatMap(([, rows]) => rows?.map((row) => row['@days']) ?? [rows])
+
+  beforeEach(async () => {
+    await client`drop table if exists tasks, bookings`
+    await client`create table tasks (id int primary key, place text not null, till timestamptz)`
+    await client`create table bookings (place text not null, first date, last date)`
+    await install(list)
+  })
+  afterEach(async () => {
+    await client`drop table tasks, bookings`
+  })
+
+  test('a moment is of its day in UTC and of the two beside it, whatever the zone of the writer', async () => {
+    for (const zone of ['Pacific/Kiritimati', 'America/Los_Angeles']) {
+      await client.unsafe(`set timezone to '${zone}'`)
+      await client`insert into tasks values (1, 'north', '2026-12-10 23:30Z')`
+      await client`delete from tasks`
+    }
+    await client`reset timezone`
+    expect(new Set(await daysTold())).toEqual(new Set([`{${span('2026-12-10', '2026-12-10', 1)}}`]))
+  })
+
+  test('a row that goes to another day is one value with both, also when it goes to another place', async () => {
+    await client`insert into tasks values (1, 'north', '2026-12-10 12:00Z')`
+    await told()
+    await client`update tasks set till = '2027-02-01 12:00Z'`
+    await client`update tasks set till = '2027-04-01 12:00Z', place = 'south'`
+    const [december, february, april] = ['2026-12-10', '2027-02-01', '2027-04-01'].map((one) => span(one, one, 1))
+    expect(await told()).toEqual([
+      ['tasks', [{ id: 1, place: 'north', '@days': `{${december!},${february!}}` }]],
+      [
+        'tasks',
+        [
+          { id: 1, place: 'north', '@days': `{${february!}}` },
+          { id: 1, place: 'south', '@days': `{${april!}}` },
+        ],
+      ],
+    ])
+  })
+
+  test('from the first day to the last one, exact for a date and in either order', async () => {
+    await client`insert into bookings values ('a', '2026-12-10', '2026-12-12'), ('b', '2026-12-12', '2026-12-10')`
+    await client`insert into bookings values ('c', '2026-12-01', '2026-12-01'), ('c', '2026-12-02', '2026-12-02'), ('c', '2026-12-09', '2026-12-09')`
+    expect(await daysTold()).toEqual([
+      `{${span('2026-12-10', '2026-12-12')}}`,
+      `{${span('2026-12-10', '2026-12-12')}}`,
+      `{${span('2026-12-01', '2026-12-02')},${span('2026-12-09')}}`,
+    ])
+  })
+
+  test('without a day, with an endless one, or beside such a row it is not known', async () => {
+    await client`insert into tasks values (1, 'north', null), (2, 'north', 'infinity')`
+    await client`insert into bookings values ('a', '2026-12-10', null), ('b', '2026-12-10', 'infinity'), ('c', null, null), ('c', '2026-12-10', '2026-12-10')`
+    expect(await daysTold()).toEqual([null, null, null, null, null])
+    await client`update tasks set till = '2026-12-10' where id = 1`
+    expect(await daysTold()).toEqual([null])
+    expect(warnings).toEqual([])
+  })
+
+  test('scattered days are one from the first to the last; a bulk gives them up with its ids; a table does not reach its bound sooner', async () => {
+    await client`insert into bookings select 'a', day, day from (select '2026-01-01'::date + 2 * i as day from generate_series(0, 99) i) as days`
+    expect(await daysTold()).toEqual([`{${span('2026-01-01', '2026-07-18')}}`])
+    await client`insert into bookings select 'p' || i % 40, day, day from (select i, '2026-01-01'::date + i % 97 as day from generate_series(1, 5000) i) as days`
+    expect((await told()).map(([, rows]) => rows?.length)).toEqual([40])
+
+    await client`insert into tasks select i, 'north', '2026-12-10' from generate_series(1, 201) i`
+    expect(await told()).toEqual([['tasks', [{ place: 'north' }]]])
+    await client`update tasks set till = '2027-01-10' where id <= 200`
+    expect((await told()).map(([, rows]) => rows?.length)).toEqual([200])
+    expect(warnings).toEqual([])
+  })
+
+  test('a table that names no days has the function it had', () => {
+    const { days: _, ...plain } = list.tasks
+    expect(bodyOf('tasks', plain)).not.toContain('days')
+    expect(() => watch(tasks, ['id'], () => ['all'], { days: 'till', noise: ['till'] })).toThrow('till is noise')
+  })
+})
+
 describe('a table of another application, whose role is another', () => {
   const PORTAL = 'realtime_portal'
   const OWNER = 'realtime_owner'
@@ -477,3 +572,7 @@ watch(claims, ['updatedAt'], () => ['all'])
 watch(claims, ['lost'], () => ['all'])
 // @ts-expect-error -- not a circle
 watch(claims, ['id'], (row) => [`claims/${row.id}`])
+watch(claims, ['id'], () => ['all'], { days: 'syncedAt' })
+watch(claims, ['id'], () => ['all'], { days: ['syncedAt', 'updatedAt'] })
+// @ts-expect-error -- no day can be taken from it
+watch(claims, ['id'], () => ['all'], { days: 'title' })

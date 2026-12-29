@@ -9,6 +9,7 @@ import {
   payments,
   people,
   seats,
+  shifts,
   tasks,
   teams,
   visits,
@@ -34,5 +35,6 @@ export const tables = defineTables({
   seats: watch(seats, ['person'], () => ['group/board']),
   drafts: watch(drafts, ['id'], () => ['group/staff']),
   visits: watch(visits, ['id', 'office'], ({ office }) => [`group/office-${office}`]),
+  shifts: watch(shifts, ['id'], () => ['group/office-north'], { days: 'day' }),
   auditLog: 'nobody looks at it live',
 })

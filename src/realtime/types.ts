@@ -21,14 +21,20 @@ export type RealtimePositions = Partial<Record<Circle, Position>>
 /** Circles the tab hears of its own accord: an open record is named by its row. */
 type OwnCircle = Exclude<Circle, 'all' | `item/${string}`>
 
-/** Rows of a table that come through these circles: `watch` tells one of them of every row the answer is made of. */
-export interface LiveThrough {
+interface Narrowed {
   readonly table: string
-  readonly of: OwnCircle | readonly OwnCircle[]
+  /** Rows that come through these circles: `watch` tells one of them of every row the answer is made of. */
+  readonly of?: OwnCircle | readonly OwnCircle[] | undefined
+  /** Rows of these calendar days, `2026-12-01`, the last one included: every row the answer is made of is of one of them. `watch` of the table
+   *  says which columns they are in. */
+  readonly days?: readonly [first: string, last: string] | undefined
 }
 
-export type LivePart = string | readonly [table: string, id: string] | LiveThrough
+/** A part of the rows of a table. */
+export type NarrowTable = Narrowed & (Pick<Required<Narrowed>, 'of'> | Pick<Required<Narrowed>, 'days'>)
 
-/* What a query is made of: tables by their names in `defineRealtime({ tables })`, one row of a table by its id, or a table through whose
-   circle its rows come. A sentence instead says why the query is not live. */
+export type LivePart = string | readonly [table: string, id: string] | NarrowTable
+
+/* What a query is made of: tables by their names in `defineRealtime({ tables })`, one row of a table by its id, or a part of a
+   table: through whose circle its rows come, of which days they are. A sentence instead says why the query is not live. */
 export type Live = string | readonly LivePart[]

@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 import type { Browser, BrowserContext, BrowserContextOptions, Page, Route, WebSocket } from '@playwright/test'
 
+import { type Days, daysOf } from '../../realtime/days.ts'
 import { type Circle, circleOf, REREAD_HEADER } from '../../realtime/protocol.ts'
 import type { Finding, PageApi } from './browser/api.ts'
 import { axeCode, browserCode, call } from './page.ts'
@@ -58,12 +59,13 @@ export const RENEWED = '@pass'
 /** The connection was closed because of that. The tab comes back with a new pass and has no history of what was told meanwhile. */
 export const CLOSED = '@closed'
 
-/** What a live window has heard of: a table, which of its rows, and through which circle. */
+/** What a live window has heard of: a table, which of its rows and of which days, and through which circle. */
 export interface Heard {
   /** Or a word of the package, or one of the two above. */
   word: string
   circle: Circle
   ids: readonly string[] | undefined
+  days?: Days | undefined
   /** Its place in the order of what the window has heard and what it has asked for because of that. */
   at: number
 }
@@ -120,7 +122,7 @@ interface ServerFrame {
   push?: { channel?: string; pub?: Publication }
 }
 interface Publication {
-  data?: { t?: string; d?: { ids?: string[] } }
+  data?: { t?: string; d?: { ids?: string[]; days?: unknown; at?: unknown } }
 }
 
 const REFUSAL = {
@@ -207,7 +209,7 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     const circle = circleOf(channel)
     if (data?.t === undefined || circle === undefined) return
     if (data.t === RENEWED) isRenewed = true
-    heard.push({ word: data.t, circle, ids: data.d?.ids, at: (order += 1) })
+    heard.push({ word: data.t, circle, ids: data.d?.ids, days: data.d && daysOf(data.d), at: (order += 1) })
   }
   page.on('websocket', (socket) => {
     if (!new URL(socket.url()).pathname.endsWith('/connection/websocket')) return

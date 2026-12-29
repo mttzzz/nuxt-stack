@@ -1,3 +1,4 @@
+import { type Days, daysOfRow, united } from '../days.ts'
 import { type Circle, type Frame, isCircle, isOpenItems, MESSAGE_BYTES_MAX, type RowsChanged } from '../protocol.ts'
 import { circlesWithoutId, openItemsOf } from './bulk.ts'
 import { IDS_MAX as ROWS_MAX, VALUES_MAX } from './schema.ts'
@@ -32,28 +33,35 @@ export type Everybody = (table: string, reason: Reason, error?: unknown) => void
 
 /** More ids than this are not named: a page reads again anyway. */
 const IDS_MAX = 50
+/** Room for the days and for the transactions (`placed` in `reader.ts`). */
+const BESIDE_BYTES = 300
 /** More messages of one table than this, and all its circles share one without ids. */
 const MESSAGES_MAX = 200
 /** Circles of one pass, of all its tables together: more is everybody. */
 const CIRCLES_MAX = VALUES_MAX
 
-const frameOf = (t: string, ids?: readonly string[]): Frame => {
-  if (ids === undefined) return { t }
-  const d: RowsChanged = { ids }
+const frameOf = (t: string, ids?: readonly string[], days?: Days): Frame => {
+  if (ids === undefined && days === undefined) return { t }
+  const d: RowsChanged = { ...(ids && { ids }), ...(days && { days }) }
   return { t, d }
 }
 
 const EVERYBODY: readonly Circle[] = ['all']
 
-/** `undefined`: any row of the table. */
-export type Ids = ReadonlySet<string> | undefined
+/** What a circle hears of. */
+interface Heard {
+  /** `undefined`: any row of the table. */
+  ids: Set<string> | undefined
+  /** Of each of the rows; `undefined`: of one of them it is not known. */
+  days: Days[] | undefined
+}
 
-/** The ids by circle, or why anybody may be concerned. */
+/** What each circle hears of, or why anybody may be concerned. */
 function circlesOf(
   watched: Watched,
   lines: readonly LogRow[],
   wrong: (circle: unknown) => void,
-): Map<Circle, Ids> | Reason {
+): Map<Circle, Heard> | Reason {
   const id = idOf(watched)
   const others = watched.columns.filter((column) => column !== id)
   const rows: Readonly<Record<string, unknown>>[] = []
@@ -64,8 +72,9 @@ function circlesOf(
   if (rows.some((row) => others.some((column) => !(column in row)))) return 'column'
   /* Many small statements come to the same as one big. */
   const isBulk = id !== undefined && new Set(rows.map((row) => row[id])).size > ROWS_MAX
-  const circles = new Map<Circle, Set<string> | undefined>()
+  const circles = new Map<Circle, Heard>()
   for (const row of rows) {
+    const days = daysOfRow(row)
     const isKnown = id !== undefined && id in row
     let circlesOfRow: readonly Circle[] | undefined
     if (id === undefined || isKnown) {
@@ -78,32 +87,39 @@ function circlesOf(
     } else circlesOfRow = circlesWithoutId(watched, id, row)
     if (circlesOfRow === undefined) return 'many'
     for (const circle of circlesOfRow) {
-      if (!isKnown || isOpenItems(circle)) circles.set(circle, undefined)
-      else if (circles.has(circle)) circles.get(circle)?.add(String(row[id]))
-      else circles.set(circle, new Set([String(row[id])]))
+      const isOpen = isOpenItems(circle)
+      const heard = circles.get(circle) ?? { ids: new Set(), days: [] }
+      circles.set(circle, heard)
+      if (!isKnown || isOpen) heard.ids = undefined
+      else heard.ids?.add(String(row[id]))
+      /* Whoever has a record open hears of it whatever its day, and the gate lets no data go to `item/…/*`. */
+      if (days === undefined || isOpen) heard.days = undefined
+      else heard.days?.push(days)
     }
   }
   return circles
 }
 
-function messagesOf(name: string, circles: Map<Circle, Ids>): ChangesMessage[] {
-  /* Circles that hear of the same rows share a message. */
+function messagesOf(name: string, circles: Map<Circle, Heard>): ChangesMessage[] {
   /* Long keys are many bytes, and the gate refuses a message that is too long. */
-  const namedOf = (found: Ids): readonly string[] | undefined => {
+  const namedOf = (found: Heard['ids']): readonly string[] | undefined => {
     if (found === undefined || found.size > IDS_MAX) return undefined
     const ids = [...found].toSorted()
-    return Buffer.byteLength(JSON.stringify(frameOf(name, ids))) > MESSAGE_BYTES_MAX ? undefined : ids
+    return Buffer.byteLength(JSON.stringify(frameOf(name, ids))) > MESSAGE_BYTES_MAX - BESIDE_BYTES ? undefined : ids
   }
-  const byIds = new Map<string, { to: Circle[]; ids?: readonly string[] }>()
-  for (const [circle, found] of circles) {
+  /* Circles that hear of the same rows share a message, and with it the days of all of them. */
+  const byIds = new Map<string, { to: Circle[]; ids: readonly string[] | undefined; days: Days[] | undefined }>()
+  for (const [circle, { ids: found, days }] of circles) {
     const ids = namedOf(found)
-    const key = JSON.stringify(ids) ?? ''
-    const same = byIds.get(key)
-    if (same === undefined) byIds.set(key, { to: [circle], ...(ids && { ids }) })
-    else same.to.push(circle)
+    const key = JSON.stringify([ids, days === undefined])
+    const same = byIds.get(key) ?? { to: [], ids, days: days && [] }
+    byIds.set(key, same)
+    same.to.push(circle)
+    /* One after another: the days of ten thousand rows are too many for the arguments of a call. */
+    for (const each of days ?? []) same.days?.push(each)
   }
   if (byIds.size > MESSAGES_MAX) return [{ to: [...circles.keys()], frame: frameOf(name) }]
-  return [...byIds.values()].map(({ to, ids }) => ({ to, frame: frameOf(name, ids) }))
+  return [...byIds.values()].map(({ to, ids, days }) => ({ to, frame: frameOf(name, ids, days && united(days)) }))
 }
 
 /** Nobody is left with old data: a table of which it is not known whom it concerns is told to all, and `everybody` hears why. Over the
@@ -116,7 +132,7 @@ export function mergeChanges(
 ): ChangesMessage[] {
   interface Found {
     name: string
-    circles: Map<Circle, Ids> | Reason
+    circles: Map<Circle, Heard> | Reason
     size: number
     error?: unknown
   }

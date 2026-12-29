@@ -11,8 +11,9 @@
 
 import type { Cookie, Response } from '@playwright/test'
 
-import { type Circle, REREAD_HEADER, STATE_HEADER } from '../../../realtime/protocol.ts'
-import { circlesOf, isHeardThrough, isThrough, tableOf } from '../../../realtime/through.ts'
+import { type Days, textOf } from '../../../realtime/days.ts'
+import { REREAD_HEADER, STATE_HEADER } from '../../../realtime/protocol.ts'
+import { circlesOf, isConcernedBy, isNarrow, isThroughOwn, tableOf, type Way } from '../../../realtime/through.ts'
 import { checkout } from '../../guards/checkout.ts'
 import { excusedTables } from '../../guards/live-tables.ts'
 import type { TestStack } from '../../stack/index.ts'
@@ -23,7 +24,7 @@ import { ofRequest } from '../steps/finding.ts'
 import { limits, until, within } from '../wait.ts'
 import { CLOSED, type InspectWindow, RENEWED } from '../window.ts'
 import { readStill } from './answers.ts'
-import { createRows, type Row } from './rows.ts'
+import { createRows, nameOfRow, type Row } from './rows.ts'
 import { readTables, type Table } from './tables.ts'
 
 /* The first screen is waited for, then the SDK, the pass and the connection. */
@@ -57,10 +58,10 @@ interface Pair {
   isShown: boolean
   /** Those of them that were touched so that it can be said which the tab was told of. */
   asked: readonly Row[]
-  /** Rows the tab was told of, through a circle the query hears. */
+  /** Rows the tab was told of, so that it concerns the query. */
   told: Set<Row>
-  /** Rows the tab was told of through circles that are not those the query names. */
-  astray: Map<Row, Set<Circle>>
+  /** Rows the tab was told of, but through circles or of days that are not those the query names. */
+  astray: Map<Row, readonly Way[]>
   /** When it heard of the first of them, in the order of the window. */
   heardAt?: number
 }
@@ -105,28 +106,47 @@ function collect(value: unknown, into: Set<string>): void {
 /** The key of a query, short enough for a line. */
 const nameOf = ({ key }: LiveRead): string => (key.length > 100 ? `${key.slice(0, 100)}…` : key)
 
-/** Notes the row if the tab has heard of it and the read names it, by the same rule as the tab. */
-function noteTold({ heard, circles }: InspectWindow, pair: Pair, row: Row): void {
+/** Notes the row if the tab has heard of it and the read names it, by the same rule as the tab. `days`: of the rows by themselves. Another row may
+ *  have brought the message to the page, and this one would not have. */
+function noteTold({ heard, circles }: InspectWindow, pair: Pair, row: Row, days?: ReadonlyMap<string, Days>): void {
   const {
     table: { word },
     id,
   } = row
   const parts = pair.answer.read.live.filter(
     (part) =>
-      tableOf(part) === word && (typeof part === 'string' || isThrough(part) || id === undefined || part[1] === id),
+      tableOf(part) === word && (typeof part === 'string' || isNarrow(part) || id === undefined || part[1] === id),
   )
-  const messages = heard.filter(
-    (one) => one.word === word && (one.ids === undefined || id === undefined || one.ids.includes(id)),
-  )
-  const message = messages.find(({ circle }) =>
-    parts.some((part) => isHeardThrough(part, { circle, isIn: (own) => circles.has(own) })),
-  )
-  if (message !== undefined) {
+  const ways = heard
+    .filter((one) => one.word === word && (one.ids === undefined || id === undefined || one.ids.includes(id)))
+    .map(({ circle, days: all, at }) => ({
+      circle,
+      isIn: (own: Way['circle']) => circles.has(own),
+      days: all && (days?.get(nameOfRow(row.table, id)) ?? all),
+      at,
+    }))
+  const way = ways.find((one) => parts.some((part) => isConcernedBy(part, one)))
+  if (way !== undefined) {
     pair.told.add(row)
-    pair.heardAt ??= message.at
-  } else if (parts.length > 0 && messages.length > 0) {
-    pair.astray.set(row, new Set(messages.map(({ circle }) => circle)))
+    pair.heardAt ??= way.at
+  } else if (parts.length > 0 && ways.length > 0) pair.astray.set(row, ways)
+}
+
+const daysText = (days: Days): string =>
+  Array.from({ length: days.length / 2 }, (_, at) =>
+    [...new Set(days.slice(2 * at, 2 * at + 2))].map((day) => textOf(day)).join('…'),
+  ).join(', ')
+
+/** Why the query passes by what the tab has heard. */
+function whyAstray(ways: readonly Way[], parts: LiveRead['live']): string {
+  const own = ways.filter((way) => parts.some((part) => isThroughOwn(part, way)))
+  if (own.length === 0) {
+    const through = new Set(ways.map(({ circle }) => circle))
+    return `но сказали о ней через ${[...through].join(', ')}, а в live назван ${parts.flatMap(circlesOf).join(', ')}`
   }
+  const told = new Set(own.map(({ days = [] }) => daysText(days)))
+  const named = parts.flatMap((part) => (isNarrow(part) && part.days ? [part.days.join('…')] : []))
+  return `но сказали, что она на ${[...told].join(', ')}, а в live названы дни ${named.join(', ')}`
 }
 
 const wordsOf = (error: unknown): string => (error instanceof Error ? error.message.split('\n')[0]! : String(error))
@@ -254,22 +274,29 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
   }
 
   /** Touches the rows; then `heard` has what was told of it and nothing older. `false`: only a part of it, as in `hasAll`. */
-  async function touch(window: InspectWindow, groups: readonly (readonly Row[])[]): Promise<boolean> {
+  async function touch(
+    window: InspectWindow,
+    groups: readonly (readonly Row[])[],
+  ): Promise<{ isWhole: boolean; days: ReadonlyMap<string, Days> }> {
     window.heard.length = 0
-    const { tx, refused } = await rows.touch(groups)
+    const { tx, days, refused } = await rows.touch(groups)
     for (const { word } of refused) report.notes.add(`${word}: ни один столбец не дал себя изменить, проверить нечем`)
-    if (tx === undefined) return true
+    if (tx === undefined) return { isWhole: true, days }
     /* The mark must go with a later pass than the rows: within one pass nothing says which is told first. */
     if (!(await rows.isTold(tx))) throw new Error(UNTOLD)
     const isWhole = await hasAll(window)
     if (!isWhole) await isBack(window)
-    return isWhole
+    return { isWhole, days }
   }
 
   /** `note` looks at what was heard. The groups are touched together, and each by itself when a right among them has closed the connection. */
-  async function tell(window: InspectWindow, groups: readonly (readonly Row[])[], note: () => void): Promise<void> {
-    const isWhole = await touch(window, groups)
-    note()
+  async function tell(
+    window: InspectWindow,
+    groups: readonly (readonly Row[])[],
+    note: (days: ReadonlyMap<string, Days>) => void,
+  ): Promise<void> {
+    const { isWhole, days } = await touch(window, groups)
+    note(days)
     if (isWhole || groups.length === 1) return
     for (const group of groups) await tell(window, [group], note)
   }
@@ -279,8 +306,8 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
       ...new Map(same.flatMap(({ rows: own }) => own.map((row) => [JSON.stringify(row.json), row] as const))).values(),
     ])
     const unnamed = new Set<string>()
-    await tell(window, groups, () => {
-      for (const pair of pairs) for (const row of pair.rows) noteTold(window, pair, row)
+    await tell(window, groups, (days) => {
+      for (const pair of pairs) for (const row of pair.rows) noteTold(window, pair, row, days)
       for (const { word, ids } of window.heard) if (ids === undefined) unnamed.add(word)
     })
     /* A message that names no rows says nothing of which of them was heard: a row of each such table at a time. */
@@ -370,11 +397,9 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
       if (told.has(row)) continue
       const which = `${table.word}${row.id === undefined ? '' : ` ${row.id}`}, ${by.what}`
       const url = new URL(where)
-      const through = pair.astray.get(row)
-      const named = answer.read.live.filter((part) => tableOf(part) === table.word).flatMap(circlesOf)
-      const why = through
-        ? `но сказали о ней через ${[...through].join(', ')}, а в live назван ${named.join(', ')}`
-        : 'а вкладке не сказали'
+      const ways = pair.astray.get(row)
+      const parts = answer.read.live.filter((part) => tableOf(part) === table.word)
+      const why = ways ? whyAstray(ways, parts) : 'а вкладке не сказали'
       const other = refusal === undefined ? 'уже другой' : `уже ${refusal}`
       const what = `изменилась строка ${which}: ответ ${url.pathname}${url.search} ${other}, ${why}`
       const key = `${table.word} ← ${nameOf(answer.read)}`

@@ -5,6 +5,7 @@ import type { Sql, TransactionSql } from 'postgres'
 
 import { LOG, READER } from '../../../realtime/changes/schema.ts'
 import { quoted } from '../../../realtime/changes/triggers.ts'
+import { type Days, daysOfRow, united } from '../../../realtime/days.ts'
 import { until } from '../wait.ts'
 import type { Table } from './tables.ts'
 
@@ -147,6 +148,26 @@ async function toldOf(tx: Query): Promise<string | undefined> {
     `select tx::text as id from ${LOG} where tx = pg_current_xact_id() limit 1`,
   )
   return mark?.id
+}
+
+export const nameOfRow = ({ word }: Table, id: string | undefined): string => `${word} ${id ?? ''}`
+
+/** The days of the touched rows, by their ids; empty when the table names none, or the log says nothing of single rows. */
+async function daysOfEach(tx: Query, rows: readonly Row[]): Promise<Map<string, Days>> {
+  const { word } = rows[0]!.table
+  const lines = await tx.unsafe<Array<{ rows: Record<string, unknown>[] | null }>>(
+    `select rows from ${LOG} where tx = pg_current_xact_id() and tab = $1`,
+    [word],
+  )
+  const values = lines.flatMap((line) => line.rows ?? [{}])
+  const ids = new Set(rows.map(({ id }) => id))
+  /* The log has the names of the code, and which of them is the key it does not say. */
+  const key = Object.keys(values[0] ?? {}).find(
+    (name) => ids.symmetricDifference(new Set(values.map((value) => String(value[name])))).size === 0,
+  )
+  if (key === undefined || values.some((value) => daysOfRow(value) === undefined)) return new Map()
+  const byId = Map.groupBy(values, (value) => String(value[key]))
+  return new Map([...byId].map(([id, own]) => [id, united(own.map((value) => daysOfRow(value)!))]))
 }
 
 export function createRows(sql: Sql) {
@@ -395,14 +416,19 @@ export function createRows(sql: Sql) {
       return { rows: spread(rows, shape), isShown }
     },
 
-    /** Touches them all in one transaction; answers with it and with the tables whose rows could not be touched. */
-    async touch(groups: readonly (readonly Row[])[]): Promise<{ tx: string | undefined; refused: Table[] }> {
+    /** Touches them all in one transaction; answers with it, with the days of each row by itself (a message has those of all its rows), and with
+     *  the tables whose rows could not be touched. */
+    async touch(
+      groups: readonly (readonly Row[])[],
+    ): Promise<{ tx: string | undefined; days: ReadonlyMap<string, Days>; refused: Table[] }> {
       return sql.begin(async (tx) => {
         const refused: Table[] = []
+        const days = new Map<string, Days>()
         for (const rows of groups) {
           if (!(await flicker(tx, rows))) refused.push(rows[0]!.table)
+          else for (const [id, own] of await daysOfEach(tx, rows)) days.set(nameOfRow(rows[0]!.table, id), own)
         }
-        return { tx: await toldOf(tx), refused }
+        return { tx: await toldOf(tx), days, refused }
       })
     },
 
