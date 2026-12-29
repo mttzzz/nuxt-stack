@@ -151,6 +151,10 @@ beforeAll(truncateAll)
 - If the `drizzle` directory or a file from `migrate` changed, the stand restarts with migrations applied, without a build. If migrations are kept somewhere else, name the directory in
   `buildInputs`: the stand will notice it too, but at the cost of a build.
 - The news of `stack.voice` in `changelog` are a source like the rest; a folder of another name goes into `buildInputs`.
+- **A database behind a pooler in transaction mode** (a lane with `[pooler]`, as the cluster has it) keeps no session: a lock or a `SET` stays on whichever
+  server connection took it. What needs a session goes past the pooler, by `HOSTSTACK_DB_DIRECT_HOST` and `HOSTSTACK_DB_DIRECT_PORT`, the direct address of the
+  same Postgres; no lane names it by itself, the project does, in `[env]` of `lanes/lane.toml`. `stack.directUrl` is that address; without them it is
+  `stack.postgresUrl`.
 - With `server/realtime.ts` the stand has real live messages: the gate and Centrifugo start with its server and go down with it, by `test:down` after a killed run
   too. See [live data](realtime.md#tests-and-nuxt-dev).
 - If the build, the migrations or the server failed, `assertReady()` refuses with the exit code and the end of the log, once per run: after that, a line pointing to

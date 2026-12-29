@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 import type { Finding, Spot } from '../browser/api.ts'
 import { until } from '../wait.ts'
-import type { InspectWindow } from '../window.ts'
+import { type InspectWindow, isAt } from '../window.ts'
 import { at } from './finding.ts'
 import { numbers } from './input.ts'
 
@@ -69,8 +69,9 @@ export async function popups(
     const { length: before } = await window.call('popups')
     const countOpen = async (): Promise<number> => (await window.call('popups')).length
     await window.click(trigger)
-    const isOpen = await until(async () => window.path() !== start || (await countOpen()) > before, 600)
-    if (window.path() !== start) {
+    const hasLeft = (): boolean => !isAt(window, start)
+    const isOpen = await until(async () => hasLeft() || (await countOpen()) > before, 600)
+    if (hasLeft()) {
       found.push(at('список увёл со страницы', trigger, `→ ${window.path()}`))
       return found
     }

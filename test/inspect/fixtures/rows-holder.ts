@@ -3,9 +3,11 @@
 import postgres from 'postgres'
 
 import { createRows } from '../../../src/test/inspect/live/rows.ts'
+import { sessionAddress } from '../../../src/test/stack/database.ts'
 
 const [url = '', address = '', word = ''] = process.argv.slice(2)
-const rows = createRows(postgres(url, { max: 5, onnotice: () => {} }))
+/* As the proof connects: the address of the stand, past its pooler. */
+const rows = createRows(postgres(await sessionAddress(url), { max: 5, onnotice: () => {} }))
 const table = { word, address }
 await rows.inTurn(async () => {
   const { rows: found } = await rows.find(table, new Set(['one']))

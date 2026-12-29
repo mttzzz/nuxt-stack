@@ -16,13 +16,14 @@ import { REREAD_HEADER, STATE_HEADER } from '../../../realtime/protocol.ts'
 import { circlesOf, isConcernedBy, isNarrow, isThroughOwn, tableOf, type Way } from '../../../realtime/through.ts'
 import { checkout } from '../../guards/checkout.ts'
 import { excusedTables } from '../../guards/live-tables.ts'
+import { sessionAddress } from '../../stack/database.ts'
 import type { TestStack } from '../../stack/index.ts'
 import { type Reads, READS_PATH, ROUTE_HEADER } from '../../stack/reads.ts'
 import type { Address } from '../addresses.ts'
 import type { Finding, LiveRead } from '../browser/api.ts'
 import { ofRequest } from '../steps/finding.ts'
 import { limits, until, within } from '../wait.ts'
-import { CLOSED, type InspectWindow, RENEWED } from '../window.ts'
+import { CLOSED, type InspectWindow, isAt, RENEWED } from '../window.ts'
 import { readStill } from './answers.ts'
 import { createRows, nameOfRow, type Row } from './rows.ts'
 import { readTables, type Table } from './tables.ts'
@@ -164,8 +165,10 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
   }
   if ((await askServer().catch(() => undefined)) === undefined) return undefined
   const { default: postgres } = await import('postgres')
+  /* The locks and settings of the proof are a session's: a pooler between would lose them. */
+  const address = await sessionAddress(stack.previewEnv().POSTGRES_URL!)
   /* A turn and a standing change keep four connections of their own, and each of the other tabs that opens a page one. */
-  const sql = postgres(stack.previewEnv().POSTGRES_URL!, { max: 10, onnotice: () => {} })
+  const sql = postgres(address, { max: 10, onnotice: () => {} })
   const tables = await readTables(sql)
   const rows = createRows(sql)
   const excused = excusedTables(checkout(process.cwd()))
@@ -486,14 +489,14 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
     cookies: readonly Cookie[],
   ): Promise<void> {
     const isWhole = async (): Promise<boolean> => {
-      if (window.path() !== path || !window.isConnected()) return false
+      if (!isAt(window, path) || !window.isConnected()) return false
       const here = new Set((await window.call('liveReads').catch(() => [])).map(({ hash }) => hash))
       return answers.every(({ read }) => here.has(read.hash))
     }
     async function openAgain(): Promise<void> {
       await window.page.context().addCookies(cookies)
       await window.open(path)
-      if (!(await until(window.isConnected, CONNECT_MS)) || window.path() !== path)
+      if (!(await until(window.isConnected, CONNECT_MS)) || !isAt(window, path))
         throw new Error('страница не открылась снова, когда права вернулись, — не проверено')
     }
 
@@ -559,6 +562,11 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
     async walk({ role, addresses, open, pool, deadline }: LiveWalk): Promise<void> {
       const queue = [...addresses]
       let isListening = false
+      /* Silence is never the answer: a page that is not proven is named. */
+      function leftOut(page: string, why: string): undefined {
+        const whose = role === '' ? '' : `, роль ${role}`
+        report.notes.add(`живые данные: не проверено ${page}${whose}: ${why}`)
+      }
       async function tab(): Promise<void> {
         const window = await open()
         const cookies = await window.page.context().cookies()
@@ -567,7 +575,7 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
         /* A right that stood changed since may have led the tab elsewhere. */
         const isThere = async (): Promise<boolean> =>
           last !== undefined &&
-          window.path() === last &&
+          isAt(window, last) &&
           (!isListening || window.isConnected()) &&
           (await window.call('crash')) === undefined
         async function visit({ page, path }: Address): Promise<Look | undefined> {
@@ -575,7 +583,7 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
           let isCalm: boolean
           if (await isThere()) {
             /* Turned away by the gate of the page: nothing to prove here, as on a page one is led away from. */
-            if (!(await window.call('push', path))) return undefined
+            if (!(await window.call('push', path))) return leftOut(page, 'маршрут сюда не пускает')
             isCalm = await window.ready()
           } else {
             await window.page.context().addCookies(cookies)
@@ -585,7 +593,7 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
           if (!isCalm && !(await until(window.isQuiet, CONNECT_MS)))
             report.troubles.add(`${page}, живые данные: страница всё ещё грузится — не все её чтения проверены`)
           last = window.path()
-          if (last !== path) return undefined
+          if (!isAt(window, path)) return leftOut(page, `увело на ${last.split('?')[0]!}`)
           isListening ||= await window.call('isListening')
           if (!isListening || (await window.call('liveReads')).length === 0) return undefined
           if (!(await until(window.isConnected, CONNECT_MS)))
@@ -603,7 +611,8 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
               limits.stepMs,
               (async () => {
                 const found = await rows.inPeace(() => visit(next))
-                if (found) await proveRows(window, next, found, cookies)
+                /* At the address the page has come to, with its defaults in the query. */
+                if (found) await proveRows(window, { ...next, path: last! }, found, cookies)
               })(),
             )
           } catch (error) {

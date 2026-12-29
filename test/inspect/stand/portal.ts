@@ -95,9 +95,13 @@ export const PORTAL: Record<string, StandPage> = {
     script: () => location.replace(document.cookie.includes('role=') ? '/ok-lists' : '/auth/signin?redirect=/ok-lists'),
   },
   '/orders/42': { html: '<main><h1>Заказ</h1><p>Итого: NaN BYN</p></main>' },
+  /* It writes what it shows into the query of its address, and is the same page. */
   '/salary': {
     html: '<main><h1>Премии отдела</h1><ul id="list">Загрузка…</ul></main>',
-    script: () => kit.live('list', '/api/salary'),
+    script: () => {
+      history.replaceState({}, '', '?month=2026-12')
+      kit.live('list', '/api/salary')
+    },
   },
   /* Redirects a signed-in user to the home page. */
   '/auth/signin': {
@@ -117,6 +121,7 @@ export const PORTAL: Record<string, StandPage> = {
   '/session-stay': {
     html: '<main><h1>Моя неделя</h1><ul id="list">Загрузка…</ul><p id="said" role="status"></p></main>',
     script: async () => {
+      history.replaceState({}, '', '?week=52')
       kit.live('list', '/api/clients')
       const { ok } = await fetch('/api/auth/get-session')
       if (!ok) kit.show('said', 'Сервис временно недоступен')

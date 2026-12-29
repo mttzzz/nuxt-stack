@@ -100,7 +100,12 @@ the first line of the output says.
 - **A page closed to a role is not that role's page:** the other roles pass by one that the gate of `definePageMeta({ ability })` refuses them, as by one that
   redirects them away. For the first role it stays a finding: it is meant to open everything.
 - The browser does not go outside: a foreign address is a finding.
+- **A page that writes its own defaults into its address** (`?dateFrom=…`, `?sortBy=…`) is the same page: only another path leads away from it. A page the proof
+  of live data leaves out is named in its notes, «живые данные: не проверено …».
 - Every step and the whole walk have a deadline. What could not be inspected is named at the end, and the exit code is then also 1.
+- **The proof of live data needs a database session of its own.** Where the stand's database is behind a pooler in transaction mode, give the direct address of
+  the same Postgres by `HOSTSTACK_DB_DIRECT_HOST` and `HOSTSTACK_DB_DIRECT_PORT` (in a lane, `[env]` of `lanes/lane.toml`): the proof refuses the pooler at
+  once, and changes no row behind it.
 - «Проверять было нечего: поиск, вкладки» — these steps found nothing to do on any page. If the portal does have a search, the inspection did not recognize it, and
   silence about it means nothing.
 - A search that is not in the address is checked on the way to a card and back: a word from the first row, Enter, the row opened, «Назад». A list

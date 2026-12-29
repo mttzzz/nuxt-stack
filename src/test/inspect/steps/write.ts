@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 import type { Finding, Spot } from '../browser/api.ts'
 import { until } from '../wait.ts'
-import type { InspectWindow } from '../window.ts'
+import { type InspectWindow, isAt } from '../window.ts'
 import { wordsOf } from '../words.ts'
 import { TECHNICAL } from './failures.ts'
 import { at } from './finding.ts'
@@ -137,7 +137,7 @@ export async function form(
   if (more.includes(request)) add(at('двойной щелчок: два запроса', button, request.slice(0, 70)))
   for (const finding of await wordsVerdict(window, { rule: 'отказ записи', button, said, request })) add(finding)
 
-  if (window.path() !== path) {
+  if (!isAt(window, path)) {
     add(at('отказ записи: страница ушла', button, `→ ${window.path()}`))
     return found
   }
@@ -185,6 +185,8 @@ const BUTTONS =
 
 /** Inspects the open dialog: space, words, colors in both themes, numbers, dates; then submits its form. */
 async function inspectDialog(window: InspectWindow, name: string, usual: ReadonlySet<string>): Promise<Finding[]> {
+  /* It may load what it shows, and unlike a page it has had no time for that: judged at once, its placeholder stands for ever. */
+  if (!(await window.call('isReady'))) await window.ready()
   const found = await window.call('measure', 'open')
   for (const theme of ['light', 'dark'] as const) {
     await window.call('setTheme', theme)
@@ -232,7 +234,7 @@ export async function buttons(
     const isAnswered = async (): Promise<boolean> =>
       window.path() !== start || writesOf(window, from).length > 0 || (await countDialogs()) > opened
     isTouched = (await until(isAnswered, 500)) || (await window.call('lines')).some((line) => !lines.has(line))
-    if (window.path() !== start) continue
+    if (!isAt(window, start)) continue
     const [request] = writesOf(window, from)
     if (request !== undefined) {
       const said = await listen(window, lines, 2_000)

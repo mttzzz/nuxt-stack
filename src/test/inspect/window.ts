@@ -161,6 +161,12 @@ export async function sessionOf(
   }
 }
 
+const pathnameOf = (address: string): string => address.split(/[?#]/u)[0]!
+
+/** A page writes its own defaults into its address: whether the window has left it, the path alone tells. */
+export const isAt = (window: Pick<InspectWindow, 'path'>, path: string): boolean =>
+  pathnameOf(window.path()) === pathnameOf(path)
+
 export async function openWindow(browser: Browser, options: WindowOptions): Promise<InspectWindow> {
   const { origin, foreign, device, session, photograph, theme = 'light', zone, hasClock, hasKeyboard, isLive } = options
   const context = await browser.newContext({
