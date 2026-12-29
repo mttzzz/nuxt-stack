@@ -18,9 +18,10 @@ import { createOperations, type OperationEvent, type OperationsDatabase } from '
 import { createLogger } from '../sentry/runtime/logger.ts'
 import { type Storage, StorageError } from '../storage/index.ts'
 import { settlePooled } from '../storage/pooled.ts'
-import { say } from '../words/errors/index.ts'
+import { say as errors } from '../words/errors/index.ts'
+import { say } from '../words/uploads/index.ts'
 import { formatOf, readStart } from './content.ts'
-import { type FileFacts, type FileRule, fileTypeOf, formatList, mimeOf, type UploadTicket } from './rules.ts'
+import { type FileFacts, type FileRule, fileTypeOf, mimeOf, type UploadTicket } from './rules.ts'
 import { tickets } from './schema.ts'
 
 export type { UploadTicket } from './rules.ts'
@@ -102,19 +103,23 @@ export interface WriteOptions<Tx, Body extends UploadsBody, Prepared, Saved> {
   save: (tx: Tx, files: FilesOf<Body['keys']>, prepared: Prepared) => Promise<Saved>
 }
 
-/* The same words for a foreign, an expired and a spent ticket: the database keeps no trace, and a stranger needs no hint. */
-const LOST = 'Файл уже сохранён или ждал дольше суток. Обновите страницу и, если его там нет, загрузите ещё раз'
-
-const lost = (message = LOST) => createAppError({ statusCode: 422, code: 'UPLOAD_NOT_FOUND', message })
+/* A ticket that is foreign, expired or spent; with a name, a file that has not arrived. */
+const lost = (name?: string) =>
+  createAppError({
+    statusCode: 422,
+    code: 'UPLOAD_NOT_FOUND',
+    message: errors.refusals.UPLOAD_NOT_FOUND({ name }),
+    ...(name !== undefined && { details: { name } }),
+  })
 
 const unavailable = (cause: unknown) =>
-  createAppError({ statusCode: 502, code: 'STORAGE_UNAVAILABLE', message: say.refusals.STORAGE_UNAVAILABLE, cause })
+  createAppError({ statusCode: 502, code: 'STORAGE_UNAVAILABLE', message: errors.refusals.STORAGE_UNAVAILABLE, cause })
 
 /* The body of a ticket request as it came: nobody has checked it. */
 function factsOf(file: unknown): FileFacts {
   const { name, size, type } = isFields(file) ? file : {}
   if (typeof name !== 'string' || typeof type !== 'string' || !Number.isSafeInteger(size) || Number(size) < 0) {
-    throw badRequestAppError('Не названы имя, размер или тип файла')
+    throw badRequestAppError(say.noFacts)
   }
   const known = fileTypeOf({ name, type })
   return { name, size: Number(size), type: CARRIED_TYPE.test(known) ? known : 'application/octet-stream' }
@@ -174,7 +179,7 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
         throw createAppError({
           statusCode: 429,
           code: 'UPLOADS_LIMIT',
-          message: 'За сутки загружено слишком много файлов, которые так и не отправлены: попробуйте завтра',
+          message: errors.refusals.UPLOADS_LIMIT,
         })
       }
       await tx.insert(tickets).values(row)
@@ -210,11 +215,17 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
     const stored = await readStart(own, key).catch((error: unknown) => {
       throw unavailable(error)
     })
-    if (stored === null) throw lost(`Файл «${name}» не дошёл до хранилища, загрузите его ещё раз`)
+    if (stored === null) throw lost(name)
     if (rule.formats === undefined) return { key, name, type, size: stored.size }
     const format = formatOf(stored.start, rule.formats)
     if (format === undefined) {
-      throw validationAppError(`Файл «${name}» повреждён или это не ${formatList(rule.formats)}`)
+      const details = { name, formats: rule.formats }
+      throw createAppError({
+        statusCode: 422,
+        code: 'UPLOAD_DAMAGED',
+        message: errors.refusals.UPLOAD_DAMAGED(details),
+        details,
+      })
     }
     return { key, name, type: mimeOf(format), size: stored.size }
   }
@@ -278,7 +289,7 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
       )
     } catch (error) {
       if (describeFailure(error).code !== 'OPERATION_KEY_REUSED') throw error
-      throw conflictAppError('Эти файлы уже сохранены. Обновите страницу, чтобы увидеть, с чем', { cause: error })
+      throw conflictAppError(say.alreadySaved, { cause: error })
     }
   }
 
@@ -395,7 +406,7 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
     if (ticket === undefined || !known.has(ticket.purpose)) throw lost()
     const { purpose, size, type } = ticket
     if (event.req.headers.get('content-length') !== String(size)) {
-      throw badRequestAppError('Размер файла не тот, на который выдан билет')
+      throw badRequestAppError(say.wrongSize)
     }
     const { storage: own, isPrivate } = purposeOf(purpose)
     const { headers, uploadUrl } = own.presignUpload({ key, contentType: type, size, ...(isPrivate && PRIVATE) })
@@ -408,7 +419,7 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
       })
       if (!response.ok) throw new StorageError(response.status, await response.text(), 'PutObject')
     } catch (error) {
-      throw event.req.signal.aborted ? badRequestAppError('Загрузка прервана') : unavailable(error)
+      throw event.req.signal.aborted ? badRequestAppError(say.interrupted) : unavailable(error)
     }
     return { key }
   })

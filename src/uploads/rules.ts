@@ -1,6 +1,8 @@
 /* THE RULE OF A FILE, one for the form and the server: the form checks a file before the upload, the server when it issues the ticket. No
    dependencies: it goes to the browser. */
 
+import { say } from '../words/uploads/index.ts'
+
 /** A file as the browser knows it: a `File` fits as it is. */
 export interface FileFacts {
   name: string
@@ -52,7 +54,7 @@ export function fileTypeOf({ name, type }: Pick<FileFacts, 'name' | 'type'>): st
 
 /** The list in words: «JPG, PNG или PDF». */
 export const formatList = (formats: readonly FileFormat[]): string =>
-  new Intl.ListFormat('ru', { type: 'disjunction' }).format(formats)
+  new Intl.ListFormat(say.language, { type: 'disjunction' }).format(formats)
 
 export interface FileRule {
   readonly maxMb: number
@@ -72,12 +74,12 @@ export function fileRule({ maxMb, formats }: { maxMb: number; formats?: readonly
     formats,
     accept: accepted?.join(',') ?? '',
     check(file) {
-      const named = `Файл «${file.name}»`
+      const named = say.file(file.name)
       if (formats && accepted?.includes(fileTypeOf(file)) !== true) {
-        return `${named} не подходит: нужен ${formatList(formats)}`
+        return `${named} ${say.needs(formatList(formats))}`
       }
-      if (file.size === 0) return `${named} пустой`
-      return file.size > maxMb * MEGABYTE ? `${named} больше ${String(maxMb)} МБ` : undefined
+      if (file.size === 0) return `${named} ${say.isEmpty}`
+      return file.size > maxMb * MEGABYTE ? `${named} ${say.isTooLarge(maxMb)}` : undefined
     },
   }
 }
