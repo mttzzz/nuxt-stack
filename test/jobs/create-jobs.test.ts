@@ -4,7 +4,14 @@ import type { NitroAppPlugin } from 'nitro/types'
 import { z } from 'zod'
 
 import { createJobsWithDeadline } from '../../src/jobs/create-jobs.ts'
-import { createJobs, defineQueues, defineSchedules, type JobInfo, SCHEDULE_TICK } from '../../src/jobs/index.ts'
+import {
+  createJobs,
+  defineQueues,
+  defineSchedules,
+  FinalJobError,
+  type JobInfo,
+  SCHEDULE_TICK,
+} from '../../src/jobs/index.ts'
 import { logger } from '../../src/jobs/logging.ts'
 import { connections, disconnected, dropPgBossSchema, openTestDatabase, reinstallPgBossSchema } from './database.ts'
 import { captureLogs } from './logs.ts'
@@ -263,6 +270,98 @@ it('обработчик сам сообщает о последней неуд�
   expect(logs.of('info')).toContainEqual(
     expect.objectContaining({ message: 'mail.send: последняя попытка не удалась', reason: 'отказ' }),
   )
+})
+
+describe('a repeat will not help', () => {
+  const refused = async (name: string, options?: { lastAttemptLevel: 'info' }) => {
+    await reinstallPgBossSchema(database)
+    const jobs = createTestJobs(name)
+    const handler = () => Promise.reject(new FinalJobError('access revoked'))
+    await jobs.work('mail.send', z.object({}), handler, options)
+    const row = await settled(await jobs.send('mail.send', {}))
+    await readFailures(name, jobs)
+    await jobs.close(1_000)
+    return row
+  }
+
+  it('the job fails at the first attempt, with one event that says so', async () => {
+    expect(await refused('final')).toEqual({
+      state: 'failed',
+      retry_count: 0,
+      output: { event: 'final', error: 'access revoked' },
+    })
+    expect(logs.of('error')).toMatchObject([
+      { message: 'mail.send: повтор не поможет, задача провалена', attempts: 1, reason: 'access revoked' },
+    ])
+  })
+
+  it('a handler that reports by itself gets no event beside its own', async () => {
+    expect(await refused('final-quiet', { lastAttemptLevel: 'info' })).toMatchObject({ output: { event: 'none' } })
+    expect(logs.of('error')).toEqual([])
+  })
+})
+
+describe('several jobs of a queue', () => {
+  const start = async (name: string) => {
+    await reinstallPgBossSchema(database)
+    return createTestJobs(name)
+  }
+
+  it('run side by side, and a job sent here wakes every consumer', async () => {
+    const jobs = await start('beside')
+    const both = Promise.withResolvers<void>()
+    let running = 0
+    const handler = (): Promise<void> => {
+      running += 1
+      if (running === 2) both.resolve()
+      return both.promise
+    }
+    await jobs.work('mail.rare', z.object({}), handler, { concurrency: 2 })
+    /* Both have met an empty queue and sleep for a minute. */
+    await Bun.sleep(500)
+
+    const ids = [await jobs.send('mail.rare', {}), await jobs.send('mail.rare', {})]
+    for (const id of ids) expect(await settled(id)).toMatchObject({ state: 'completed' })
+    await jobs.close(1_000)
+  })
+
+  it('a backlog goes back to back with `burst`, not one job a poll', async () => {
+    const jobs = await start('backlog')
+    const ids = await Array.fromAsync([1, 2, 3], () => jobs.send('mail.rare', {}))
+    const sentAt: Array<Date | undefined> = []
+    await jobs.work('mail.rare', z.object({}), async (_data, { createdOn }) => void sentAt.push(createdOn), {
+      burst: true,
+    })
+
+    for (const id of ids) expect(await settled(id)).toMatchObject({ state: 'completed' })
+    const rows = await client<Array<{ at: Date }>>`
+      select created_on as at from pgboss.job where name = 'mail.rare' order by created_on`
+    expect(sentAt).toEqual(rows.map(({ at }) => at))
+    await jobs.close(1_000)
+  })
+
+  it('of one group so many at a time, another group does not wait for it', async () => {
+    const jobs = await start('groups')
+    const other = Promise.withResolvers<void>()
+    const running = new Set<string>()
+    let mostOfA = 0
+    const handler = async ({ group }: { group: string }, { id }: JobInfo): Promise<void> => {
+      if (group === 'b') return other.resolve()
+      running.add(id)
+      mostOfA = Math.max(mostOfA, running.size)
+      await other.promise
+      await Bun.sleep(700)
+      running.delete(id)
+    }
+    const ids = await Array.fromAsync(['a', 'a', 'b'], (group) =>
+      jobs.send('mail.send', { group }, { group: { id: group } }),
+    )
+    await jobs.work('mail.send', z.object({ group: z.string() }), handler, { concurrency: 3, groupConcurrency: 1 })
+
+    for (const id of ids) expect(await settled(id)).toMatchObject({ state: 'completed' })
+    expect(mostOfA).toBe(1)
+    await jobs.close(1_000)
+  })
 })
 
 /* `mail.rare` is polled once a minute: this shows who woke the worker. */

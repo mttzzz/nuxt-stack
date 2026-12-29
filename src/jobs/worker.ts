@@ -14,6 +14,8 @@ export interface JobInfo {
   readonly attempts: number
   /** There will be no more retries: a failure leaves the job in `failed`. */
   readonly lastAttempt: boolean
+  /** When the job was sent; the same for all its attempts. Absent only where a handler is called by hand, from a script or a test. */
+  readonly createdOn?: Date
   /** Fires when the job's deadline has passed, the job was removed or the bus is stopping. The outcome of such an
    *  attempt is already recorded without it, and if the job is lost, the bus reports it to Sentry: a handler with its
    *  own report must stay silent here. */
@@ -25,7 +27,20 @@ export interface JobInfo {
  *  idempotent. */
 export type JobHandler<T> = (data: T, job: JobInfo) => Promise<object | void>
 
+/** Thrown by a handler when a repeat will not help: access was revoked, the record is gone. The job fails at once, whatever attempts it had
+ *  left. The reason for the record is the message, or the root of `cause`. */
+export class FinalJobError extends Error {
+  override readonly name = 'FinalJobError'
+}
+
 export interface WorkOptions {
+  /** How many jobs of the queue this process does side by side, one by default. Each is one more poller of the queue. */
+  concurrency?: number
+  /** After a job ask for the next one at once, not at the next poll: a backlog is worked off back to back. Not for work on a service that
+   *  limits requests, where the pause between polls is what holds them back. */
+  burst?: boolean
+  /** How many jobs of one `group: { id }`, given when sending, run at a time in all processes together. */
+  groupConcurrency?: number
   /** Log level for the last failure: `error` by default. `info` is for a handler that reports it to Sentry itself:
    *  otherwise one failure would produce two events. */
   lastAttemptLevel?: 'error' | 'info'
@@ -67,22 +82,26 @@ async function settle<S extends ZodType>(
   const attempt = job.retryCount + 1
   const attempts = job.retryLimit + 1
   const lastAttempt = attempt >= attempts
+  const event = (kind: 'failed' | 'final') => (lastAttemptLevel === 'info' ? 'none' : kind)
   try {
-    const result = await handler(body.data, { id, attempt, attempts, lastAttempt, signal })
+    const result = await handler(body.data, { id, attempt, attempts, lastAttempt, createdOn: job.createdOn, signal })
     return { id, status: 'completed', ...(result === undefined ? {} : { output: result }) }
   } catch (error) {
     const reason = storable(rootCauseMessage(error))
     const fields = { jobId: id, attempt, attempts, reason }
     /* pg-boss has already recorded the outcome of the aborted attempt. */
     if (signal.aborted) logger.info(`${queue}: прерванная попытка завершилась ошибкой`, fields)
-    else if (lastAttempt) logger.info(`${queue}: последняя попытка не удалась`, fields)
+    else if (error instanceof FinalJobError) {
+      logger.info(`${queue}: повтор не поможет, задача провалена`, fields)
+      return failed('deadletter', { event: event('final'), error: reason }, true)
+    } else if (lastAttempt) logger.info(`${queue}: последняя попытка не удалась`, fields)
     else logger.info(`${queue}: попытка не удалась, повтор по графику очереди`, fields)
-    const event = lastAttemptLevel === 'info' ? 'none' : 'failed'
-    return failed('failed', { event, error: reason }, lastAttempt && !signal.aborted)
+    return failed('failed', { event: event('failed'), error: reason }, lastAttempt && !signal.aborted)
   }
 }
 
-/** Registers a queue consumer on the running bus and returns its worker id. Each consumer is one more poller of the queue. */
+/** Registers the consumers of a queue on the running bus and returns their ids. One by one and not by `localConcurrency`: pg-boss gives the
+ *  id of the first alone, and a job sent here would wake nobody else. */
 export function registerWorker<S extends ZodType>(
   boss: Pick<PgBoss, 'work'>,
   queue: string,
@@ -90,16 +109,22 @@ export function registerWorker<S extends ZodType>(
   schema: S,
   handler: JobHandler<output<S>>,
   options: WorkOptions,
-): Promise<string> {
-  return boss.work(
-    queue,
+): Promise<string[]> {
+  const { concurrency = 1, burst = false, groupConcurrency } = options
+  const settings = {
+    pollingIntervalSeconds,
+    heartbeatRefreshSeconds: heartbeatSeconds && heartbeatSeconds / BEATS_PER_HEARTBEAT,
+    burstWhenBatchFull: burst,
+    ...(groupConcurrency !== undefined && { groupConcurrency }),
     /* `includeMetadata` gives the last attempt number, `perJobResults` the "no retries" outcome. */
-    {
-      pollingIntervalSeconds,
-      heartbeatRefreshSeconds: heartbeatSeconds && heartbeatSeconds / BEATS_PER_HEARTBEAT,
-      includeMetadata: true,
-      perJobResults: true,
-    },
-    (jobs) => Promise.all(jobs.map((job) => settle(queue, schema, handler, options, job))),
+    includeMetadata: true,
+    perJobResults: true,
+  } as const
+  return Promise.all(
+    Array.from({ length: concurrency }, () =>
+      boss.work(queue, settings, (jobs) =>
+        Promise.all(jobs.map((job) => settle(queue, schema, handler, options, job))),
+      ),
+    ),
   )
 }

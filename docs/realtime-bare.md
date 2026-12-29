@@ -113,6 +113,23 @@ curl "$GATE/v1/stats" -H "Authorization: Bearer $KEY" -d '{"sums":[]}'
 # → 200 {"ok":true}
 ```
 
+## From TypeScript
+
+A server that has the package but speaks for people who are not its own (a widget on somebody else's site) calls the gate by the same function as
+`defineRealtime`, deadline and second attempt included:
+
+```ts
+import { callGate, gateFromEnv } from '@mttzzz/nuxt-stack/realtime/gate/caller'
+
+const gate = gateFromEnv() // REALTIME_GATE_URL and REALTIME_GATE_KEY; `undefined` without an address
+if (gate) {
+  const pass = await callGate(gate, 'token', { user: '17', circles: ['all', 'user/17'], seconds: 600 })
+  // pass.is: 'done' with `answer.token`, 'lost' (worth another try) or 'refused' (a defect of the call, in `why`)
+}
+```
+
+It never throws for a gate that is down.
+
 ## Refusals
 
 A refusal is a status with `{"message": "…"}`: why, in Russian, without your values.

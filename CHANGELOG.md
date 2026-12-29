@@ -1,5 +1,15 @@
 # Changes
 
+## 3.30.0
+
+Роботу: можно
+
+- `/jobs`: `concurrency`, `burst` and `groupConcurrency` in the options of `jobs.work`, `FinalJobError` for a failure that a repeat will not cure, `createdOn` in what the handler gets. Without them everything is as before: one job at a time.
+- `/realtime/gate/caller`: `callGate` and `gateFromEnv`, for a server that asks for passes and publishes on behalf of people who are not its own (`docs/realtime-bare.md`).
+- `/jobs`: a schedule taken out of the registry together with its queue leaves no tick behind. The last one had no consumer any more, lay in the queue as long as the queue keeps jobs, and looked like one that is stuck. A minute after the start the bus deletes the ticks waiting there; a job with any other body stays.
+- `nuxt-stack check --full` begins on a test server of its own (the build is kept). Run twice in a row, the second one met the server of the first, which lives on for some seconds, and what it remembered: a limit of ten sign-in codes an hour was used up, and the tests of the sign-in were red.
+- `nuxt-stack check`: `notRun` names the commands of a suite that a red one before them has kept from running (`test:e2e: playwright test --grep @serial` of `a && b`). It used to be empty.
+
 ## 3.29.0
 
 Роботу: можно

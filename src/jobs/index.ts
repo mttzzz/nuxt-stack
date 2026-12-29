@@ -11,4 +11,4 @@ export {
   type ScheduleTick,
   scheduleTickSchema,
 } from './schedules.ts'
-export type { JobHandler, JobInfo, WorkOptions } from './worker.ts'
+export { FinalJobError, type JobHandler, type JobInfo, type WorkOptions } from './worker.ts'

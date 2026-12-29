@@ -23,7 +23,7 @@ export const LOST_QUEUE: QueueSpec = {
 }
 
 /* Outcome from `settle`: which event is due for the job. `none`: the handler reports it. */
-const failureOutput = z.object({ event: z.enum(['failed', 'invalid', 'none']), error: z.string() })
+const failureOutput = z.object({ event: z.enum(['failed', 'final', 'invalid', 'none']), error: z.string() })
 export type FailureOutput = z.infer<typeof failureOutput>
 
 /* Outcome from a pod on 1.3.0 or earlier: it has already reported the job itself. Such copies occur only in the middle of a rollout. */
@@ -45,6 +45,7 @@ const PROCESS_GONE = /^(?:pg-boss shut down|job heartbeat timeout)/u
 
 const MESSAGES = {
   failed: 'попытки исчерпаны, задача провалена',
+  final: 'повтор не поможет, задача провалена',
   invalid: 'тело задачи не по схеме, задача провалена без повторов',
 }
 

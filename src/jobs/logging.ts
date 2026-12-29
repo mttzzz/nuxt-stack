@@ -17,7 +17,7 @@ export const logger = createLogger('jobs')
  *  broken queue. The fingerprint has no id or reason: with them an issue would be created for every job. */
 export function reportFailedJob(
   queue: string,
-  kind: 'failed' | 'invalid' | 'lost',
+  kind: 'failed' | 'final' | 'invalid' | 'lost',
   message: string,
   fields: Readonly<Record<string, unknown>>,
 ): void {

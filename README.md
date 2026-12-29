@@ -10,7 +10,7 @@ is rolled out with a Helm chart. Each part came out of a real failure; the reaso
 ## Installation
 
 ```sh
-bun add github:mttzzz/nuxt-stack#v3.29.0
+bun add github:mttzzz/nuxt-stack#v3.30.0
 ```
 
 The package is TypeScript sources without a build: the project itself compiles them. It needs Bun ≥ 1.5, Nuxt ≥ 4.7.1 and `nitro` 3 in `dependencies`.
@@ -522,6 +522,12 @@ bus name:** rows of the former name will stay in the database, and every tick wi
 
 In a second deployment of the same image that only sends jobs, you must also pass `consumes: () => false` to `createJobs`: it then has no consumers,
 supervision or schedules, it does not change queue settings, and its readiness does not wait for the bus.
+
+**One job at a time per queue and process**, and after a short one the consumer sleeps until its next poll. The fourth argument of `jobs.work` changes that:
+`concurrency: 4` does four side by side, `burst: true` asks for the next job at once (not for a service that limits requests), `groupConcurrency: 1` lets one
+job of a group run at a time in all pods, the group being named when sending: `jobs.send(queue, body, { group: { id: accountId } })`. Whoever must not wait
+behind long work gets a queue of its own. A repeat that will not help (access revoked, the record gone) is `throw new FinalJobError('why')`: the job fails at
+once.
 
 **One event per failed job**, within 15 seconds. Copies of failed jobs are collected by the service queue `<bus name>.lost`, and
 the package reads it and reports by the recorded outcome: attempts exhausted, body does not match the schema, or «задача потеряна» — the handler did not finish within

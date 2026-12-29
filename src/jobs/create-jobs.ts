@@ -193,9 +193,9 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
     return bus.get()
   }
 
-  /* Workers of this process: queue — id. */
-  const workers = new Map<string, string>()
-  async function attach(queue: string, register: (boss: PgBoss) => Promise<string>): Promise<boolean> {
+  /* Workers of this process: queue — ids. */
+  const workers = new Map<string, readonly string[]>()
+  async function attach(queue: string, register: (boss: PgBoss) => Promise<readonly string[]>): Promise<boolean> {
     await whenStarted()
     const registered = await startUntilReady({
       start: async () => {
@@ -213,7 +213,7 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
     const spec = queues[queue]
     if (spec === undefined) throw new Error(`очереди ${queue} нет в реестре`)
     /* Only this consumer reports failed jobs: everyone who takes jobs has it. */
-    reporting ??= attach(lostQueue, (boss) => registerLostWorker(boss, lostQueue, schedules))
+    reporting ??= attach(lostQueue, async (boss) => [await registerLostWorker(boss, lostQueue, schedules)])
     return attach(queue, (boss) => registerWorker(boss, queue, spec, schema, handler, workOptions))
   }
 
@@ -222,8 +222,9 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
     const id = await boss.send(queue, body, sendOptions)
     /* A person is waiting at the screen for a login code, and the next poll is seconds away. The worker will not yet see
        a delayed job or a job in an uncommitted transaction. */
-    const worker = workers.get(queue)
-    if (worker !== undefined && !sendOptions.db && !sendOptions.startAfter) boss.notifyWorker(worker)
+    if (!sendOptions.db && !sendOptions.startAfter) {
+      for (const worker of workers.get(queue) ?? []) boss.notifyWorker(worker)
+    }
     return id
   }
 

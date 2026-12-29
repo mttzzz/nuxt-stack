@@ -1,6 +1,6 @@
 {
   "name": "@mttzzz/nuxt-stack",
-  "version": "3.29.0",
+  "version": "3.30.0",
   "description": "Общий стек проектов на Nuxt 4, Nitro 3 и Bun: Sentry, защита вкладок от выкатки, сервер и его выключение, задачи pg-boss, миграции, хранилище S3, тестовый стек и гарды",
   "license": "MIT",
   "repository": "github:mttzzz/nuxt-stack",
@@ -64,6 +64,7 @@
     "./realtime/client": "./src/realtime/client/index.ts",
     "./realtime/read": "./src/realtime/read/index.ts",
     "./realtime/gate": "./src/realtime/gate/main.ts",
+    "./realtime/gate/caller": "./src/realtime/gate-client.ts",
     "./realtime/gate/kit": "./src/realtime/gate/kit.ts",
     "./realtime/gate/centrifugo.json": "./src/realtime/gate/centrifugo.json",
     "./operations": "./src/operations/index.ts",
