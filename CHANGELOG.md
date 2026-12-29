@@ -1,5 +1,12 @@
 # Changes
 
+## 3.32.0
+
+Роботу: можно
+
+- `createPostgresClient`: a statement of drizzle goes to the database in one round trip instead of two, from the second time the process sends its text (a request of six statements in a transaction and outside of it: 9 trips instead of 14). Nothing to change; no prepared statements, the stored and read values are the same. Two trips stay where a value is an array, a bare `Date` or a string that JSON would accept (`'12.50'`), and for the client's own tagged statements. A text column that becomes `jsonb` under a running pod: its first write of a text that is not JSON is refused with `22P02`, the next one is right.
+- **`/realtime/changes`: a child row of `watchOf` whose owner is not known is told to everybody without its id.** The message to `all` named the row, so every open tab learned the id of a record that may be somebody else's. Where a page asks for one record by such an id it is now read again for any of them. New: `{ unowned: 'nobody' }` in the options of `watchOf`, for rows no page shows before they have an owner.
+
 ## 3.31.0
 
 Роботу: можно
