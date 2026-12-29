@@ -335,6 +335,18 @@ const WRITES: Record<string, Acted> = {
       kit.on('place', 'click', ({ target }) => (target === kit.$('send') ? kit.save().catch(() => {}) : undefined))
     },
   },
+  /* The open dialog stands in the address: the page is the same, and what is in the dialog is inspected. */
+  '/dialog-address': {
+    step: 'кнопки',
+    rule: 'не прочесть',
+    html: page('Пропуска', '<button id="open">Выписать пропуск</button><div id="place"></div>'),
+    script: () => {
+      kit.on('open', 'click', () => history.replaceState({}, '', '?create=1'))
+      kit.popover(`<div role="dialog" aria-label="Новый пропуск" style="background:#fff">
+        <p style="color:#e5e5e5">Пропуск действует один день.</p><button>Нет</button>
+      </div>`)
+    },
+  },
   '/pale-dialog': {
     step: 'кнопки',
     rule: 'не прочесть',
@@ -672,6 +684,23 @@ export const LATE_WRITES: Record<string, { html: string; script: () => unknown }
 
 /** Correct pages: all steps must be silent on them. */
 export const ACTED_CORRECT: Record<string, { html: string; script?: () => unknown }> = {
+  '/ok-list-address': {
+    html: page('Заказы в работе', '<button id="open" aria-haspopup="menu">Действия</button><div id="place"></div>'),
+    script: () => {
+      kit.on('open', 'click', () => history.replaceState({}, '', '?view=actions'))
+      kit.popover('<div role="menu" aria-labelledby="open"><button role="menuitem">Открыть</button></div>')
+    },
+  },
+  '/ok-write-address': {
+    html: page('Новый акт', FORM),
+    script: () =>
+      kit.form(async () => {
+        await kit.save().catch(() => {
+          history.replaceState({}, '', '?draft=1')
+          kit.show('said', 'Не удалось сохранить')
+        })
+      }),
+  },
   '/ok-search-kept': {
     html: '<main></main>',
     script: () => kit.cardList({ isKept: true }),

@@ -10,7 +10,7 @@ import { keyboard, popups, tabs } from './steps/open.ts'
 import { buttons, form, formOffline } from './steps/write.ts'
 import type { Stretch } from './stretch.ts'
 import { limits, within } from './wait.ts'
-import { DESK, type InspectWindow, PHONE, type WindowOptions } from './window.ts'
+import { isAt, DESK, type InspectWindow, PHONE, type WindowOptions } from './window.ts'
 
 export const WINDOWS = {
   телефон: { device: PHONE },
@@ -106,8 +106,6 @@ export const closeQuietly = (window: InspectWindow): Promise<void> =>
 
 export const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message.split('\n')[0]! : String(error)
-
-const isAt = (window: InspectWindow, path: string): boolean => window.path().split('?')[0] === path.split('?')[0]
 
 type Opened = { window: InspectWindow; isForGuest: boolean } | { window: undefined; ledTo: string }
 

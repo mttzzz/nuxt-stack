@@ -16,7 +16,7 @@ import { checkRules } from './selfcheck.ts'
 import { ofPage, ofRequest } from './steps/finding.ts'
 import { closeQuietly, openEither, reasonOf, type Step, STEPS, visit, type WindowKind, WINDOWS } from './visit.ts'
 import { limits, until, within } from './wait.ts'
-import { type InspectWindow, openWindow, type Session, sessionOf } from './window.ts'
+import { type InspectWindow, isAt, openWindow, type Session, sessionOf } from './window.ts'
 
 /** Pages in parallel: beyond this the single process of the stand's server is the bottleneck. */
 const POOL = 4
@@ -143,7 +143,7 @@ export async function walk<Who>(
         await until(window.isQuiet, 2_000)
         await window.skip(3_000)
       }
-      if (window.path() !== inner.path) {
+      if (!isAt(window, inner.path)) {
         const what = `${inner.path} → ${window.path()}`
         note(inner.page, 'раз на портал', [ofPage('сбой чтения сессии выбросил со страницы', '', what)])
       }
@@ -155,7 +155,7 @@ export async function walk<Who>(
     const window = await windowOf('телефон', who)
     for (const { page, path } of addresses) {
       await window.open(path)
-      if (window.path() !== path) continue
+      if (!isAt(window, path)) continue
       const refused = window.complaints.filter(({ rule }) => rule === 'сервер отказал')
       note(
         page,
