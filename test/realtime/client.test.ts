@@ -241,6 +241,30 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(tab.problems).toEqual([])
     })
 
+    test('a write that leaves in the task of a read carries nothing of it', async () => {
+      const tab = await open()
+      const sent: Record<string, (string | undefined)[]> = {}
+      tab.page.on('request', (request) => {
+        const headers = request.headers()
+        const own = (sent[request.method()] ??= [])
+        own.push(headers['x-realtime-read'], headers['x-realtime-state'])
+      })
+      await probe(tab.page, ({ queries }) => {
+        const stop = queries.getQueryCache().subscribe(({ type, query }) => {
+          if (type !== 'updated' || query.queryKey[0] !== 'claims' || query.state.fetchStatus !== 'fetching') return
+          stop()
+          /* `queryFn` is called right after its listeners. */
+          queueMicrotask(() => {
+            void fetch('/api/stand', { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } })
+          })
+        })
+      })
+      await stand.publish(tab.circle, { t: 'claims' })
+      await until(() => sent.GET !== undefined && sent.POST !== undefined, 'чтение и запись')
+      expect(sent.POST).toEqual([undefined, undefined])
+      expect(sent.GET).toEqual(['1', expect.any(String)])
+    })
+
     test('a lost message: everything live is read again, and nothing else', async () => {
       const tab = await open()
       expect(names(await readsAfter(tab, () => stand.publish('all', { t: '@resync' })))).toEqual(LIVE.toSorted())

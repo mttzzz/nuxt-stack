@@ -119,7 +119,9 @@ function wrapFetch(): void {
   plain = original
   async function sent(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const leaving = rereads?.leaving()
-    if (!leaving) return original(input, init)
+    /* A write may leave in the same task as a read, and is none. */
+    const method = init?.method ?? (input instanceof Request ? input.method : 'GET')
+    if (!leaving || method.toUpperCase() !== 'GET') return original(input, init)
     const response = await read(leaving, input, init)
     const { ms } = REST.exec(response.headers.get('server-timing') ?? '')?.groups ?? {}
     if (ms !== undefined) leaving.setRest(Number(ms))
