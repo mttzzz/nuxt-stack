@@ -185,6 +185,58 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
   })
 
+  test('a snapshot the history never reaches back to: asked again and again, but slower and slower, and the connection stands', async () => {
+    const id = `gone-${engine}`
+    const page = await open()
+    const connects = stand.network.connects.length
+    /* Over for more than an hour, or Valkey was emptied. */
+    await stand.set({ turns: { [id]: { n: 5, position: { offset: 5, epoch: 'gone' } } } })
+    await follow(page, id)
+    await Bun.sleep(5000)
+    const losses = (await turn(page, id)).events.filter((event) => event === 'lost').length
+    /* At once, at once again, after 1 s, after 2 more. */
+    expect(losses).toBeWithin(3, 5)
+    expect(stand.network.connects).toHaveLength(connects)
+
+    /* A new snapshot waits for nothing that the former has earned; the pause under way ends first. */
+    expect(await write(id, 6)).toMatchObject({ is: 'written' })
+    await until(async () => (await turn(page, id)).events.at(-1) === 'joined', 'joined from the new snapshot')
+    await write(id, 7)
+    await shows(page, id, 7)
+  })
+
+  test('the last frame has reached no socket: found by the word that Valkey was away', async () => {
+    const id = `unheard-${engine}`
+    const page = await open()
+    await follow(page, id)
+    await write(id, 1)
+    await shows(page, id, 1)
+    stand.network.isMute = true
+    await write(id, 2)
+    await Bun.sleep(200)
+    stand.network.isMute = false
+    await Bun.sleep(500)
+    expect((await turn(page, id)).shown).toBe(1)
+    await stand.publish('all', { t: '@resync' })
+    await shows(page, id, 2)
+    await write(id, 3)
+    await shows(page, id, 3)
+    expect(await turn(page, id)).toMatchObject({ frames: 3, events: ['snapshot empty', 'joined', 'joined'] })
+  })
+
+  test('Centrifugo without streams is no lack of a right', async () => {
+    const id = `none-${engine}`
+    const page = await open()
+    stand.network.hasNoStreams = true
+    try {
+      await follow(page, id)
+      await until(async () => (await turn(page, id)).events.length > 1, 'the end')
+      expect((await turn(page, id)).events).toEqual(['snapshot empty', 'off'])
+    } finally {
+      stand.network.hasNoStreams = false
+    }
+  })
+
   test('joined again in the same tab, each frame is shown once, and the former is told', async () => {
     const id = `twice-${engine}`
     const page = await open()

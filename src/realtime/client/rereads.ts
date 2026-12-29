@@ -42,6 +42,19 @@ export interface Leaving {
   setRest: (ms: number) => void
 }
 
+/** What a query answers with that stands for a list of `/tables`, when the list could not be read. For the library it is no error: the strip and
+ *  whoever counts the failures hear of it from the list itself. */
+export class Unread {
+  readonly error: unknown
+  /** The rows on the screen are whole, and old. */
+  readonly hasRows: boolean
+  constructor(error: unknown, hasRows: boolean) {
+    this.error = error
+    this.hasRows = hasRows
+  }
+}
+const hasData = ({ state: { data } }: Query): boolean => (data instanceof Unread ? data.hasRows : data !== undefined)
+
 interface Read {
   number: number
   startedAt: number
@@ -56,7 +69,8 @@ interface Read {
 export interface Rereads {
   /** The answers of these queries are out of date. `isLoss`: it is not known what has changed, so the screen is behind until they are read.
    *  `isAtOnce`: no query rests, however dear. `age`: how many ms ago the change was committed. `isPushed`, asked once of each: the server
-   *  itself will send what has changed of this one (`./pushes.ts`). Answers with what came of it. */
+   *  itself will send what has changed of this one (`./pushes.ts`). `amongMs`: many tabs mark it at one moment, and read within so long.
+   *  Answers with what came of it. */
   mark: (
     concerns: (query: Query) => boolean,
     change?: {
@@ -64,6 +78,7 @@ export interface Rereads {
       isAtOnce?: boolean
       age?: number | undefined
       isPushed?: (query: Query) => boolean
+      amongMs?: number
     },
   ) => Exclude<LabelsOf<'marks'>[0], 'applied'>
   /** The answer has come without being asked for: `queryFn` gets it at once, and no request leaves. */
@@ -83,6 +98,9 @@ export interface Rereads {
   startedAt: (query: Query) => number | undefined
   /** The read whose request is being sent right now. */
   leaving: () => Leaving | undefined
+  /** One more request of the read under way leaves in this task: a list asks for its rows in portions. `isAsked`: for the person, who has chosen
+   *  another filter meanwhile and does not wait in the line of the marks. */
+  goesOn: (query: Query, isAsked: boolean) => void
   /** The connection is coming back: what it brings goes first, or the same would be read twice. */
   hold: (isHeld: boolean) => void
   /** Another person: what waits is not theirs. */
@@ -113,6 +131,8 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
   const caused = new Set<Query>()
   /** Of a `queryFn` that tells whose request is leaving, the one of the project. */
   const followed = new WeakMap<QueryFunction, QueryFunction>()
+  /** What has been said of the last read, for its further requests. */
+  const leavings = new WeakMap<Query, Leaving>()
   /* On the screen, and what the server says now is not known: the number of the last read that had left by then. Only a later one tells. */
   const owed = new Map<Query, number>()
   /* What a person looks at and is known to be old, for the metrics: when it was heard, the last read that had left by then, and how old the
@@ -164,15 +184,21 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
     })
   }
 
+  function announce(own: Leaving): void {
+    leaving = own
+    setTimeout(() => {
+      if (leaving === own) leaving = undefined
+    })
+  }
+
   /** `queryFn` is called again for each page of a list and for each new try, and `$fetch` in it sends the request in the same task. */
-  function follow({ options }: Query, own: Leaving): void {
+  function follow(query: Query, own: Leaving): void {
+    leavings.set(query, own)
+    const { options } = query
     if (typeof options.queryFn !== 'function') return
     const queryFn = followed.get(options.queryFn) ?? options.queryFn
     options.queryFn = (context) => {
-      leaving = own
-      setTimeout(() => {
-        if (leaving === own) leaving = undefined
-      })
+      announce(own)
       return queryFn(context)
     }
     followed.set(options.queryFn, queryFn)
@@ -208,6 +234,12 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
     }
     if (event.type !== 'updated') return
     const { query, action } = event
+    const failure =
+      action.type === 'error'
+        ? action
+        : action.type === 'success' && action.data instanceof Unread
+          ? action.data
+          : undefined
     const at = now()
     const read = reads.get(query)
     if (action.type === 'fetch') {
@@ -228,7 +260,7 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
         rest: read?.rest ?? REST_MS,
         number: lastRead,
         startedAt: at,
-        isOwing: isOwing && !isPart && query.state.data !== undefined,
+        isOwing: isOwing && !isPart && hasData(query),
         isPart,
       }
       reads.set(query, started)
@@ -241,7 +273,7 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
         },
       })
       heedCancel(query, started)
-    } else if (action.type === 'success' && action.manual !== true && read) {
+    } else if (failure === undefined && action.type === 'success' && action.manual !== true && read) {
       read.endedAt = at
       if (!read.isPart) {
         read.isOwing = false
@@ -250,9 +282,9 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
         if (since !== undefined && read.number > since) pay(query)
       }
       repeat(query, at)
-    } else if (action.type === 'error') {
-      if (describeFailure(action.error).kind === 'aborted') giveUp(query, read, at, REST_MS)
-      else if (isOutage(action.error)) {
+    } else if (failure !== undefined) {
+      if (describeFailure(failure.error).kind === 'aborted') giveUp(query, read, at, REST_MS)
+      else if (isOutage(failure.error)) {
         if (query.isActive() && isLiveQuery(query)) {
           owe(query)
           changed()
@@ -352,7 +384,7 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
   }
 
   return {
-    mark(concerns, { isLoss = false, isAtOnce = false, age, isPushed = () => false } = {}) {
+    mark(concerns, { isLoss = false, isAtOnce = false, age, isPushed = () => false, amongMs = 0 } = {}) {
       const concerned = new Set(cache.findAll({ predicate: concerns }))
       if (concerned.size === 0) return 'idle'
       /* At once: a page opened before the read has to know that what the cache holds is old. */
@@ -367,7 +399,7 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
         /* Whoever has made the change does not count: it is about the screen of another person. */
         if (!isOwn(query, at)) grow(query, at, age)
         if (isAtOnce) urgent.add(query)
-        if (!pushed.has(query)) plan(query, at)
+        if (!pushed.has(query)) plan(query, at, Math.random() * amongMs)
         if (isLoss && query.isActive()) owed.set(query, lastRead)
       }
       if (owed.size > 0) changed()
@@ -384,7 +416,7 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
       new Promise((resolve) => {
         const isAnswered = (): boolean => {
           const queries = cache.getAll()
-          return queries.length === 0 || queries.some(({ state }) => state.data !== undefined)
+          return queries.length === 0 || queries.some(hasData)
         }
         if (isAnswered()) resolve()
         const stopWaiting = cache.subscribe(() => {
@@ -409,6 +441,10 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
     },
     startedAt: (query) => reads.get(query)?.startedAt,
     leaving: () => leaving,
+    goesOn(query, isAsked) {
+      const own = leavings.get(query)
+      if (own) announce(isAsked ? { ...own, isCaused: false } : own)
+    },
     hold(next) {
       isHeld = next
       arm()

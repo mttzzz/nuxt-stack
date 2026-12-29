@@ -96,6 +96,16 @@ describe('what a call answers', () => {
     expect(offsets((await ask(kit, 'publish', late)).body.published)).toEqual([4, false, 5])
   })
 
+  test('a producer that counts from the beginning again is not told that its frames stand there', async () => {
+    const to = own()
+    for (const n of numbers(1, 3)) await say(to, n, { seq: n, key: `one/${String(n)}` })
+    const answers = []
+    for (const n of numbers(1, 4))
+      answers.push(...offsets((await say(to, n, { seq: n, key: `two/${String(n)}` })).body.published))
+    expect(answers).toEqual([false, false, false, 4])
+    expect(offsets((await say(to, 2, { seq: 2, key: 'one/2' })).body.published)).toEqual([2])
+  })
+
   test('256 KB of the portal are a frame, more is refused', async () => {
     const to = own()
     const tab = await follow(to, STREAM_START)

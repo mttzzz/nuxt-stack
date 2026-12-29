@@ -118,6 +118,8 @@ import EditDispute from '@mttzzz/nuxt-stack/forms/dispute'
 - Put it under every field of the form. If a disputed field has no line, the rejection tells the person to open the form again rather than look under the field. A switch and a list
   of two values do not need a line: if both sides moved away from the previous value, they have the same value.
 - If data arrives over a socket, the line appears before «Сохранить». On rejection the form scrolls to the first disputed field by itself.
+- A number being typed is safe too, though `UInputNumber` gives it to `form.state` only when the person leaves the field: until then what others have changed in untouched fields waits, and then goes
+  by the rules above. Nothing is needed for it.
 - For your own look, build on `form.disputes`, `form.take(name)` and `form.restore(name)`.
 
 Without `refresh` the form expects the project to re-read the record; if nobody does, the rejections will repeat. The same if `refresh` did not

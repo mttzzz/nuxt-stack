@@ -1,6 +1,7 @@
 /* A portal in its production build behind one address with the real gate and the real Centrifugo, as in the cluster:
    `/connection/*` goes to Centrifugo, the rest to the portal. The front is ours, so that a network can be bad. */
 
+import { cp } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { ServerWebSocket } from 'bun'
@@ -39,16 +40,26 @@ export async function until(done: () => boolean | Promise<boolean>, what = 'ус
   }
 }
 
-export async function startStand({ redis, build = {} }: { redis?: string; build?: Record<string, string> } = {}) {
+interface StandOptions {
+  redis?: string
+  build?: Record<string, string>
+  /** Files that go over those of the fixture, what they import beside, and the environment of the server. */
+  overlay?: string
+  project?: string[]
+  env?: Record<string, string>
+}
+
+export async function startStand({ redis, build = {}, overlay, project = [], env = {} }: StandOptions = {}) {
   const [kit, dir] = await Promise.all([
     startRealtime({ portals: KEYS, ...(redis !== undefined && { redis }) }),
     installFixture({
       fixture: join(import.meta.dir, 'fixtures/client-app'),
-      project: ['@iconify-json', '@nuxt', '@tanstack', 'centrifuge', 'tailwindcss'],
+      project: ['@iconify-json', '@nuxt', '@tanstack', 'centrifuge', 'tailwindcss', ...project],
     }),
   ])
+  if (overlay !== undefined) await cp(overlay, dir, { recursive: true })
   await buildFixture(dir, build)
-  const app = spawnServer(dir, { REALTIME_GATE_URL: kit.gate, REALTIME_GATE_KEY: KEYS['my-app'] })
+  const app = spawnServer(dir, { REALTIME_GATE_URL: kit.gate, REALTIME_GATE_KEY: KEYS['my-app'], ...env })
   const portal = await listeningUrl(app)
 
   const links = new Set<ServerWebSocket<Link>>()
@@ -76,6 +87,8 @@ export async function startStand({ redis, build = {} }: { redis?: string; build?
     isPassSilent: false,
     /** Reads of the portal fail, and nothing else does. */
     areReadsDown: false,
+    /** Centrifugo runs with settings of before streams. */
+    hasNoStreams: false,
     /** Sizes of the frames that went to the tab. */
     frames: [] as number[],
     /** What tabs have told of themselves beside their questions for a pass. */
@@ -145,8 +158,12 @@ export async function startStand({ redis, build = {} }: { redis?: string; build?
         if (network.isMute) return
         const message = String(data)
         for (const line of message.split('\n')) {
-          const { connect } = JSON.parse(line)
+          const { id, connect, subscribe } = JSON.parse(line)
           if (connect) network.connects.push({ token: connect.token ?? '', isRecovering: connect.subs !== undefined })
+          if (network.hasNoStreams && subscribe?.channel.startsWith('stream:')) {
+            socket.send(JSON.stringify({ id, error: { code: 102, message: 'unknown channel' } }))
+            return
+          }
         }
         const { upstream, early } = socket.data
         const send = (): void => {

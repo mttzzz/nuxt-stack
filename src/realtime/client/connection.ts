@@ -44,8 +44,13 @@ const USABLE = 0.95
 /* Circles taken away during a break are told by the history of the person's own circle, five minutes of it (`../gate/centrifugo.json`). A pass
    from before a longer break could lead back into them. Less by a ping and a slow handshake. */
 const TOLD_MS = 4.5 * 60_000
+/* A word of changed rights that comes right behind the connection: it was opened with the former pass, and the server may have moved the person
+   before he was in all his circles. */
+const YOUNG_MS = 250
 /* No first frame within 5 s of the handshake: the page was put to sleep in between. A time-out of ours, not a decision of the server. */
 const STALE = 3502
+/* The answer of a Centrifugo whose settings have no such kind of a channel. */
+const UNKNOWN_CHANNEL = 102
 const OURS: number = disconnectedCodes.disconnectCalled
 const NO_SESSION: number = disconnectedCodes.unauthorized
 
@@ -70,8 +75,8 @@ export interface Stream {
   getToken: () => Promise<string | undefined>
   joined: (how: { recovered: boolean; position: Position }) => void
   frame: (data: unknown, offset: number) => void
-  /** No pass was given, or the server has taken the tab off. */
-  refused: () => void
+  /** `refused`: no pass was given, or the server has taken the tab off. `off`: Centrifugo knows no streams. */
+  ended: (why: 'refused' | 'off') => void
 }
 
 export interface Connection {
@@ -80,6 +85,8 @@ export interface Connection {
   setItems: (items: Iterable<string>) => void
   /** By their names, all of them; another object under the same name is another joining. */
   setStreams: (streams: ReadonlyMap<string, Stream>) => void
+  /** Joins each of them anew after the last frame it has got: a frame may have reached the history and no socket. */
+  rejoinStreams: () => void
   /** Joins the channel of a query, `~query/…`, with the pass of `passOf`, which is asked again before the time is over. Returns how to leave;
    *  `undefined`: there is no connection. */
   watch: (
@@ -201,7 +208,11 @@ export function createConnection(
   /* THE PASS. The SDK learns that its pass has expired only from a refusal, and its timer of renewal stands still while the computer
      sleeps, so before EVERY attempt (`getData` is asked then) the pass is looked at by the wall clock. It is never taken from the SDK
      by `setToken('')`: an attempt under way would go out without any pass, and the refusal to that is for good (3501). */
-  let pass = { token: '', askedAt: 0, spentAt: 0 }
+  let pass: { token: string; askedAt: number; spentAt: number; positions?: RealtimePass['positions'] } = {
+    token: '',
+    askedAt: 0,
+    spentAt: 0,
+  }
   let asked = 0
   let ahead: number | undefined
   const reporting = createReport()
@@ -214,14 +225,14 @@ export function createConnection(
       reporting.putBack(report)
       throw error
     })
-    const { token, seconds, who } = answer
+    const { token, seconds, who, positions } = answer
     if (who !== undefined) events.passed(who)
     if (answer.now !== undefined && answer.took !== undefined) {
       const way = now() - askedAt - answer.took
       ahead = way >= 0 && way < COMPARED_MS ? answer.now + way / 2 - now() : undefined
     }
     /* An answer that has been overtaken, or was given before the pass was dropped. */
-    if (own === asked) pass = { token, askedAt, spentAt: now() + seconds * 1000 * USABLE }
+    if (own === asked) pass = { token, askedAt, spentAt: now() + seconds * 1000 * USABLE, positions }
     return token
   }
   function dropPass(): void {
@@ -264,6 +275,15 @@ export function createConnection(
     client.connect()
   }
 
+  /** The person was told something after his rights were read for the pass, and the tab will not hear it: perhaps that they have changed. The
+   *  new pass says who he is, and what comes after this joining is heard. Another history is told of by `lost`, to all tabs at one moment. */
+  function isUnheard(circle: Circle, { streamPosition, wasRecovering, recovered }: SubscribedContext): boolean {
+    const stood = pass.positions?.[circle]
+    if (stood === undefined || streamPosition === undefined || recovered) return false
+    if (stood.epoch !== streamPosition.epoch) return !wasRecovering
+    return stood.offset !== streamPosition.offset
+  }
+
   let closedBy = 0
   client.on(
     'connecting',
@@ -291,6 +311,7 @@ export function createConnection(
   /* While the answer to a connection is taken apart: its circles and what was missed come in one task. Later the server itself moves the
      connection between circles. */
   let isArriving = false
+  let arrivedAt = Number.NEGATIVE_INFINITY
   client.on(
     'connected',
     guarded(({ transport }) => {
@@ -298,7 +319,8 @@ export function createConnection(
       queueMicrotask(() => {
         isArriving = false
       })
-      connectMs = now() - triedAt
+      arrivedAt = now()
+      connectMs = arrivedAt - triedAt
       events.turned('on', transport)
     }),
   )
@@ -348,44 +370,72 @@ export function createConnection(
     }
   }
 
-  const streams = new Map<string, { stream: Stream; subscription: Subscription }>()
+  /** `at`: the last frame it has got. */
+  interface Followed {
+    stream: Stream
+    subscription?: Subscription
+    at: Position
+    token: string
+  }
+  const streams = new Map<string, Followed>()
   let wantedStreams: ReadonlyMap<string, Stream> = new Map()
 
+  function follow(name: string, own: Followed): void {
+    const { stream, at, token } = own
+    const subscription = client.newSubscription(channelOf(portal!, `stream/${name}`), {
+      since: at,
+      token,
+      async getToken() {
+        /* An empty one is the end of the subscription. */
+        own.token = (await stream.getToken()) ?? ''
+        return own.token
+      },
+    })
+    own.subscription = subscription
+    subscription.on(
+      'subscribed',
+      guarded(({ recovered, streamPosition }) => {
+        own.at = streamPosition!
+        stream.joined({ recovered, position: streamPosition! })
+      }),
+    )
+    subscription.on(
+      'publication',
+      guarded(({ data, offset }) => {
+        own.at = { ...own.at, offset: offset! }
+        stream.frame(data.d, offset!)
+      }),
+    )
+    subscription.on(
+      'unsubscribed',
+      guarded(({ code }) => {
+        if (own.subscription === subscription) stream.ended(code === UNKNOWN_CHANNEL ? 'off' : 'refused')
+      }),
+    )
+    subscription.subscribe()
+  }
+
+  function unfollow(own: Followed): void {
+    const { subscription } = own
+    if (subscription === undefined) return
+    /* Its end is ours. */
+    delete own.subscription
+    subscription.unsubscribe()
+    client.removeSubscription(subscription)
+  }
+
   function arrangeStreams(): void {
-    for (const [name, { stream, subscription }] of streams) {
-      if (wantedStreams.get(name) === stream) continue
+    for (const [name, own] of streams) {
+      if (wantedStreams.get(name) === own.stream) continue
       streams.delete(name)
-      subscription.unsubscribe()
-      client.removeSubscription(subscription)
+      unfollow(own)
     }
     if (portal === undefined) return
     for (const [name, stream] of wantedStreams) {
       if (streams.has(name)) continue
-      const subscription = client.newSubscription(channelOf(portal, `stream/${name}`), {
-        since: stream.since,
-        /* An empty one is the end of the subscription. */
-        getToken: async () => (await stream.getToken()) ?? '',
-      })
-      streams.set(name, { stream, subscription })
-      subscription.on(
-        'subscribed',
-        guarded(({ recovered, streamPosition }) => {
-          stream.joined({ recovered, position: streamPosition! })
-        }),
-      )
-      subscription.on(
-        'publication',
-        guarded(({ data, offset }) => {
-          stream.frame(data.d, offset!)
-        }),
-      )
-      subscription.on(
-        'unsubscribed',
-        guarded(() => {
-          if (streams.get(name)?.subscription === subscription) stream.refused()
-        }),
-      )
-      subscription.subscribe()
+      const own = { stream, at: stream.since, token: '' }
+      streams.set(name, own)
+      follow(name, own)
     }
   }
 
@@ -395,6 +445,10 @@ export function createConnection(
       const circle = circleOf(context.channel)
       if (circle === undefined) return
       if (!isArriving) dropPass()
+      else if (isUnheard(circle, context)) {
+        dropPass()
+        queueMicrotask(restart)
+      }
       events.joined(circle, howJoined(context))
       if (circle !== 'all' || portal !== undefined) return
       portal = context.channel.slice('all:'.length)
@@ -419,7 +473,7 @@ export function createConnection(
       if (data?.t === '@pass') {
         dropPass()
         /* Among what was missed: the server has moved the connection the tab had, and this one was opened with the former pass. */
-        if (isArriving) queueMicrotask(restart)
+        if (isArriving || now() - arrivedAt < YOUNG_MS) queueMicrotask(restart)
       }
       events.message(circle, data, offset, isArriving)
     }),
@@ -468,6 +522,12 @@ export function createConnection(
     setStreams(next) {
       wantedStreams = next
       arrangeStreams()
+    },
+    rejoinStreams() {
+      for (const [name, own] of streams) {
+        unfollow(own)
+        follow(name, own)
+      }
     },
     watch,
     restart,

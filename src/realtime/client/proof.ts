@@ -106,7 +106,8 @@ export function createProof({ lost, judged, underWay }: ProofEvents, { now }: Cl
   return {
     joined(circle, { position, wasRecovering, recovered }) {
       stands.set(circle, { offset: position?.offset ?? 0, epoch: position?.epoch })
-      if (!wasRecovering) {
+      /* A break before it was judged brings what was missed since the first joining, and nothing of what was before it. */
+      if (!wasRecovering || (recovered && unproven.has(circle))) {
         unproven.add(circle)
         judgeSoon()
         return

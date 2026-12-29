@@ -4,7 +4,7 @@
 import { timingSafeEqual } from 'node:crypto'
 
 import { EXPIRED, withDeadline } from '../../server/deadline.ts'
-import { ATTEMPT_MS, GATE_MS } from '../patience.ts'
+import { ATTEMPT_MS, GATE_MS, WAIT_MS } from '../patience.ts'
 import {
   channelOf,
   CIRCLES_MAX,
@@ -32,6 +32,7 @@ const MESSAGES_MAX = 100
 /* Together with the open `item` they stay under `channel_limit` of `centrifugo.json`. */
 const JOINED_MAX = 200
 const TOPIC_MAX = 100
+const UNKNOWN_CHANNEL = 102
 /* With what stands around the data. */
 const FRAME_BYTES_MAX = STREAM_BYTES_MAX + 1024
 const KEY_MAX = 200
@@ -45,12 +46,19 @@ const LIGHT = 0.1
 
 /* Read even when the portal has used up its share: it may be to everybody. A hundred marks fit. */
 const SHORT_BYTES = 16 * 1024
+/* Longer bodies under way at one moment, of a portal and of all: each is there several times over while Centrifugo is waited for, and a pod has
+   128 MiB. */
+const UNDER_WAY_MAX = { own: 6 * 1024 * 1024, all: 12 * 1024 * 1024 }
 
 /* Whoever has a record open is found within half the time of the call; the other half is for the message. */
 const OPEN_MS = GATE_MS / 2
 
 /* Beside `user:` in a pass of an "enter as" visit: the visitor hears all, and `present` can take him off. */
 const VISIT = 'visit'
+
+/* A word of changed rights this long before they were read is still doubted: the call was on its way, perhaps twice, and another gate has a
+   clock of its own. It costs the portal one more reading, just after rights have changed. */
+const DOUBTED_MS = 5_000
 
 /* The SDK comes back after it, drops its pass and its positions and asks for new ones. */
 const COME_BACK = { code: 3014, reason: 'new pass' }
@@ -70,6 +78,7 @@ const AUDIENCE = 'centrifugo'
 const CUT_AGAIN_MS = [1_000, 3_000, (JOIN_SECONDS + 1) * 1_000]
 
 type Call = keyof GateCalls
+type StreamFrame = Extract<Frame, { seq?: number }>
 type Reason = 'key' | 'pair' | 'streams' | 'shape' | 'size' | 'rate' | 'memory' | 'path'
 
 class Refusal extends Error {
@@ -159,6 +168,9 @@ const positionOf = ({ offset = 0, epoch = '' }: Partial<Position> = {}): Positio
 const isToStream = (message: unknown): boolean =>
   isFields(message) && Array.isArray(message.to) && message.to.some((name) => isStream(name))
 
+const isPosition = (value: unknown): value is Position =>
+  isFields(value) && typeof value.offset === 'number' && typeof value.epoch === 'string'
+
 const isAddress = (value: unknown): boolean => isCircle(value) || isOpenItems(value)
 
 const hasHistory = (circle: string): boolean => !/^item[/:]/u.test(circle)
@@ -171,7 +183,7 @@ export type Gate = ReturnType<typeof createGate>
 /** The pass in the hands of a tab is of the former circles. It stays in the history: a tab that was away comes back with it and finds the
  *  word there. */
 const dropPass = (person: string) => ({
-  broadcast: { channels: [`user:${person}`], data: { t: '@pass' } satisfies Frame },
+  broadcast: { channels: [`user:${person}`], data: { t: '@pass', at: Date.now() } satisfies Frame },
 })
 
 export function createGate(settings: Settings) {
@@ -188,6 +200,7 @@ export function createGate(settings: Settings) {
   const delivered = createPeaks()
   const passes = createPeaks()
   const stamped = new Map<string, number>()
+  const underWay = new Map<string, number>()
   let hasAnswered = false
   const known = [...keys].flatMap(([portal, own]) => own.map((digest) => ({ portal, digest })))
   const limits = createLimits(settings.limits, settings.streams)
@@ -206,6 +219,17 @@ export function createGate(settings: Settings) {
     if (!limits.take(portal, kind, units)) {
       throw new Refusal(429, 'rate', 'Слишком много вызовов: портал исчерпал свою долю')
     }
+  }
+
+  /** Room for a body, until the call is over. */
+  function hold(portal: string, bytes: number): Disposable {
+    const own = underWay.get(portal) ?? 0
+    const total = underWay.values().reduce((sum, each) => sum + each, 0)
+    if (own + bytes > UNDER_WAY_MAX.own || total + bytes > UNDER_WAY_MAX.all) {
+      throw new Refusal(429, 'memory', 'Слишком много длинных вызовов сразу')
+    }
+    underWay.set(portal, own + bytes)
+    return { [Symbol.dispose]: () => void underWay.set(portal, underWay.get(portal)! - bytes) }
   }
 
   function needStreams(portal: string): void {
@@ -268,8 +292,12 @@ export function createGate(settings: Settings) {
 
   /** Where the frame `seq` stands: one that was dropped, for a newer one or as said again, is answered with the place of the newest.
    *  `undefined`: nowhere. `last`: what stood last just after. */
-  async function placeOf(channel: string, seq: number, last: Reply | undefined): Promise<Position | undefined> {
-    const isOurs = ({ data }: { data: Record<string, unknown> }): boolean => data.seq === seq
+  async function placeOf(
+    channel: string,
+    { seq, k }: Pick<StreamFrame, 'seq' | 'k'>,
+    last: Reply | undefined,
+  ): Promise<Position | undefined> {
+    const isOurs = ({ data }: { data: Record<string, unknown> }): boolean => data.seq === seq && data.k === k
     let history = last?.history
     if (!history?.publications?.some(isOurs)) {
       const [looked] = await centrifugo.batch([{ history: { channel, limit: MESSAGES_MAX, reverse: true } }])
@@ -301,12 +329,17 @@ export function createGate(settings: Settings) {
       const { frame, payload } = frameOf(message.frame, FRAME_BYTES_MAX)
       const channel = channelOf(portal, to[0])
       /* Two attempts go beside each other. The number keeps them apart as well, and costs Valkey nothing for each frame. */
-      const key = seq === undefined ? (keyOf(message.key) ?? crypto.randomUUID()) : undefined
-      return { at, channel, topic: frame.t, data: { ...frame, seq }, payload, key, seq }
+      const named = keyOf(message.key)
+      const key = seq === undefined ? (named ?? crypto.randomUUID()) : undefined
+      const k = seq === undefined || named === undefined ? undefined : Bun.hash(named).toString(36)
+      return { at, channel, topic: frame.t, data: { ...frame, seq, k }, payload, key, seq }
     })
     take(portal, 'stream', 0)
     if (frames.some(({ key }) => key !== undefined) && !limits.hasRoomForKeys(portal)) {
       throw new Refusal(429, 'memory', 'Слишком много кадров без номера за пять минут: с «seq» места они не занимают')
+    }
+    if (!frames.every(({ channel }) => limits.hasRoomForName(portal, channel))) {
+      throw new Refusal(429, 'memory', 'Слишком много новых потоков за час: каждый занимает место, и когда он кончился')
     }
     /* For the price and the metrics alone: no frame waits for it. */
     const heard = await audience.hear(portal, 0)
@@ -326,8 +359,12 @@ export function createGate(settings: Settings) {
         ],
         { deadline, isOrdered: true },
       )
+      /* No such kind of a channel: Centrifugo runs with the settings of a former version. */
+      if (reply?.error?.code === UNKNOWN_CHANNEL) {
+        throw new Refusal(403, 'streams', 'Centrifugo не знает потоков: ему нужен новый centrifugo.json')
+      }
       if (reply?.publish === undefined) throw new Unreachable('publish')
-      const position = seq === undefined ? positionOf(reply.publish) : await placeOf(channel, seq, last)
+      const position = seq === undefined ? positionOf(reply.publish) : await placeOf(channel, data, last)
       if (position === undefined) return
       published[at] = position
       const given = limits.keepFrame(portal, channel, position, { payload, hasKey: key !== undefined })
@@ -470,6 +507,21 @@ export function createGate(settings: Settings) {
     }
   }
 
+  /** Where the person stands, and whether his rights may have changed since they were read; nothing while Centrifugo is silent. */
+  async function standOf(person: string, { readMs, since }: { readMs: number; since: Position | undefined }) {
+    const asking = centrifugo
+      .batch([{ history: { channel: `user:${person}`, limit: -1 } }], { deadline: performance.now() + ATTEMPT_MS })
+      .catch(() => undefined)
+    const replies = await withDeadline(asking, WAIT_MS)
+    const history = replies === EXPIRED ? undefined : replies?.[0]?.history
+    if (history === undefined) return {}
+    const at = positionOf(history)
+    const word = history.publications?.findLast(({ data }) => data.t === '@pass')
+    const isDoubted = word !== undefined && !(Date.now() - Number(word.data.at) > readMs + DOUBTED_MS)
+    const isStale = since ? since.epoch !== at.epoch || (word?.offset ?? 0) > since.offset : isDoubted
+    return { at, ...(isStale && { isStale }) }
+  }
+
   function mayStamp(portal: string): boolean {
     const now = performance.now()
     if (now - (stamped.get(portal) ?? -Infinity) < STAMP_MS) return false
@@ -479,15 +531,20 @@ export function createGate(settings: Settings) {
 
   const calls: { [Name in Call]: (portal: string, body: Fields) => Promise<GateCalls[Name]['answer']> } = {
     publish,
-    async token(portal, { user, circles, seconds, isVisit = false }) {
+    async token(portal, { user, circles, seconds, isVisit = false, readMs, since }) {
       take(portal, 'people', LIGHT)
       if (typeof isVisit !== 'boolean') throw malformed('isVisit: нужно true или false')
+      if (readMs !== undefined && (typeof readMs !== 'number' || !(readMs >= 0)))
+        throw malformed('readMs: нужны миллисекунды')
+      if (since !== undefined && !isPosition(since)) throw malformed('since: нужно место в круге, { offset, epoch }')
       const joined = circlesOf(circles, 'circles', JOINED_MAX)
       if (joined.some((circle) => circle.startsWith('item/'))) throw malformed('circles: в «item» входит сама вкладка')
       const channels = joined.map((circle) => channelOf(portal, circle))
       if (isVisit) channels.push(`${VISIT}:${personOf(portal, user)}`)
       passes.add(portal, 1)
-      return { token: sign(portal, user, seconds, { channels }) }
+      const token = sign(portal, user, seconds, { channels })
+      if (readMs === undefined && since === undefined) return { token }
+      return { token, ...(await standOf(personOf(portal, user), { readMs: readMs ?? 0, since })) }
     },
     async itemToken(portal, { user, circle, seconds, joinSeconds }) {
       take(portal, 'people', LIGHT)
@@ -548,9 +605,10 @@ export function createGate(settings: Settings) {
       const replies = await centrifugo
         .batch(
           [
+            /* First: whoever joins by the former pass after it sees that it is there, whoever has joined before is moved. */
+            dropPass(person),
             ...joined.map((circle) => ({ subscribe: { user: person, channel: channelOf(portal, circle) } })),
             ...left.map((circle) => ({ unsubscribe: { user: person, channel: channelOf(portal, circle) } })),
-            dropPass(person),
           ],
           { isOrdered: true },
         )
@@ -614,6 +672,11 @@ export function createGate(settings: Settings) {
       else if (Number(request.headers.get('content-length')) > SHORT_BYTES) {
         take(portal, settings.streams.has(portal) && limits.take(portal, 'stream', 0) ? 'stream' : 'publish', 0)
       }
+      /* One that does not say how long it is may be as long as can be. */
+      const said = request.headers.get('content-length')
+      const bytes = Math.min(said === null ? BODY_BYTES_MAX : Number(said), BODY_BYTES_MAX)
+      using room = new DisposableStack()
+      if (bytes > SHORT_BYTES) room.use(hold(portal, bytes))
       const body = await bodyOf(request)
       const startedAt = performance.now()
       try {

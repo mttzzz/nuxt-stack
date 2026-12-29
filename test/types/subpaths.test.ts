@@ -4,6 +4,7 @@ import { join } from 'node:path'
 
 import manifest from '../../package.json' with { type: 'json' }
 import { installFixture, removeFixture } from '../sentry/helpers/app.ts'
+import { BROWSER } from './browser-subpaths.ts'
 
 /* The project's TypeScript checks the package sources, and it has Nuxt globals (`$fetch`) and its own
    `lib`: code that is clean here can be an error for a consumer. Each subpath is imported where
@@ -11,43 +12,6 @@ import { installFixture, removeFixture } from '../sentry/helpers/app.ts'
 
 setDefaultTimeout(120_000)
 
-const BROWSER = [
-  './access',
-  './access/client',
-  './errors',
-  './forms',
-  './forms/dispute',
-  './query',
-  './query/notice',
-  './version',
-  './sign-in',
-  './sign-in/form',
-  './tables',
-  './tables/data-table',
-  './tables/date-presets',
-  './tables/filter-bar',
-  './tables/sortable-header',
-  './sidebar/menu',
-  './sidebar/theme-button',
-  './sidebar/top',
-  './avatars/person',
-  './avatars/names',
-  './avatars/edit',
-  './profile/board',
-  './people',
-  './sessions/device',
-  './live/client',
-  './realtime/client',
-  './money',
-  './operations/client',
-  './uploads/client',
-  './uploads/rules',
-  './voice/client',
-  './telegram/client',
-  './voice/menu',
-  './logger/client',
-  './profile/devices',
-]
 /* Both in the browser and on the server. */
 const SHARED = new Set([
   './access',

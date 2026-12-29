@@ -46,6 +46,10 @@ export function compiled(take: (text: string) => void): void {
   const read = { queryKey: ['a'], queryFn: () => 1 }
   queryOptions({ ...read, meta: { live: ['claims', ['users', '7']], every: 5, ownFailure: true } })
   queryOptions({ ...read, meta: { live: 'changes with a release' } })
+  queryOptions({ ...read, meta: { live: ['claims'], until: ({ till }: { till: string | null }) => till } })
+  queryOptions({ ...read, meta: { live: ['claims'], until: () => new Date() } })
+  // @ts-expect-error a moment: a date, ms or a string
+  queryOptions({ ...read, meta: { live: ['claims'], until: () => ({ hours: 1 }) } })
   const place = String(7)
   queryOptions({ ...read, meta: { live: [{ table: 'tasks', of: `group/salon-${place}` }, 'users'] } })
   queryOptions({ ...read, meta: { live: [{ table: 'tasks', of: ['group/a', 'user/7'] }] } })

@@ -35,5 +35,9 @@ const pages = [
   '/days/december',
   '/days/march',
   '/days/mixed',
+  '/looks',
+  '/lists/named',
+  '/lists/silent',
+  '/lists/forgetful',
 ]
 </script>

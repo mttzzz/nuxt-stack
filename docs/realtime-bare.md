@@ -62,6 +62,10 @@ curl "$GATE/v1/token" -H "Authorization: Bearer $KEY" \
 Up to 200 circles, none of `item/`. `seconds`: 1 to 3600; the SDK renews without any jitter, so give a random number from 540 to 600. `"isVisit": true`, an "enter
 as" visit, is not counted by `present`.
 
+With `readMs`, how many ms ago the reading of the person's rights was begun, the answer has `at` too, where the circle `user/<id>` stands, and `"isStale": true` when the
+rights may have changed since: read them again and ask once more with `since`, the `at` of the former answer. A client that joins `user/<id>` elsewhere than at
+`at` has missed a message, perhaps that very one: it takes a new pass.
+
 ### `itemToken`
 
 A pass to join one record, by the client itself.

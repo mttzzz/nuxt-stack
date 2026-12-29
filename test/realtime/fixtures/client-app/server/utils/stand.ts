@@ -15,6 +15,8 @@ export const stand = {
   sessions: {} as Record<string, string>,
   /** Of a person, instead of none. */
   rights: {} as Record<string, string[]>,
+  /** Names of the groups of a person, instead of the usual ones. */
+  circles: {} as Record<string, string[]>,
   /** What `/api/rows` answers. */
   rows: [] as object[],
   /** Where `/api/rows` says its changes are pushed, and the passes for it, one after another; none left: refused. */

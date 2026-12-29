@@ -20,7 +20,7 @@ export const ATTEMPT_MS = 400
 export const GATE_MS = 2_000
 export const CALL_MS = 2_500
 /** The way to the gate and back. */
-const WAY_MS = 150
+export const WAY_MS = 150
 export const gateFor = (ms: number): number => Math.min(GATE_MS, ms - WAY_MS)
 export const DELIVER_MS = 5_000
 export const PASS_MS = DELIVER_MS + CALL_MS

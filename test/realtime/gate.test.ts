@@ -226,6 +226,31 @@ describe('the person', () => {
     expect(heardAtBreak).toEqual(['@pass'])
   })
 
+  test('a pass says where the person stands, and whether his rights may have changed since they were read', async () => {
+    const user = crypto.randomUUID()
+    const circle = `user/${user}` as const
+    const pass = async (when: object) => {
+      const { status, body } = await ask(kit, 'token', { user, circles: [circle], seconds: 60, ...when })
+      expect([status, typeof body.token]).toEqual([200, 'string'])
+      return { at: body.at, isStale: body.isStale }
+    }
+    /* A portal of a former version asks nothing and is told nothing. */
+    expect(await pass({})).toEqual({ at: undefined, isStale: undefined })
+    const clean = await pass({ readMs: 10 })
+    expect(clean).toEqual({ at: { offset: 0, epoch: expect.any(String) }, isStale: undefined })
+
+    await tell(circle, 'other')
+    expect(await pass({ readMs: 10 })).toMatchObject({ at: { offset: 1 }, isStale: undefined })
+    await ask(kit, 'disconnect', { user })
+    await tell(circle, 'other')
+    const { at } = await pass({ readMs: 10 })
+    expect(at).toEqual({ offset: 3, epoch: clean.at!.epoch })
+    expect((await pass({ readMs: 10 })).isStale).toBe(true)
+    expect((await pass({ since: clean.at })).isStale).toBe(true)
+    expect((await pass({ since: at })).isStale).toBeUndefined()
+    expect((await pass({ since: { ...at, epoch: 'other' } })).isStale).toBe(true)
+  })
+
   test('moved between circles without a break, on every node, and told to drop the pass', async () => {
     const user = crypto.randomUUID()
     const [before, after] = [own('group'), own('group')]
@@ -463,6 +488,8 @@ describe('refusals', () => {
     [422, 'not JSON', 'publish', undefined],
     [422, 'a person by number', 'token', { user: 17, circles: [], seconds: 60 }],
     [422, 'nobody', 'disconnect', { user: '' }],
+    [422, 'rights read in the future', 'token', { user: '1', circles: [], seconds: 60, readMs: -1 }],
+    [422, 'rights read nowhere', 'token', { user: '1', circles: [], seconds: 60, since: 5 }],
     [422, 'an endless pass', 'token', { user: '1', circles: [], seconds: 1e9 }],
     [422, 'an `item` in a pass for a connection', 'token', { user: '1', circles: ['item/1'], seconds: 60 }],
     [422, 'a pass of a record for a group', 'itemToken', { user: '1', circle: 'group/1', seconds: 60 }],

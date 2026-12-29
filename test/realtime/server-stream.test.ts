@@ -29,10 +29,13 @@ const realtime = defineRealtime({})
 test('a frame is one call with a key, its own or the one of the caller, and any data', async () => {
   await realtime.stream('7', {})
   await realtime.stream('7', { n: 2 }, { key: '1/2', seq: 2 })
+  await realtime.stream('7', { n: 3 }, { seq: 3 })
   const messages = gate.requests.map(({ body }) => body.messages)
   expect(messages).toEqual([
     [{ to: ['stream/7'], frame: { t: 'frame', d: {} }, key: expect.stringMatching(/^[\da-f-]{36}$/u) }],
     [{ to: ['stream/7'], frame: { t: 'frame', d: { n: 2 } }, key: '1/2', seq: 2 }],
+    /* Said again it is the same frame by its number; a key made up for one call would say that it is not. */
+    [{ to: ['stream/7'], frame: { t: 'frame', d: { n: 3 } }, seq: 3 }],
   ])
 })
 
@@ -70,6 +73,8 @@ test('a defect of the call is named in the log and goes nowhere', async () => {
   expect(await realtime.stream('two words', {})).toEqual({ is: 'refused' })
   expect(await realtime.stream('7', {}, { seq: 0 })).toEqual({ is: 'refused' })
   expect(await realtime.stream('7', {}, { key: '' })).toEqual({ is: 'refused' })
+  for (const patience of [150, 0, Number.NaN])
+    expect(await realtime.stream('7', {}, { patience })).toEqual({ is: 'refused' })
   expect(await realtime.streamPass('', '7')).toEqual({ is: 'refused' })
   expect(gate.requests).toEqual([])
 })
@@ -83,6 +88,18 @@ test('the caller is in a hurry: the gate gives up before he does', async () => {
   const { patience } = gate.requests[0]!.body
   expect(patience).toBeWithin(2 * ATTEMPT_MS, 1000)
   expect(gateFor(CALL_MS)).toBe(GATE_MS)
+})
+
+test('one silence is one, however many answers were written beside each other', async () => {
+  gate.state.mood = 'silent'
+  const pod = defineRealtime({})
+  const say = (id: string) => pod.stream(id, {}, { patience: 400 })
+  const ids = ['a', 'b', 'c', 'd']
+  expect(await Promise.all(ids.map(async (id, at) => (await Bun.sleep(at * 50), say(id))))).toEqual(
+    ids.map(() => ({ is: 'lost' })),
+  )
+  gate.state.mood = 'up'
+  expect((await Promise.all(ids.map((id) => say(id)))).map(({ is }) => is)).toEqual(ids.map(() => 'written'))
 })
 
 test('a gate that is down for a while does not cost its patience for each frame, and is found when it is back', async () => {

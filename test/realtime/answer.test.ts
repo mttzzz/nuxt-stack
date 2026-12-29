@@ -114,6 +114,24 @@ describe('a read that names its state', () => {
     expect(await response.text()).toBe(JSON.stringify(answer(5)))
   })
 
+  test('a long list of `/tables` is read in portions, and each of them names its state', async () => {
+    const tab = open(() => answer())
+    const portions = Array.from({ length: 6 }, (_, at) => `${url}?cursor=${String(at)}`)
+    const states: (string | undefined)[] = []
+    for (const portion of [...portions, ...portions]) {
+      await tab.kept.read(tab.query, portion, async (state) => {
+        states.push(state)
+        const app = new H3({ silent: true }).all(
+          '/api/x',
+          defineAuthenticatedEventHandler(() => answer()),
+        )
+        return app.request('/api/x', { headers: { [STATE_HEADER]: state ?? '' } })
+      })
+      await Bun.sleep(1)
+    }
+    expect(states.slice(6)).not.toContain('none')
+  })
+
   test('a difference that does not lead to the named state: the whole is read, and this address asks no more', async () => {
     let now = answer()
     const tab = open(() => now)

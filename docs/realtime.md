@@ -13,6 +13,7 @@ What all this does and costs is seen in Grafana: [realtime-metrics.md](realtime-
 - The package never tells the person of a lost connection. `useRealtimeState()` speaks of the screen, not of the socket, for a quiet «данные на 14:02»: `is` is
   `'live'`, `'off'` (no live messages here, or not yet) or `'behind'` with `since` (for 3 s or more the connection is lost, or what was missed is still being read,
   or the page cannot read).
+  A page that opens is `off` too until the first connection, half a second or more on a slow phone: let a mark drawn from it wait for some seconds.
 
 ## Turn it on
 
@@ -199,6 +200,8 @@ export const unreadQuery = queryOptions({
 })
 ```
 
+A list of [`/tables`](tables.md#live-rows) is no query and says the same in its options: `useList({ …, live: ['claims', 'partners'] })`.
+
 ## Tables and circles: who hears what
 
 A change or a message goes to **circles** of people; a tab hears the circles it is in.
@@ -261,7 +264,7 @@ the drizzle table, the key in `defineTables` and the name in `meta.live`.
 - **The package's own parts.** `/voice` and `/telegram/link` are live once the portal has `stack.realtime` and the migrator has the step: not in `defineTables` or
   `circles`, and their `changed` is not needed. What `people` and `audiences` of `defineVoice` ask is the portal's: name those tables in its `live`, as in
   `meta.live`. `/avatars` says nothing by itself: ``changed: (owner) => realtime.tell(`user/${owner}`, 'profile')``, with
-  `profile: Changed` in `Topics`. A portal that watches no table of its own calls `realtimeSchema()` without `tables` and leaves `tables` and `db` out.
+  `profile: Changed` in `Topics`, or `realtime.end(owner)` where the menu takes the picture from the session: a topic does not renew that. A portal that watches no table of its own calls `realtimeSchema()` without `tables` and leaves `tables` and `db` out.
 
 ## When rights change
 
@@ -272,12 +275,16 @@ screens show, not who hears them. So the code that changes a right or ends a ses
   `leave: ['item/claims/17']` takes an open record away. After any `leave` the person's tabs read all their live queries again at once.
 - **Anything else:** `realtime.end(id)` closes the person's connections; they come back with a new pass if there is a session, read past Better Auth's `cookieCache`.
 - **Where sessions end, call `end`:** `onEnded: ({ userId, sessions }) => realtime.end([userId, ...sessions.map((one) => one.userId)])` of `createSessions`, and
-  Better Auth's `databaseHooks.session.delete.after`.
+  Better Auth's `databaseHooks.session.delete.after`. That hook passes over a visit (`if (!session.impersonatedBy)`): leaving it deletes the visit before the
+  administrator has his own cookie back, and a tab told in between would ask for a session that is gone and could lose that cookie.
 
 **The session of the tab is read again too,** without a word of the portal: after `move` and `end`, when messages were lost, and when the pass says that the server knows another person or
 other rights than the tab. When something in its `user` has changed (`updatedAt` does not count), everything live on the screen is read once more, at once, whatever its `every`. On a page where nothing has happened it costs
 no request. So a tab that signs out or enters as somebody learns of the new person before it has left: a watch of your own on `user.id` that reloads the page has to keep
 silent while the tab itself changes the person.
+
+A right changed while a tab is connecting is not lost either: the server reads the rights again when they have just changed, and a tab that finds a message to the person between its pass and
+its joining takes a new pass. This needs a gate of this version; with a former one the tab does without it.
 
 [Pushes](#pushed-rows-pushedon) bring rows too, and after a right is lost they are heard for:
 
@@ -299,17 +306,29 @@ silent while the tab itself changes the person.
 | `'changes with a release'`                                 | never: a sentence says why the query is not live                                       |
 | with `every: 300` beside                                   | the same, but not more often than once in 300 s                                        |
 | with `outside: 'the balance is asked of the bank'` beside  | the same, and by the project's own `staleTime` and `refetchOnReturn`                   |
+| with `until: (data: Day) => data.endsAt` beside            | the same, and at the moment up to which this answer holds                              |
 | with `isSeenHidden: true` beside                           | the same, in a tab out of sight too: a number in its title                             |
 
 - **Name every table the endpoint reads**: joins, relations of `db.query`, permission checks, the tables of a view. What is not named stays old on the screen:
   while the connection is on and nothing was missed, a live query is read for no other reason. Only data older than ten minutes are asked for anew on return to the
   tab or when the page is opened again. Its `staleTime` and `refetchOnReturn` hold without a connection; `refetchOnMount: 'always'` and `staleTime: 'static'` stay.
+- **A query with a sentence is not trusted and not kept from anything:** with the connection on too it is read by the project's own `staleTime` and `refetchOnReturn`,
+  on a return to the tab as well. Whoever leaves `staleTime: Infinity` for the advised values looks through these queries: a feed whose older pages a person has loaded,
+  the row under an open form. One that must stay as it is says so: `staleTime: Infinity`, and `refetchOnWindowFocus: ({ state }) => state.status === 'error'`.
+- **A window that must read at every opening asks for it itself.** With `enabled: isOpen` and `staleTime: 0` it did; a live query is trusted, so it shows what it
+  has. Where somebody decides by it for good (who gets the clients of a person who leaves), call `refetch({ cancelRefetch: false })` on opening and wait for the answer.
 - `meta` written over shared options (`useQuery({ ...historyQuery, meta: { ownFailure: true } })`) takes `live` away in silence: spread the former one,
-  `meta: { ...historyQuery.meta, ownFailure: true }`.
+  `meta: { ...historyQuery.meta, ownFailure: true }`. The guard `liveQueries` finds it.
 - **`outside` is for an answer that is also made of what no message comes of**: a bank, another program, a file. The tables are heard as ever, but the answer is
   not trusted for ten minutes: it is read again as without live messages.
+- **`until` is for an answer that changes by the clock**: «today», «overdue», «left». At midnight no row changes and nobody tells, and `refetchInterval` beside `live` is
+  what the guard `liveQueries` refuses. The function gets the answer, as `queryFn` gives it, and says up to which moment it holds: a `Date`, ms, an ISO string with its
+  zone, or nothing. `until: (tasks: Task[]) => tasks.find((task) => !task.isOverdue)?.till` for a list in the order of its terms; the end of a day is best named by the server, which knows whose.
+  - It is read again within some five seconds after that moment by the clock of the server: every tab of the portal has the same midnight. A hidden tab reads when it is shown (with `isSeenHidden` at the moment), one that has slept
+    through it on return, a page opened again at once. The connection is not needed for it. `every` holds here too.
+  - Name the next moment, not one that has passed (the term of a task already overdue): such an answer is read again once a minute.
 - **A `GET` that writes a table it names wakes itself**: read, write, message, read. Let such a table say in `defineTables` why nobody hears of it, or move the write
-  out of the `GET`.
+  out of the `GET`. The inspection names such a page («страница будит сама себя»).
 - **`of` is for a person in many circles on a page about one of them.** An operator is in 113 groups `group/salon-<id>` and looks at the calendar of one:
   `['tasks']` reads it again for a change in any of them, every 2 or 3 s; `{ table: 'tasks', of: 'group/salon-88' }` for those of its own, some ten an hour. A row that
   moves to another salon is told to both.
@@ -354,6 +373,7 @@ or the whole. `queryFn` gets the whole answer as ever. This saves traffic, not t
 **The first read.** A page read before the connection was there is read once more after it, at once when nothing is being read, unless the first read brings the positions of the
 circles: answer with
 `positions: await realtime.positions(event.context)`, asked **before** the data are read, and give them to `seedRealtime(data.positions)` in the tab.
+The first page of a list brings them in its `extra`.
 
 ## One run for all who wait: `defineLiveRead`
 
@@ -575,14 +595,14 @@ export interface Batch {
 /** The next frame; when the one before has its answer. The position goes into the snapshot together with what the frame has brought. */
 export async function sendBatch(id: string, attempt: number, n: number, batch: Batch): Promise<Position | undefined> {
   const seq = attempt * 1_000_000 + n
-  const told = await realtime.stream(`answer-${id}`, batch, { key: `${id}/${seq}`, seq, patience: 1_000 })
+  const told = await realtime.stream(`answer-${id}`, batch, { key: `${attempt}/${n}`, seq, patience: 1_000 })
   return told.is === 'written' ? told.position : undefined
 }
 ```
 
 | `is`      | What has happened                                                                                                                                                                                                                 |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `written` | with the `position` of exactly this frame; said again with its key or number, that of the first                                                                                                                                   |
+| `written` | with the `position` of exactly this frame; said again by its key, that of the first                                                                                                                                               |
 | `lost`    | no answer in time (it may have been written after all), no room now, or dropped, because a newer one stands already. Nobody says it again: go on, the snapshot heals the hole. A gate that is down for a while answers so at once |
 | `off`     | there are no streams here: no gate, a gate of a version before them, or one that has not given them to this portal. The tabs live by the snapshot                                                                                 |
 | `refused` | a defect: a name or a key that is none, over 256 KB. In the log once a stream                                                                                                                                                     |
@@ -590,7 +610,9 @@ export async function sendBatch(id: string, attempt: number, n: number, batch: B
 - Any data are a frame, `{}` too: a snapshot can be cut at a frame of its own. 256 KB are the bytes of the data as JSON. Several pieces go in one frame, some ten frames a second.
 - **`seq` grows with every frame**, an empty one too, and over the attempts of the producer. A frame that was given up and comes late, or one of a producer that has been
   replaced, never stands after a newer one. Without it a frame has a key in Valkey for five minutes, which costs more than its text.
-- `patience` is how long the answer is waited for, 2.5 s by default. From 1 s on a node that hangs costs no frame: a second attempt goes beside the first.
+- **`key` is the name of this very frame**, another one in each attempt: a producer that counts from 1 again hears `lost`, and not the positions of the former attempt. A `seq`
+  without a `key` is taken for the same frame whenever it comes again.
+- `patience` is how long the answer is waited for, 2.5 s by default, over 150 ms. From 1 s on a node that hangs costs no frame: a second attempt goes beside the first.
 
 ```ts
 // server/api/answers/[id]/pass.get.ts
@@ -621,6 +643,7 @@ import { joinStream, type Position } from '@mttzzz/nuxt-stack/realtime/client'
 interface Snapshot {
   text: string
   position: Position
+  isOver: boolean
 }
 
 /** Shows the snapshot and what comes after it; again, when the history does not reach back to it. Returns how to stop. */
@@ -628,6 +651,8 @@ export async function followAnswer(id: string, show: (text: string) => void): Pr
   const snapshot = await $fetch<Snapshot>(`/api/answers/${id}`)
   let { text } = snapshot
   show(text)
+  // It is all there, and the stream forgets its numbers in an hour.
+  if (snapshot.isOver) return () => {}
   let again: Promise<() => void> | undefined
   const leave = joinStream<{ text: string }>(`answer-${id}`, {
     since: snapshot.position,
@@ -645,15 +670,18 @@ export async function followAnswer(id: string, show: (text: string) => void): Pr
 ```
 
 - **`since` is where the snapshot stands:** the frames after it come, each once and in order, whatever was written between the two. `{ offset: 0, epoch: '' }` is before the first.
+- **An answer that is over is not joined:** the snapshot has all of it. An hour after its last frame, or when Valkey was emptied, no position of it fits any more.
 - **`joined` comes at the start and after each break.** `recovered: false`: the history does not reach back, more than 500 frames or ten minutes ago, or it was
   [given up for room](realtime-gate.md#streams). The frames go on after `position`, with a hole before them: read the snapshot and join again. A snapshot that stands at the last
-  frame always gets `true`.
+  frame gets `true`. Joined again and again from the same place, the tab waits before each joining, up to half a minute: until the snapshot moves on.
+- `recovered: true` from `{ offset: 0, epoch: '' }` says nothing of frames that Valkey itself has lost: that place fits every history. Only your own numbers show such a hole.
 - A frame that was `lost` leaves no hole in the offsets: number the data themselves, as you need for your own snapshot anyway.
-- `left` says why nothing more comes: `refused` (`getToken` gave nothing, or the server took the tab off), `taken` (the same stream was joined again in this tab: one joining of
+- `left` says why nothing more comes: `refused` (`getToken` gave nothing, or the server took the tab off), `off` (Centrifugo has no streams yet), `taken` (the same stream was joined again in this tab: one joining of
   a stream a tab), `closed` (another person). After `leave()` it says nothing. The stream itself has no end: the last frame says so in its data, and the tab leaves.
 - **A tab with a stream stays connected out of sight**, whichever tab has the place of the browser, and does not take the place: a notice rings once. Until it leaves, two hours at
   most. Frozen by the browser, it comes back by the history.
-- A pass lives for some ten minutes and renews itself without a break; who loses the right hears the rest of that time. In an «enter as» visit give the id of the person seen
+- A pass lives for some ten minutes and renews itself without a break; who loses the right hears the rest of that time: `realtime.move` does not
+  take a stream away. `realtime.end(id)` has the tab connect anew, and it asks your endpoint for a pass again. In an «enter as» visit give the id of the person seen
   (`event.context.user.id`): the visitor reads, and does not count for `isPresent`.
 - Joining opens a connection that was closed for good, at once. For the time without one (`useRealtimeState()` is `behind` or `off`) read the snapshot now and then.
 
@@ -682,6 +710,7 @@ names the row, `['claims', id]`, is read again on joining, since the circle keep
   (`user/<id>` of a table of people) keep it, up to 2,000.
 - Above 2,000 different values or circles in one pass, `all`, and the log names the table. The reader tells 800 circles a second: the next bulk waits a little.
 - **Rows deleted and inserted again are new rows,** equal or not: delete what is gone and `insert … on conflict do update … where` it is distinct.
+  Old rows erased by an order (`lt`, `lte`, `gt`, `gte`, `between`, alone or inside `and`) beside a new one are none of this, and the guard passes them over.
 - A stamp of a program (`synced_at`, `*_checked_at`, `*_seen_at`) on a watched table is `noise`, or every sync tells of every row. The guard `liveTables` goes red
   on both; `shown: { 'claims.syncedAt': 'where it is seen' }` and `rewritten: { items: 'why' }` in its options let one be.
 
@@ -699,7 +728,7 @@ names the row, `['claims', id]`, is read again on joining, since the circle keep
 - **Tests with live messages belong outside the parallel crowd,** also with `settled(db)`: run them on their own (`--grep @serial`).
 - **A re-read may answer 204 or a difference.** A test that takes the body of such a request (`waitForResponse`, `route.fetch`) looks at `x-realtime-state` first,
   or at the page.
-- Guards: `liveQueries`, `liveTables`, `liveReads`. One change costs one read for each query that names the table: count the requests with `x-realtime-read`.
+- Guards: `liveQueries`, `liveTables`, `liveReads`. One change costs one read for each query and each list that names the table: count the requests with `x-realtime-read`.
 
 ## What the inspection finds
 
@@ -708,11 +737,12 @@ what the tab hears. Nothing is written for it; `--quick` skips it.
 
 | Finding                                       | Meaning                                                                                                                                                       |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| «чтение не живое»                             | a query on the screen has no `meta.live`: neither tables nor a reason                                                                                         |
+| «чтение не живое»                             | a query on the screen has no `meta.live`, or a list (`useList/…`) no `live`: neither tables nor a reason                                                      |
 | «таблица не названа в live»                   | the endpoint reads a watched table (a join, a view, a sub-query, a function) that the query does not name                                                     |
 | «живая страница читает таблицу без сообщений» | the endpoint of a live query reads a table that `defineTables` excuses with a sentence; the finding quotes it                                                 |
 | «страница не узнаёт об изменении»             | a changed row changes the answer to the person, and their tab was not told: the circles of `watch` miss them, or `of` names another circle, `days` other days |
 | «страница услышала, но не перечитала»         | the message came, and the query neither marked its data stale nor was read because of a message                                                               |
+| «страница будит сама себя»                    | the `GET` of a live query writes a table the query names, and its own message has it read again, for ever                                                     |
 | «вкладка не слушает живые сообщения»          | `provideRealtime` is called on no page                                                                                                                        |
 
 A changed row may be a right of the person himself: a refusal (401, 403) is then another answer, `realtime.move` or `realtime.end` called by an `onRows`
@@ -765,5 +795,5 @@ In the network tab: the token request, the socket (`connect.subs` lists the circ
 | a read, old data                    | the endpoint answers from the memory of the pod (`onRows`), reads a replica, or a table the query does not name                                                                                                                                                |
 | late                                | a crowd and an expensive query (`rest` in `Server-Timing`), or `every`                                                                                                                                                                                         |
 | too often, or everybody at once     | rows of `watchOf` without an owner; a person in many circles: `of`; a page of one month: `days`; the log: `everybody is told of`, `the circles of … are not known`; the primary key not named; a column that should be `noise`; a table named that is not read |
-| a stream is not heard               | `off` from `realtime.stream`: `GATE_STREAMS` lacks the portal, or the gate is of a former version; `left('refused')`: the pass endpoint gives no token; `joined` never comes: Centrifugo is without the `stream` of `centrifugo.json`                          |
+| a stream is not heard               | `off` from `realtime.stream`: `GATE_STREAMS` lacks the portal, or the gate is of a former version, or, as with `left('off')`, Centrifugo is without the `stream` of `centrifugo.json`; `left('refused')`: the pass endpoint gives no token                     |
 | every read brings the whole         | no `x-realtime-state`: another wrapper or a header the endpoint sets; `whole` each time: a time in the answer, short rows, another pod                                                                                                                         |

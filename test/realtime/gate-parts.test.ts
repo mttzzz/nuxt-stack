@@ -146,7 +146,10 @@ describe('what Valkey has to keep of streams', () => {
     expect(kept()).toBeWithin(500 * 600 + 3000 * 200, 1.3 * (500 * 600 + 3000 * 200))
     setSystemTime(new Date('2026-01-01T00:05:11Z'))
     expect(kept()).toBeWithin(500 * 600, 1.4 * 500 * 600)
+    /* Its numbers stay for an hour. */
     setSystemTime(new Date('2026-01-01T00:10:01Z'))
+    expect(kept()).toBe(240)
+    setSystemTime(new Date('2026-01-01T01:00:01Z'))
     expect(kept()).toBe(0)
   })
 
@@ -181,6 +184,14 @@ describe('what Valkey has to keep of streams', () => {
     expect(kept()).toBeLessThanOrEqual(16 * MIB)
   })
 
+  test('a frame costs the same however many streams there are, and those whose histories were given up', () => {
+    const { say } = start(16)
+    const startedAt = performance.now()
+    for (let at = 0; at < 17_000; at += 1) say(`n${String(at)}`, 3_000, false)
+    /* 0.03 ms each; a walk over all of them was 40 ms. */
+    expect(performance.now() - startedAt).toBeLessThan(1_000)
+  })
+
   test('a frame said again is counted once', () => {
     const { limits, kept } = start(2)
     const place = { offset: 1, epoch: 'e' }
@@ -197,6 +208,23 @@ describe('what Valkey has to keep of streams', () => {
     while (limits.take('my-app', 'stream', 10));
     expect(limits.take('my-app', 'publish', 1)).toBe(true)
   })
+})
+
+test('a pass waits for a Centrifugo that is silent no longer than a moment, and is as good as before', async () => {
+  using centrifugo = Bun.serve({ port: 0, idleTimeout: 0, fetch: () => new Promise<Response>(() => {}) })
+  const error = spyOn(console, 'error').mockImplementation(() => {})
+  const gate = createGate(readSettings({ ...env, GATE_CENTRIFUGO_URL: centrifugo.url.href }))
+  const startedAt = performance.now()
+  const answer = await gate.answer(
+    new Request('http://gate/v1/token', {
+      method: 'POST',
+      headers: { authorization: 'Bearer one' },
+      body: JSON.stringify({ user: '1', circles: ['user/1'], seconds: 60, readMs: 5 }),
+    }),
+  )
+  expect(performance.now() - startedAt).toBeLessThan(300)
+  expect(await answer.json()).toEqual({ token: expect.any(String) })
+  error.mockRestore()
 })
 
 test('a move that was not carried out whole ends in a disconnection', async () => {
@@ -222,11 +250,12 @@ test('a move that was not carried out whole ends in a disconnection', async () =
   )
   error.mockRestore()
   expect(answer.status).toBe(200)
-  /* The new before the old, and at the end back with a new pass. The questions between them are for the open queries of the circle. */
+  /* The word first: whoever joins by the former pass after it sees that it is there, whoever has joined before is moved. The new before the old,
+     and at the end back with a new pass. The questions between them are for the open queries of the circle. */
   const done = commands
     .flatMap((command) => Object.keys(command))
     .filter((name) => !['info', 'channels'].includes(name))
-  expect(done).toEqual(['subscribe', 'unsubscribe', 'broadcast', 'broadcast', 'disconnect'])
+  expect(done).toEqual(['broadcast', 'subscribe', 'unsubscribe', 'broadcast', 'disconnect'])
 })
 
 test('a disconnection whose word for the tabs that are away was not kept is none: the portal says it again', async () => {

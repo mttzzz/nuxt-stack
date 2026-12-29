@@ -42,6 +42,10 @@ const HISTORY_MAX = MIB
 const BLOCK = 1.25
 /* Of a share, for the keys of frames that have no number: they cannot be given up. */
 const KEYS_PART = 0.5
+/* `history_meta_ttl` of `stream`, what it takes, and the part for them. */
+const NAME_KEPT_MS = 3_600_000
+const NAME_BYTES = 240
+const NAMES_PART = 0.25
 /* A frame is a call by itself, and a hundred answers at once are a thousand of them a second. */
 const FRAMES_RATE = 2
 
@@ -65,32 +69,42 @@ export interface Kept {
 }
 
 interface History {
-  epoch: string
-  /** Of the last frame. */
-  offset: number
   frames: number[]
   bytes: number
   until: number
 }
 interface Streams {
-  /** The one that has been silent longest is the first. */
+  /** Where each stands, for as long as Valkey keeps it; the one that has been silent longest is the first, as in `histories`. */
+  names: Map<string, Position & { until: number }>
+  /** Of those that have one. */
   histories: Map<string, History>
   /** Bytes by the slot of time. */
   keys: Map<number, number>
+  /** Bytes of the histories, and of the keys. A portal may have thousands of streams, and none of them is walked over for a frame. */
+  kept: number
+  keysKept: number
 }
 
-const bytesOfKeys = ({ keys }: Streams): number => keys.values().reduce((sum, bytes) => sum + bytes, 0)
-const bytesOf = (own: Streams): number =>
-  own.histories.values().reduce((sum, { bytes }) => sum + bytes, 0) + bytesOfKeys(own)
+const bytesOf = ({ names, kept, keysKept }: Streams): number => names.size * NAME_BYTES + kept + keysKept
 
-function forgetFrames({ histories, keys }: Streams, now: number): void {
-  for (const [channel, { until }] of histories) {
+function giveUp(own: Streams, channel: string): void {
+  own.kept -= own.histories.get(channel)?.bytes ?? 0
+  own.histories.delete(channel)
+}
+
+function forgetFrames(own: Streams, now: number): void {
+  for (const [channel, { until }] of own.names) {
     if (until > now) break
-    histories.delete(channel)
+    own.names.delete(channel)
   }
-  for (const slot of keys.keys()) {
+  for (const [channel, { until }] of own.histories) {
+    if (until > now) break
+    giveUp(own, channel)
+  }
+  for (const [slot, bytes] of own.keys) {
     if ((slot + 1) * KEY_SLOT_MS + KEPT_MS > now) break
-    keys.delete(slot)
+    own.keys.delete(slot)
+    own.keysKept -= bytes
   }
 }
 
@@ -100,7 +114,10 @@ export function createLimits(
   shares: ReadonlyMap<string, number> = new Map(),
 ) {
   const streams = new Map(
-    Array.from(shares.keys(), (portal): [string, Streams] => [portal, { histories: new Map(), keys: new Map() }]),
+    Array.from(shares.keys(), (portal): [string, Streams] => [
+      portal,
+      { names: new Map(), histories: new Map(), keys: new Map(), kept: 0, keysKept: 0 },
+    ]),
   )
   const limitOf = (portal: string): Limit => ({ ...USUAL, ...special.get(portal) })
   const buckets = new Map<string, { units: number; at: number }>()
@@ -198,32 +215,35 @@ export function createLimits(
       if (own === undefined) return []
       const now = Date.now()
       forgetFrames(own, now)
-      const { histories, keys } = own
+      const { names, histories, keys } = own
       const slot = Math.floor(now / KEY_SLOT_MS)
-      const known = histories.get(channel)
+      const known = names.get(channel)
       if (known?.epoch === epoch && offset <= known.offset) return undefined
-      const history = known?.epoch === epoch ? known : { epoch, offset, frames: [], bytes: 0, until: 0 }
-      const bytes = payload * BLOCK + ENTRY_BYTES
-      if (history.frames.length === 0) history.bytes = STREAM_BYTES
-      history.offset = offset
-      history.bytes += bytes
-      history.frames.push(bytes)
+      if (known?.epoch !== epoch) giveUp(own, channel)
+      names.delete(channel)
+      names.set(channel, { offset, epoch, until: now + NAME_KEPT_MS })
+      const history = histories.get(channel) ?? { frames: [], bytes: 0, until: 0 }
+      const added = payload * BLOCK + ENTRY_BYTES
+      const before = history.bytes
+      history.bytes += added + (history.frames.length === 0 ? STREAM_BYTES : 0)
+      history.frames.push(added)
       if (history.frames.length > FRAMES) history.bytes -= history.frames.shift()!
       history.until = now + FRAMES_KEPT_MS
+      own.kept += history.bytes - before
       histories.delete(channel)
       histories.set(channel, history)
-      if (hasKey) keys.set(slot, (keys.get(slot) ?? 0) + KEY_BYTES)
+      if (hasKey) {
+        keys.set(slot, (keys.get(slot) ?? 0) + KEY_BYTES)
+        own.keysKept += KEY_BYTES
+      }
 
       const given: string[] = []
-      const give = (name: string, one: History): void => {
-        given.push(name)
-        one.frames = []
-        one.bytes = 0
-      }
-      if (history.bytes > HISTORY_MAX) give(channel, history)
-      for (const [name, one] of histories) {
+      if (history.bytes > HISTORY_MAX) given.push(channel)
+      if (given.length > 0) giveUp(own, channel)
+      for (const name of histories.keys()) {
         if (bytesOf(own) <= shares.get(portal)! * MIB) break
-        if (one.bytes > 0) give(name, one)
+        giveUp(own, name)
+        given.push(name)
       }
       return given
     },
@@ -231,7 +251,13 @@ export function createLimits(
     hasRoomForKeys(portal: string): boolean {
       const own = streams.get(portal)!
       forgetFrames(own, Date.now())
-      return bytesOfKeys(own) < shares.get(portal)! * MIB * KEYS_PART
+      return own.keysKept < shares.get(portal)! * MIB * KEYS_PART
+    },
+    /** A stream leaves its numbers in Valkey for an hour, whatever becomes of its history: one that is there may go on, a new one may not when
+     *  there are too many. */
+    hasRoomForName(portal: string, channel: string): boolean {
+      const own = streams.get(portal)!
+      return own.names.has(channel) || own.names.size * NAME_BYTES < shares.get(portal)! * MIB * NAMES_PART
     },
     /** The same of the histories of streams. */
     keptFrames(): [portal: string, bytes: number][] {

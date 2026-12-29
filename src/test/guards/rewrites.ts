@@ -1,13 +1,28 @@
 /* A TABLE EMPTIED AND FILLED AGAIN: a `delete` whose rows an `insert` of the same run brings back. A difference, which deletes what is gone and
    inserts what is new, looks much the same; whatever may be one is passed over, since a rewrite is seen in the metrics too. */
 
-import { closing, type Source, topLevel } from './source.ts'
+import { closing, type Source, topLevel, valueEnd } from './source.ts'
 
 /* `tx.delete(orders)` and further on `tx.insert(orders)`. */
 const WRITE = /\.\s*(?<what>delete|insert)\s*\(\s*(?<table>[\w$]+)/gu
 const NEXT_CALL = /\s*\.\s*[\w$]+\s*\(/uy
 /* The rows are named one by one: `inArray(orders.id, gone)`, `id = any(${gone})`, `id in ${gone}`. */
 const LIST = /\b(?:notI|i)nArray\s*\(|\b(?:any|in)\s*\(?\s*\$\{/iu
+
+const WHERE = /\.\s*where\s*\(/u
+const ORDER = /\s*(?:(?<and>and)|[lg]te?|between)\s*\(/uy
+
+/** What an order bounds, `lt(calls.startedAt, …)`, alone or as one of the conditions of an `and`, is erased by age, and the row inserted beside
+ *  it is a new one. `start`: where the condition begins. */
+function isByAge(bare: string, start: number): boolean {
+  ORDER.lastIndex = start
+  const found = ORDER.exec(bare)
+  if (!found) return false
+  if (found.groups?.and === undefined) return true
+  const open = start + found[0].length - 1
+  for (let at = open + 1; at < closing(bare, open); at = valueEnd(bare, at) + 1) if (isByAge(bare, at)) return true
+  return false
+}
 
 const FUNCTION = /(?:=>|\))\s*(?::[^{};=]*)?$/u
 const HEAD = /\b(?<word>if|for(?:\s+await)?|while|switch|catch)$/u
@@ -111,7 +126,9 @@ export function rewritesOf(
     }
     const statement = code.slice(index, end)
     if (what === 'delete') {
-      if (!LIST.test(statement)) emptied.push({ table, ...placeOf(bare, index) })
+      const where = WHERE.exec(bare.slice(index, end))
+      const isAged = where !== null && isByAge(bare, index + where.index + where[0].length)
+      if (!isAged && !LIST.test(statement)) emptied.push({ table, ...placeOf(bare, index) })
       return []
     }
     const own = placeOf(bare, index, statement)

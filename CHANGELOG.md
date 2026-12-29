@@ -1,5 +1,63 @@
 # Changes
 
+## 3.28.0
+
+Роботу: можно
+
+What the first portals with live data have asked for. A portal without `stack.realtime` gets the last section.
+
+**Lists and queries**
+
+- **Lists of `/tables` are live:** `useList({ …, live: ['claims', 'partners'], every: 5 })`, the same for `useInfiniteRows`. `live` has the words of `meta.live`, or is a
+  getter when `days` follow a filter. A changed row reads the loaded ones anew: rows deep in the list keep their places, new ones wait under «Новых: 1». Order, pauses, losses, a
+  hidden tab and changed rights are those of a live query (`docs/tables.md`, «Live rows»). Take away your own `refreshHead` on an event, or a query that only calls it: with
+  both a change is read twice.
+- **A number seen on a hidden tab:** `meta: { live: ['messages'], isSeenHidden: true }` has the query read out of sight too, by the tab that keeps the connection. For the
+  number in the title (`useUnread`); without it that number stood still while nobody looked at the portal, which is when it is needed.
+- **An answer that changes by the clock says how long it holds:** `meta: { live: ['tasks'], until: (data: Day) => data.endsAt }`, a date, ms or an ISO string. «Today», «overdue»,
+  «left» are read again within some five seconds after that moment, by the clock of the server; a tab that has slept through it reads on return. In place of `refetchInterval`.
+- **An answer also made of something outside the database** (a bank, another program): `outside: 'why'` beside `live`. The tables are heard, and the project's own `staleTime` and
+  `refetchOnReturn` hold.
+- **One's own write is seen without a connection:** after a `useMutation` that has succeeded while the connection is off or on its way back, everything live on the screen is read
+  again. A table of your own «after this write read these» may go.
+
+**Whom a change is told**
+
+- **A child row tells whom its parent tells:** `watchOf(clients, 'designerId', designer)` in `defineTables`, for a table that does not hold the partner or the person itself
+  (`/realtime/changes`). `designer` is the `watch` of the owner's table. Handed to another owner the row tells both; with an empty key, or when the owner is gone, everybody
+  hears; the messages name the row's own id. A page that chooses by a column of the owner names both tables (`docs/realtime.md`, «What a change says»). Of an owner's table that belongs to
+  another role the step `realtimeSchema` asks for `grant select` on the named columns.
+- **A right taken away while a tab is connecting is heard of:** after `realtime.end` or `move` between the reading of the rights and the joining, the tab kept its old buttons, and
+  could stay in a circle taken away. An ordinary page asks for nothing more. The gate has to be of this version too; with a former one everything is as before, in either order of rollout.
+- **A session that is not in a cookie:** `provideRealtime(handlers, { headers: () => ({ authorization: … }) })`, beside every request for a pass, asked anew each time.
+
+**Checks**
+
+- **The guard `liveQueries` finds a `useList(` or `useInfiniteRows(` without `live`** in a portal with `stack.realtime`: name the tables of the endpoint, or a reason. A wrapper that spreads its
+  options into the list is passed over. **And a `meta` written over spread options,** `useQuery({ ...countsQuery(), meta: { ownFailure: true } })`: it took `live` away in silence.
+- The guard `liveTables` no longer takes an erasure by age for a rewrite: a `delete` bounded by `lt`, `lte`, `gt`, `gte` or `between` beside an `insert` of a new row. An entry in `rewritten` that has
+  become needless is named: remove it. It knows `watchOf`, and a `watch` that stands in a `const` above the list.
+- **`accessTable` no longer meets the server of live messages:** it leaves alone what the server remembers of its reading. Such a run fell with `reader_pkey`, now and then or every time.
+- The inspection judges lists as queries: «чтение не живое», «таблица не названа в live», «страница не узнаёт об изменении»; and it names a page that wakes itself, whose `GET`
+  writes a table named in its own `live`. New findings are possible.
+- The test stand leads a tab to Centrifugo by `http_stream`, `sse` and `emulation` too, where a test has cut the socket: it answered with a page of the project, an error in the console.
+
+**The server of live messages**
+
+- **A pooler, a primary or a gate that is being replaced is no alarm:** what is lost in the first minute is `info` in the log, a longer break is `warn` as before.
+- **Live messages for whoever has nothing of the package installed** — `docs/realtime-bare.md`: every call of `/v1`, a PHP class, a client for a page of another site, a browser extension, a
+  program, and the move from a Pusher server. `ping_interval` under 30 s keeps the worker of an extension awake.
+- `/v1/token` of the gate takes `readMs` and `since` and then answers with `at` and `isStale`; without them its answer is the former one. The metric `realtime_told_everybody_total` has a
+  reason more, `owner`; an older gate leaves that number out.
+
+**For everybody**
+
+- **A number being typed is no longer lost** when the same field is changed by somebody else meanwhile: `UInputNumber` gives its number to `useEditForm` only when the person leaves the field. What he
+  types stays, and then the new value is shown below the field as with any other.
+- `nuxt-stack inspect`, «мелкая цель»: counts what really takes the press, an `::after` around a small button included. The cross of a notice (20 px, with 40 px for a finger) is no longer reported.
+- With `stack.realtime` the connection also waits for the first answer of a list, as it does for a query: it does not compete with the first screen.
+- Docs: what `end` in the hook of sessions must pass over, a window that must read at every opening, a query with a sentence, a page that opens (`docs/realtime.md`).
+
 ## 3.27.0
 
 Роботу: можно

@@ -11,7 +11,14 @@ import { say } from '../words/errors/index.ts'
 import { gateFromEnv, type Reply } from './gate-client.ts'
 import type { CirclesOf, ItemRules } from './index.ts'
 import { nameOfPerson } from './person.ts'
-import { type GateCalls, isCircle, type RealtimeItemPass, type RealtimePass, REPORT_HEADER } from './protocol.ts'
+import {
+  type GateCalls,
+  isCircle,
+  type Position,
+  type RealtimeItemPass,
+  type RealtimePass,
+  REPORT_HEADER,
+} from './protocol.ts'
 import type { RouteName } from './route-table.ts'
 import type { Sender } from './send.ts'
 import { count, takeReport } from './stats.ts'
@@ -32,10 +39,19 @@ function withoutCachedSession({ headers }: Request): Headers {
 
 const RESULTS: Readonly<Record<number, LabelsOf<'passes'>[1]>> = { 401: 'refused', 403: 'refused', 503: 'silent' }
 
+/* Rights that change while they are read are read again. */
+const READINGS_MAX = 3
+
+type Who = ProtectedEvent['context']
+
 /* A gate that is not there is not a failure: the tab stays without live messages and asks no more. */
 const pass = <Pass extends RealtimePass>(
   of: LabelsOf<'passes'>[0],
-  work: (context: ProtectedEvent['context'], event: H3Event) => Promise<Pass | undefined>,
+  /** `read`: the person anew; `readMs`: how long ago he was read first. */
+  work: (
+    who: Who,
+    given: { event: H3Event; read: () => Promise<Who>; readMs: () => number },
+  ) => Promise<Pass | undefined>,
 ): EventHandler =>
   defineHandler(async (event) => {
     const startedAt = performance.now()
@@ -44,15 +60,18 @@ const pass = <Pass extends RealtimePass>(
     try {
       /* An event of its own, or the session read by a middleware from the cookie would be the answer. The cookies of a renewal go into the
          answer of the real one. */
-      const read = await authenticate({ req: { headers: withoutCachedSession(req) }, res, url, context })
-      const answer = await refuseUnstorable(event, () => work(read.context, event))
+      const read = async (): Promise<Who> =>
+        (await authenticate({ req: { headers: withoutCachedSession(req) }, res, url, context })).context
+      const { user, session } = await read()
+      const readMs = (): number => performance.now() - startedAt
+      const answer = await refuseUnstorable(event, () => work({ user, session }, { event, read, readMs }))
       if (answer === undefined) {
         res.status = 204
         return undefined
       }
       count('passes', 1, of, 'given')
       /* With the pass and not before it: a tab that gets none keeps its sums for the next time. */
-      takeReport(req.headers.get(REPORT_HEADER), read.context.session.id)
+      takeReport(req.headers.get(REPORT_HEADER), session.id)
       return { ...answer, now: Date.now(), took: Math.round(performance.now() - startedAt) }
     } catch (error) {
       const { status } = isFields(error) ? error : {}
@@ -75,17 +94,37 @@ export function createRoutes(
   { call }: Pick<Sender, 'call'>,
 ): Record<RouteName, EventHandler> {
   return {
-    token: pass('connection', async (who): Promise<RealtimePass | undefined> => {
+    token: pass('connection', async (first, { read, readMs }): Promise<RealtimePass | undefined> => {
       const gate = gateFromEnv()
       if (!gate) return undefined
-      const circles = await circlesOf(who)
-      const seconds = passSeconds()
-      const isVisit = typeof who.session.impersonatedBy === 'string'
-      const { token } = answerOf(await call(gate, 'token', { user: who.user.id, circles, seconds, isVisit }))
-      return { token, seconds, who: nameOfPerson(who.user) }
+      let who = first
+      let since: Position | undefined
+      for (let left = READINGS_MAX; ; left -= 1) {
+        const { user, session } = who
+        const seconds = passSeconds()
+        const isVisit = typeof session.impersonatedBy === 'string'
+        /* oxlint-disable-next-line no-await-in-loop -- one reading after another */
+        const circles = await circlesOf(who)
+        const body = { user: user.id, circles, seconds, isVisit, readMs: Math.round(readMs()), since }
+        /* oxlint-disable-next-line no-await-in-loop */
+        const { token, at, isStale = false } = answerOf(await call(gate, 'token', body))
+        if (!isStale || left === 1) {
+          /* Changed once more: from the place before the last reading the tab sees it itself. */
+          const stand = isStale ? since : at
+          return {
+            token,
+            seconds,
+            who: nameOfPerson(user),
+            ...(stand && { positions: { [`user/${user.id}`]: stand } }),
+          }
+        }
+        since = at
+        /* oxlint-disable-next-line no-await-in-loop */
+        who = await read()
+      }
     }),
 
-    item: pass('item', async ({ user }, event): Promise<RealtimeItemPass | undefined> => {
+    item: pass('item', async ({ user }, { event }): Promise<RealtimeItemPass | undefined> => {
       const body: unknown = await readBody(event).catch(() => undefined)
       const item = isFields(body) && typeof body.item === 'string' ? body.item : ''
       const circle = `item/${item}`

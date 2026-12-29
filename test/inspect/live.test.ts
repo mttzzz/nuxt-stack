@@ -112,6 +112,8 @@ const LIES = [
   /* A table nobody is told of, under a query that says it is live. */
   'живая страница читает таблицу без сообщений | * | audit ← ["claims"]: админ, менеджер',
   /* A manager sees every claim and hears of the own ones alone; the number of claims is a sight of them too. */
+  /* A `GET` that writes what it reads. */
+  'страница будит сама себя | * | looks ← ["looks"]: админ, менеджер',
   'страница не узнаёт об изменении | * | claims ← ["claims"]: менеджер',
   'страница не узнаёт об изменении | * | claims ← ["overview"]: менеджер',
   'страница не узнаёт об изменении | * | claims ← ["paid"]: менеджер',
@@ -133,6 +135,8 @@ const LIES = [
   'таблица не названа в live | * | comments ← ["overview"]: админ, менеджер',
   'таблица не названа в live | * | partners ← ["claims"]: админ, менеджер',
   'таблица не названа в live | * | payments ← ["paid"]: админ, менеджер',
+  /* A list of `/tables`; another page with the same address is honest. */
+  'таблица не названа в live | * | shifts ← ["useList","/api/feed"]: админ, менеджер',
 ]
 const SILENT = 'живые данные'
 const linesOf = ({ causes }: Report): string[] =>
@@ -161,18 +165,19 @@ describe('живые данные', () => {
           /изменилась строка remarks 803, .* уже другой, но сказали о ней через group\/office-south, а в live назван group\/office-north/u,
         ),
         'страница не узнаёт об изменении: members ← ["rights"] — изменилась строка members admin, столбец slug: ответ /api/rights уже 401, а вкладке не сказали',
-        'таблица не названа в live: payments ← ["paid"] — её читает GET /api/paid, функция paid: изменится — страница не узнает; впишите в meta.live',
+        'таблица не названа в live: payments ← ["paid"] — её читает GET /api/paid, функция paid: изменится — страница не узнает; впишите в live',
       ]),
     )
-    expect(report).toMatchObject({
+    /* Several tabs walk at once. */
+    expect({ ...report, notes: report.notes?.toSorted() }).toMatchObject({
       isComplete: true,
       notes: [
-        '["offices","south"]: назван круг group/office-closed, а человек не в нём — перечитывается от любой строки visits',
         '["days","march"]: ни одной из строк, взятых наугад, shifts в ответе не видно, говорить о них и не надо',
+        '["offices","south"]: назван круг group/office-closed, а человек не в нём — перечитывается от любой строки visits',
         '["offices","west"]: ни одной из строк, взятых наугад, visits в ответе не видно, говорить о них и не надо',
-        'drafts: на стенде нет ни одной строки, проверить нечем',
-        '["tasks"]: названа people, а ответ её не читает — лишние перечитывания',
         '["rights"]: ни одной из тронутых строк people в ответе не видно, говорить о них и не надо',
+        '["tasks"]: названа people, а ответ её не читает — лишние перечитывания',
+        'drafts: на стенде нет ни одной строки, проверить нечем',
       ],
     })
     expect(await data()).toEqual(before)
@@ -201,6 +206,19 @@ describe('живые данные', () => {
     }
   })
 
+  test('a list that says nothing of its tables is named', async () => {
+    const window = await openWindow(browser, { origin: stack.host, foreign: /(?!)/u, ...WINDOWS.компьютер })
+    try {
+      await window.page.context().addCookies([{ name: 'user', value: 'manager', url: stack.host }])
+      await window.open('/lists/silent')
+      expect(await window.call('unnamedReads')).toEqual(['useList//api/feed'])
+      await window.open('/lists/named')
+      expect(await window.call('unnamedReads')).toEqual([])
+    } finally {
+      await window.close()
+    }
+  })
+
   test('a portal that listens to nobody is told so', async () => {
     const report = await inspect({ only: '/partners' }, 'deaf=1')
     expect(report.failures).toEqual([])
@@ -214,6 +232,29 @@ describe('стенд', () => {
   test('a gate of the project is left to it, and a portal without live messages gets none', async () => {
     expect(await startGate(dir, { REALTIME_GATE_URL: 'http://127.0.0.1:1' })).toEqual({})
     expect(await startGate(join(dir, 'app'), {})).toEqual({})
+  })
+
+  test.each(['http_stream', 'sse'])('where the socket does not get through, the stand answers by %s', async (way) => {
+    const context = await browser.newContext()
+    const errors: string[] = []
+    try {
+      await context.addCookies(['user', 'turned'].map((name) => ({ name, value: 'manager', url: stack.host })))
+      const page = await context.newPage()
+      page.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
+      if (way === 'sse') await page.route('**/connection/http_stream', (route) => route.abort())
+      await page.routeWebSocket('**/connection/websocket', (socket) => socket.close())
+      const joined = page.waitForRequest((request) => new URL(request.url()).pathname === `/connection/${way}`)
+      await page.goto(`${stack.host}/`)
+      const response = await (await joined).response()
+      expect([response?.status(), response?.headers()['content-type']]).toEqual([
+        200,
+        expect.not.stringContaining('html'),
+      ])
+      await Bun.sleep(1000)
+      expect(errors.filter((text) => text.includes('MIME'))).toEqual([])
+    } finally {
+      await context.close()
+    }
   })
 
   test('the gate goes down with the stand, after a kill of its holder too', async () => {

@@ -23,7 +23,7 @@ function complaintsOf({ complaints }: InspectWindow): Finding[] {
 export async function look(window: InspectWindow): Promise<Finding[]> {
   const noise = [...complaintsOf(window), ...askedTwice(window)]
   const unnamed = (await window.call('unnamedReads')).map((read) =>
-    ofRequest('чтение не живое', read, 'нет meta.live: ни таблиц, ни причины'),
+    ofRequest('чтение не живое', read, 'нет live (в meta запроса, у списка — в его настройках): ни таблиц, ни причины'),
   )
   return [...(await window.call('measure', 'open')), ...(await window.axe()), ...noise, ...unnamed]
 }
