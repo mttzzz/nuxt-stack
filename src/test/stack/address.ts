@@ -8,6 +8,8 @@ export interface StackAddress {
   /** DB of the preview server: `<dbBase>_w1`. */
   dbName: string
   postgresUrl: string
+  /** The same database past the pooler of `postgresUrl`, for what needs a session of its own; without a pooler, the same address. */
+  directUrl: string
   postgresUrlFor: (database: string) => string
   redis: { host: string; port: number; password: string; db: number }
 }
@@ -20,13 +22,29 @@ function numberFromEnv(key: string, fallback: number): number {
   return value
 }
 
+const serverOf = (): string =>
+  `${process.env.HOSTSTACK_DB_HOST ?? '127.0.0.1'}:${numberFromEnv('HOSTSTACK_DB_PORT', 5432)}`
+
+/**
+ * An address on the stand's server by `HOSTSTACK_DB_DIRECT_HOST` and `HOSTSTACK_DB_DIRECT_PORT`, the way past its pooler. An address
+ * of any other server stays as it is: where its direct one is, nobody has said.
+ */
+export function pastPooler(address: string): string {
+  const url = new URL(address)
+  if (url.host !== serverOf()) return address
+  const { HOSTSTACK_DB_DIRECT_HOST } = process.env
+  if (HOSTSTACK_DB_DIRECT_HOST) url.hostname = HOSTSTACK_DB_DIRECT_HOST
+  url.port = String(numberFromEnv('HOSTSTACK_DB_DIRECT_PORT', Number(url.port)))
+  return url.href
+}
+
 export function stackAddress(port: number, fallbackDbBase: string): StackAddress {
-  const { HOSTSTACK_DB_BASE, HOSTSTACK_DB_HOST, HOSTSTACK_DB_USER, HOSTSTACK_DB_PASSWORD } = process.env
+  const { HOSTSTACK_DB_BASE, HOSTSTACK_DB_USER, HOSTSTACK_DB_PASSWORD } = process.env
   const dbBase = HOSTSTACK_DB_BASE ?? fallbackDbBase
   const dbName = `${dbBase}_w1`
   const password = HOSTSTACK_DB_PASSWORD ? `:${encodeURIComponent(HOSTSTACK_DB_PASSWORD)}` : ''
   const auth = `${encodeURIComponent(HOSTSTACK_DB_USER ?? 'postgres')}${password}`
-  const server = `${HOSTSTACK_DB_HOST ?? '127.0.0.1'}:${numberFromEnv('HOSTSTACK_DB_PORT', 5432)}`
+  const server = serverOf()
   const postgresUrlFor = (database: string): string => `postgresql://${auth}@${server}/${database}`
 
   return {
@@ -35,6 +53,7 @@ export function stackAddress(port: number, fallbackDbBase: string): StackAddress
     dbBase,
     dbName,
     postgresUrl: postgresUrlFor(dbName),
+    directUrl: pastPooler(postgresUrlFor(dbName)),
     postgresUrlFor,
     redis: {
       host: process.env.HOSTSTACK_REDIS_HOST ?? '127.0.0.1',

@@ -16,6 +16,7 @@ import { REREAD_HEADER, STATE_HEADER } from '../../../realtime/protocol.ts'
 import { circlesOf, isConcernedBy, isNarrow, isThroughOwn, tableOf, type Way } from '../../../realtime/through.ts'
 import { checkout } from '../../guards/checkout.ts'
 import { excusedTables } from '../../guards/live-tables.ts'
+import { sessionAddress } from '../../stack/database.ts'
 import type { TestStack } from '../../stack/index.ts'
 import { type Reads, READS_PATH, ROUTE_HEADER } from '../../stack/reads.ts'
 import type { Address } from '../addresses.ts'
@@ -164,8 +165,10 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
   }
   if ((await askServer().catch(() => undefined)) === undefined) return undefined
   const { default: postgres } = await import('postgres')
+  /* The locks and settings of the proof are a session's: a pooler between would lose them. */
+  const address = await sessionAddress(stack.previewEnv().POSTGRES_URL!)
   /* A turn and a standing change keep four connections of their own, and each of the other tabs that opens a page one. */
-  const sql = postgres(stack.previewEnv().POSTGRES_URL!, { max: 10, onnotice: () => {} })
+  const sql = postgres(address, { max: 10, onnotice: () => {} })
   const tables = await readTables(sql)
   const rows = createRows(sql)
   const excused = excusedTables(checkout(process.cwd()))

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import postgres from 'postgres'
 
 import { applyEnvTestFallback, readEnvTest } from '../../src/test/env.ts'
-import { stackAddress } from '../../src/test/stack/address.ts'
+import { pastPooler, stackAddress } from '../../src/test/stack/address.ts'
 import { ensureDatabase } from '../../src/test/stack/database.ts'
 
 const saved = { ...process.env }
@@ -67,6 +67,21 @@ describe('адреса стенда', () => {
     expect(address.postgresUrl).toBe('postgresql://app:p%40ss%2Fword@db:6432/my_app_main_w1')
     expect(address.postgresUrlFor('my_app_main_w92')).toEndWith('/my_app_main_w92')
     expect(address.redis).toMatchObject({ host: 'redis', db: 1 })
+  })
+
+  it('leads past the pooler of the stand by the direct variables, and leaves another server alone', () => {
+    Object.assign(process.env, { HOSTSTACK_DB_HOST: 'pooler', HOSTSTACK_DB_PORT: '6432' })
+    expect(stackAddress(3401, 'my_app_test').directUrl).toBe('postgresql://postgres@pooler:6432/my_app_test_w1')
+    expect(pastPooler('postgresql://app:p@pooler:6432/own')).toBe('postgresql://app:p@pooler:6432/own')
+
+    Object.assign(process.env, { HOSTSTACK_DB_DIRECT_HOST: 'db', HOSTSTACK_DB_DIRECT_PORT: '5432' })
+
+    expect(stackAddress(3401, 'my_app_test')).toMatchObject({
+      postgresUrl: 'postgresql://postgres@pooler:6432/my_app_test_w1',
+      directUrl: 'postgresql://postgres@db:5432/my_app_test_w1',
+    })
+    expect(pastPooler('postgresql://app:p@pooler:6432/own')).toBe('postgresql://app:p@db:5432/own')
+    expect(pastPooler('postgresql://app:p@elsewhere:6432/own')).toBe('postgresql://app:p@elsewhere:6432/own')
   })
 
   it('опечатка в числе — ошибка с именем переменной, а не порт по умолчанию', () => {
