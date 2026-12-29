@@ -852,10 +852,10 @@ describe('what one pass says', () => {
       return mergeChanges(list, [['claims', found]], (_, reason) => wrong.push(reason), notCircle)
     }
 
-    test('one whose owner is not known is told to everybody by its id, the others to theirs', () => {
+    test('one whose owner is not known is told to everybody, not which one it is, the others to theirs', () => {
       expect(tell(row(1, north), row(2, null))).toEqual([
         { to: ['item/partners/7', 'group/north'], frame: { t: 'claims', d: { ids: ['1'] } } },
-        { to: ['all'], frame: { t: 'claims', d: { ids: ['2'] } } },
+        { to: ['all'], frame: { t: 'claims' } },
       ])
       expect(wrong).toEqual(['owner'])
       expect(tell({ '@of': north })).toEqual([{ to: ['item/partners/7', 'group/north'], frame: { t: 'claims' } }])

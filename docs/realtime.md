@@ -239,8 +239,9 @@ the drizzle table, the key in `defineTables` and the name in `meta.live`.
   itself needs no `watchOf`.
   - Handed to another owner, it tells both. The messages name the child's own id, so `['claimFiles', id]` sleeps through the others; `noise` and `days` in the fourth
     argument are the child's.
-  - **In doubt everybody hears:** the key is empty, the owner is gone, or a cascade has just taken him. Where rows without an owner are usual, each change of one has
-    everybody read who names the table (the log: `everybody is told of …`, `owner`).
+  - **In doubt everybody hears,** without the row's id: the key is empty, the owner is gone, or a cascade has just taken him. Where rows without an owner are usual, each
+    change of one has everybody read who names the table (the log: `everybody is told of …`, `owner`). If no page shows such a row, say `{ unowned: 'nobody' }`: a file
+    of a form that has not been saved yet.
   - **A change of the owner says nothing of his children.** A designer goes to another partner: his clients have not changed, and only `designers` is told. So a page that
     chooses clients by the partner names both tables, as it reads both, and the owner's table is watched too.
   - **One of several owners:** a file belongs to a claim or, before the claim is sent, to a draft. Name the owners by their keys, and the first key that is set decides:
@@ -257,6 +258,7 @@ the drizzle table, the key in `defineTables` and the name in `meta.live`.
   - The trigger looks the owner up by his primary key: 0.07 ms more than `watch` for one row, some 5 ms more for an update of 5,000.
 - **Name the primary key, or leave it out on purpose.** With it a message names the rows (up to 50 a circle, up to 4 KB), and a page of one record does not read
   again for another. Without it every page of the group reads again.
+  Everybody in the circle gets the ids, so an id must not open the thing by itself: where it is the name of a file anybody may fetch, leave it out for a wide circle.
   An update that changes nothing says nothing; `updated_at` is noise by itself, and `noise` adds columns nobody looks at.
   `days` names the column of a row's day, for [pages of a month](#queries-name-their-tables).
 - A write does not fail because of the log, and other roles need no rights on it. Not seen: a write straight into a partition or with

@@ -95,7 +95,7 @@ function circlesOf(
     const isKnown = id !== undefined && id in row
     const found = namedIn(watched, row)
     let circlesOfRow: readonly Circle[] | undefined
-    if (!found) circlesOfRow = EVERYBODY
+    if (!found) circlesOfRow = watched.unowned ? [] : EVERYBODY
     else if (id === undefined || isKnown || watched.of) {
       /* Nobody can be in a circle the gate refuses, `group/two words`: a name somebody has typed must not have everybody read. */
       const [entry, named] = found
@@ -110,7 +110,8 @@ function circlesOf(
       const isOpen = isOpenItems(circle)
       const heard = circles.get(circle) ?? { ids: new Set(), days: [] }
       circles.set(circle, heard)
-      if (!isKnown || isOpen) heard.ids = undefined
+      /* Everybody hears for want of an owner: whose row it is is not known, so its id is nobody's business. */
+      if (!isKnown || isOpen || !found) heard.ids = undefined
       else heard.ids?.add(String(row[id]))
       /* Whoever has a record open hears of it whatever its day, and the gate lets no data go to `item/…/*`. */
       if (days === undefined || isOpen) heard.days = undefined
@@ -162,7 +163,8 @@ export function mergeChanges(
     if (entry === undefined || !isWatched(entry)) return [{ name, circles: 'column', size: 1 }]
     try {
       const circles = circlesOf(entry, own, (circle) => wrong(name, circle))
-      const isLost = own.some(([, rows]) => rows?.some((row) => namedIn(entry, row) === null) === true)
+      const isLost =
+        !entry.unowned && own.some(([, rows]) => rows?.some((row) => namedIn(entry, row) === null) === true)
       if (typeof circles !== 'string' && isLost) everybody(name, 'owner')
       return [{ name, circles, size: typeof circles === 'string' ? 1 : circles.size }]
     } catch (error) {

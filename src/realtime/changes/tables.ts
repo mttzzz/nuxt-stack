@@ -39,7 +39,16 @@ export interface WatchOptions<Column extends string = string, Day extends string
   days?: Day | readonly [from: Day, to: Day]
 }
 
-export interface Watched {
+/** Of a row that finds whom it concerns by its owner. */
+export interface OwnedOptions<Column extends string = string, Day extends string = string> extends WatchOptions<
+  Column,
+  Day
+> {
+  /** Who hears of a row whose key is empty or whose owner is gone: everybody, unless no page shows such a row to anybody but its author. */
+  unowned?: 'nobody'
+}
+
+export interface Watched extends Pick<OwnedOptions, 'unowned'> {
   table: PgTable
   columns: readonly string[]
   noise: readonly string[]
@@ -108,7 +117,7 @@ function childOf(
   table: PgTable,
   key: string,
   { table: owner, columns, circlesOf }: WatchedItself,
-  { noise = [], days }: WatchOptions,
+  { noise = [], days, unowned }: OwnedOptions,
 ): Watched {
   const { name } = getTableConfig(owner)
   const [ownerKey, ...others] = primaryKeyOf(owner)
@@ -117,13 +126,22 @@ function childOf(
     throw new Error(`watchOf: ${getTableConfig(table).name}.${key} does not refer to the primary key of ${name}`)
   const dated = [days ?? []].flat()
   refuseNoise(noise, [key, ...dated], 'watchOf')
-  return { table, columns, noise, ...(dated.length > 0 && { days: dated }), circlesOf, of: { table: owner, key } }
+  return {
+    table,
+    columns,
+    noise,
+    ...(dated.length > 0 && { days: dated }),
+    ...(unowned && { unowned }),
+    circlesOf,
+    of: { table: owner, key },
+  }
 }
 
 /**
  * A child row whose table does not hold whom it concerns: it tells whom the row of `owner` tells, the one whose primary key stands in the column
- * `key`; handed to another, it tells both. The messages name the child's own id. When the key is empty, or the owner is gone, everybody hears.
- * `owner` is what the owner's table has in the list itself, or a `watch` of its own; `noise` and `days` are the child's.
+ * `key`; handed to another, it tells both. The messages name the child's own id. When the key is empty, or the owner is gone, everybody hears,
+ * without the id.
+ * `owner` is what the owner's table has in the list itself, or a `watch` of its own; the options are the child's.
  *
  *     clients: watchOf(clients, 'designerId', designer),
  *
@@ -133,7 +151,7 @@ export function watchOf<Table extends PgTable>(
   table: Table,
   key: Nameable<Table>,
   owner: WatchedItself,
-  options?: WatchOptions<ColumnOf<Table>, DayOf<Table>>,
+  options?: OwnedOptions<ColumnOf<Table>, DayOf<Table>>,
 ): Watched
 /**
  * The same for a row that belongs to one of several: the first key that is set decides, in the order they are written here.
@@ -143,13 +161,13 @@ export function watchOf<Table extends PgTable>(
 export function watchOf<Table extends PgTable, Key extends Nameable<Table>>(
   table: Table,
   owners: Readonly<Record<Key, WatchedItself>>,
-  options?: WatchOptions<Exclude<ColumnOf<Table>, Key>, DayOf<Table>>,
+  options?: OwnedOptions<Exclude<ColumnOf<Table>, Key>, DayOf<Table>>,
 ): Watched
 export function watchOf(
   table: PgTable,
   by: string | Readonly<Record<string, WatchedItself>>,
-  second: WatchedItself | WatchOptions = {},
-  third: WatchOptions = {},
+  second: WatchedItself | OwnedOptions = {},
+  third: OwnedOptions = {},
 ): Watched {
   /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an owner stands beside the name of a key alone, see the overloads */
   if ('table' in second) return childOf(table, by as string, second, third)

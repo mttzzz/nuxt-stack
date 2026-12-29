@@ -692,14 +692,20 @@ describe('a child row that belongs to one of two', () => {
     expect(reasons).toEqual([])
   })
 
-  test('no key is set, or the one that decides is of nobody: everybody hears, and why', async () => {
+  test('no key is set, or the one that decides is of nobody: everybody hears, not of which row, and why', async () => {
     await client`insert into files (id, claim_id, draft_id) values (501, null, null), (502, null, 99), (503, 99, 1), (504, 1, null)`
     const lines = await told()
     expect(lines[0]![1]!.map((row) => row['@by'])).toEqual([ofClaim(1), null, null, null])
     const { messages, reasons } = say(list, lines)
-    expect(messages).toContainEqual({ to: ['all'], frame: { t: 'files', d: { ids: ['501', '502', '503'] } } })
+    expect(messages).toContainEqual({ to: ['all'], frame: { t: 'files' } })
     expect(messages).toHaveLength(2)
     expect(reasons).toEqual(['owner'])
+
+    const own = watchOf(files, { claimId: claim, draftId: draft }, { unowned: 'nobody' })
+    expect(say(defineTables({ files: own }), lines)).toEqual({
+      messages: [{ to: ['item/claims/1', 'group/partner-71'], frame: { t: 'files', d: { ids: ['504'] } } }],
+      reasons: [],
+    })
   })
 
   test('a bulk gives up the ids and keeps the owners of both kinds; the days are those of the child', async () => {
