@@ -138,7 +138,8 @@ async function answer(request: Request): Promise<Response> {
 
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'nuxt-stack-bare-'))
-  await mkdir(join(dir, 'node_modules'))
+  await mkdir(join(dir, 'node_modules/@mttzzz'), { recursive: true })
+  await symlink(REPO, join(dir, 'node_modules/@mttzzz/nuxt-stack'))
   await Promise.all(
     ['centrifuge', 'typescript'].map((name) =>
       symlink(join(REPO, 'node_modules', name), join(dir, 'node_modules', name)),
@@ -217,6 +218,25 @@ test('every `curl` of the page gets the answer written under it, and every call 
       status,
       body: matching(body),
     })
+  }
+})
+
+test('a server in TypeScript gets a pass, nothing from a gate that is down, and is told of a defect of its own', async () => {
+  const { passFor } = (await import(join(dir, 'pass.ts'))) as { passFor: (user: string) => Promise<string | undefined> }
+  const { REALTIME_GATE_URL, REALTIME_GATE_KEY } = process.env
+  try {
+    delete process.env['REALTIME_GATE_URL']
+    expect(await passFor('17')).toBeUndefined()
+    Object.assign(process.env, { REALTIME_GATE_URL: kit.gate, REALTIME_GATE_KEY: KEYS['my-app'] })
+    expect(await passFor('17')).toStartWith('eyJ')
+    await expect(passFor('a b')).rejects.toThrow('a defect of the call: 422')
+    process.env['REALTIME_GATE_URL'] = 'http://127.0.0.1:1'
+    expect(await passFor('17')).toBeUndefined()
+  } finally {
+    for (const [name, value] of Object.entries({ REALTIME_GATE_URL, REALTIME_GATE_KEY })) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
   }
 })
 
@@ -623,7 +643,13 @@ test('the worker of an extension connects and hears', async () => {
   }
 })
 
-test('the examples of the page type-check', async () => {
+const SERVER = ['pass.ts']
+const FILES = blocks('ts').map((code) => code.slice(3, code.indexOf('\n')))
+test.each([
+  /* Without the types of a server: a browser has no `process`. */
+  ['browser', FILES.filter((name) => !SERVER.includes(name)), []],
+  ['server', SERVER, ['bun']],
+])('the examples for a %s type-check', async (_where, files, types) => {
   await Bun.write(
     join(dir, 'tsconfig.json'),
     JSON.stringify({
@@ -632,12 +658,13 @@ test('the examples of the page type-check', async () => {
         module: 'ESNext',
         moduleResolution: 'bundler',
         lib: ['ESNext', 'DOM'],
-        types: [],
+        typeRoots: [join(REPO, 'node_modules/@types')],
+        types,
         strict: true,
         noEmit: true,
         allowImportingTsExtensions: true,
       },
-      files: blocks('ts').map((code) => code.slice(3, code.indexOf('\n'))),
+      files,
     }),
   )
   const child = Bun.spawn(['bun', 'check', '-p', 'tsconfig.json'], { cwd: dir, stdout: 'pipe', stderr: 'pipe' })

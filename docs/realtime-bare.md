@@ -119,12 +119,16 @@ A server that has the package but speaks for people who are not its own (a widge
 `defineRealtime`, deadline and second attempt included:
 
 ```ts
+// pass.ts
 import { callGate, gateFromEnv } from '@mttzzz/nuxt-stack/realtime/gate/caller'
 
-const gate = gateFromEnv() // REALTIME_GATE_URL and REALTIME_GATE_KEY; `undefined` without an address
-if (gate) {
-  const pass = await callGate(gate, 'token', { user: '17', circles: ['all', 'user/17'], seconds: 600 })
-  // pass.is: 'done' with `answer.token`, 'lost' (worth another try) or 'refused' (a defect of the call, in `why`)
+/** `undefined`: the live messages are away for now, the page works without them. */
+export async function passFor(user: string): Promise<string | undefined> {
+  const gate = gateFromEnv() // REALTIME_GATE_URL and REALTIME_GATE_KEY; `undefined` without an address
+  if (!gate) return undefined
+  const pass = await callGate(gate, 'token', { user, circles: ['all', `user/${user}`], seconds: 600 })
+  if (pass.is === 'refused') throw new Error(`a defect of the call: ${pass.why}`)
+  return pass.is === 'done' ? pass.answer.token : undefined // else `lost`: worth another try
 }
 ```
 
