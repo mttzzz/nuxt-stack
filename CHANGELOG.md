@@ -1,5 +1,30 @@
 # Changes
 
+## 3.27.0
+
+Роботу: можно
+
+- **A portal with `@nuxtjs/i18n` hears the package in the language of its page: English, Russian or Spanish.** Refusals, the strip about a failed read, sign-in and its letter,
+  `/access`, tables with their filters, lists, forms, uploads, `/people`, the top of the sidebar, the page that did not open and the screens before the app starts; days, numbers, the
+  calendar and number fields too. Profile, avatars, Telegram and voice still speak Russian. No setting; a portal without the module says and looks the same as before. Start with
+  `docs/languages.md`.
+- In such a portal a text of the server is shown when it is marked by `data.code` (`createAppError`), in whatever language, and an unmarked one is technical. Everywhere else a text in Russian
+  is still enough. Your text under a code of ours stays yours; our refusals with values in them name their word in `data.said`, only in such a portal.
+- In such a portal a number field takes `2,5` for two and a half where a comma parts thousands, unless exactly three digits follow.
+- `codeLetter({ language })`: the letter with the code in the person's language.
+- Four refusals have got a code, 502 and 503 with the former text: `STORAGE_UNAVAILABLE`, `LIVE_UNAVAILABLE`, `RIGHTS_CHANGING`, `READ_TOO_SLOW`.
+- The guard `messages`: the keys of all languages are the same, a key written in the code exists, and a word of the package said another way is one it has. Silent without
+  `@nuxtjs/i18n` and where messages are not in JSON.
+- `nuxt-stack inspect` in such a portal looks for a text of the server without a mark instead of an error in English.
+- `FilterBar` has `zone`: whose days `preset-as="days"` counts, `America/Detroit`. By default those of the browser, as before. The calendar opens on the day of that zone and marks it as today.
+- **For everybody:** an uploaded file whose content is not what its name says is refused with the code `UPLOAD_DAMAGED` instead of `VALIDATION_ERROR`; 422 and the text are as before.
+- `nuxt-stack inspect` looks for the words about a failure in the language of the page, and presses buttons in English and Spanish too.
+- **A query may say which days it shows:** `meta: { live: [{ table: 'tasks', days: ['2026-12-01', '2026-12-31'] }] }`, beside `of` or alone, for a page of one month over all circles. It sleeps through
+  changes of other months; a row that goes to another day is told to both. The table names where the day of a row stands: `watch(…, { days: 'completeTill' })` or
+  `{ days: ['from', 'to'] }`; the migrator step then writes its function anew. Without `days` nothing changes. In doubt (no day, a bulk, a loss) the page is read as before
+  (`docs/realtime.md`, «Queries name their tables»).
+- The guard `liveQueries` finds `days` of a table whose `watch` names none, and the inspection a page that shows a row outside of the days it names.
+
 ## 3.26.0
 
 Роботу: можно
