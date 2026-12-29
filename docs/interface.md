@@ -241,6 +241,22 @@ keyboard does not cover the field, the header does not slide past the edge, noth
   before `ResizeObserver` fires: while the sizes differ from the ones the observer saw, do not count it as leaving the bottom.
 - **A phone in landscape is wider than 768 px**, so `max-width: 767px` gives it the desktop layout, while about 160 px remain with the keyboard up. Choose a full-screen window
   by `(max-width: 767px), (pointer: coarse) and (max-height: 500px)`.
+- **A phone held sideways leaves the body of a panel a few lines** under a navbar and two toolbars. The package does not move them: as a default
+  it would put what stands at the foot of a body below the screen (the field of a chat, the line under `DataTable`), and the `#footer` of a
+  panel too. A panel whose body is one list with nothing under it may let its header scroll away:
+
+  ```css
+  /* app/assets/css/main.css. Landscape only: the keyboard of an upright phone must not turn it on, or the field being typed in moves. */
+  @custom-variant short (@media (max-height: 30rem) and (orientation: landscape));
+  ```
+
+  ```vue
+  <UDashboardPanel :ui="{ root: 'short:overflow-y-auto', body: 'p-0 sm:p-0 overflow-hidden short:relative short:flex-none short:h-full' }">
+  ```
+
+  A swipe over the list scrolls the list first: the header leaves at the end of it, or when the swipe starts on a toolbar. Without `relative`
+  words for a screen reader deep in the list make the panel longer. In `app.config.ts` only if every panel of the portal is such.
+
 - **Lists and panels on Reka** (`UPopover`, `USelectMenu`) measure space by `visualViewport`, and a rotated iPhone reports there as covered only the
   one strip above the keys: `--reka-*-available-height` is larger than the real one. A field inside such a panel is more reliable in a modal.
 - A popover with a search on a phone held sideways gets a list of a few pixels, or hides its own field under the keyboard. Below 500 px of height give it
