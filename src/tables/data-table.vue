@@ -22,6 +22,7 @@ import {
 import { UButton, UCheckbox, UEmpty, UIcon, UTable } from '#components'
 
 import { createFailureText } from '../errors/index.ts'
+import { say } from '../words/tables/index.ts'
 import { type DataTableColumn, fitting, sized } from './columns.ts'
 import { type FilterDefinition, type FilterValue, serializeFilter } from './filters.ts'
 import { EmptyListIcon } from './icons.ts'
@@ -36,7 +37,7 @@ const {
   list,
   columns,
   caption,
-  empty = 'Здесь пока ничего нет',
+  empty = say.empty,
   to,
   onOpen,
 } = defineProps<{
@@ -51,7 +52,7 @@ const selected = defineModel<Row[]>('selected')
 
 const { icons } = useAppConfig().ui
 const failureText = list.failureText ?? createFailureText()
-const formatCount = (count: number) => count.toLocaleString('ru')
+const formatCount = (count: number) => count.toLocaleString(say.language)
 
 const { rows, status, stale, isLate, refusal, hasMore, totalItems, pendingHeadCount } = list
 const table = useTemplateRef<{ $el: HTMLElement }>('table')
@@ -65,12 +66,13 @@ function onScroll(): void {
 }
 
 /* A repeat cannot change these answers: no button, and no «try again» in the words. */
-const FINAL_ANSWERS: Record<number, string> = { 401: 'Нет доступа', 403: 'Нет доступа', 404: 'Не найдено' }
-const finalAnswer = computed(() => FINAL_ANSWERS[refusal.value?.status ?? 0])
+const finalAnswer = computed(() => {
+  const code = refusal.value?.status
+  if (code === 404) return say.notFound
+  return code === 401 || code === 403 ? say.noAccess : undefined
+})
 const reason = computed(
-  () =>
-    refusal.value &&
-    failureText(refusal.value, { isWrite: false, fallback: finalAnswer.value ?? 'Попробуйте ещё раз' }),
+  () => refusal.value && failureText(refusal.value, { isWrite: false, fallback: finalAnswer.value ?? say.tryAgain }),
 )
 
 /* The previous rows fade and wait under the bar only when the answer is late; the first load has nothing to show and needs the bar at once. */
@@ -107,13 +109,13 @@ const selectColumn: DataTableColumn<Row> = {
   meta: { width: '2.5rem', class: { th: 'relative', td: 'relative' } },
   header: ({ table: api }) =>
     checkbox({
-      'aria-label': 'Выбрать все показанные',
+      'aria-label': say.selectAll,
       modelValue: api.getIsAllPageRowsSelected() || (api.getIsSomePageRowsSelected() && 'indeterminate'),
       'onUpdate:modelValue': (value: unknown) => api.toggleAllPageRowsSelected(value === true),
     }),
   cell: ({ row }) =>
     checkbox({
-      'aria-label': `Выбрать строку ${row.index + 1}`,
+      'aria-label': say.selectRow(row.index + 1),
       modelValue: row.getIsSelected(),
       'onUpdate:modelValue': (value: unknown) => row.toggleSelected(value === true),
     }),
@@ -292,12 +294,12 @@ function preload(_: Event, row: TableRow<Row> | null): void {
           variant="naked"
           size="sm"
           :icon="icons.warning"
-          title="Не удалось загрузить"
+          :title="say.failed"
           :description="reason"
           :actions="
             finalAnswer
               ? []
-              : [{ label: 'Повторить', color: 'neutral', variant: 'outline', onClick: () => void list.retry() }]
+              : [{ label: say.again, color: 'neutral', variant: 'outline', onClick: () => void list.retry() }]
           "
         />
         <!-- A stubbed `UTable` may ask for the empty words during an outage: they speak about answers only. -->
@@ -311,8 +313,8 @@ function preload(_: Event, row: TableRow<Row> | null): void {
               variant="naked"
               size="sm"
               :icon="icons.search"
-              title="Ничего не нашлось"
-              :actions="[{ label: 'Сбросить поиск и фильтры', color: 'neutral', variant: 'outline', onClick: widen }]"
+              :title="say.nothingFound"
+              :actions="[{ label: say.clearSearch, color: 'neutral', variant: 'outline', onClick: widen }]"
             />
           </slot>
           <slot
@@ -342,7 +344,7 @@ function preload(_: Event, row: TableRow<Row> | null): void {
           v-if="selected?.length"
           class="text-default flex items-center gap-1"
         >
-          Выбрано {{ formatCount(selected.length) }}
+          {{ say.selected }} {{ formatCount(selected.length) }}
           <slot
             name="selected"
             :rows="selected"
@@ -350,7 +352,7 @@ function preload(_: Event, row: TableRow<Row> | null): void {
           <UButton
             size="xs"
             variant="link"
-            label="Снять выбор"
+            :label="say.unselect"
             @click="selected = []"
           />
         </span>
@@ -359,12 +361,12 @@ function preload(_: Event, row: TableRow<Row> | null): void {
           class="flex items-center gap-1"
         >
           <template v-if="refusal">
-            Не удалось загрузить дальше. {{ reason }}
+            {{ say.failedNext }} {{ reason }}
             <UButton
               v-if="!finalAnswer"
               size="xs"
               variant="link"
-              label="Повторить"
+              :label="say.again"
               @click="list.retry()"
             />
           </template>
@@ -374,8 +376,8 @@ function preload(_: Event, row: TableRow<Row> | null): void {
               :name="icons.loading"
               class="animate-spin"
             />
-            {{ hasMore ? 'Показано' : 'Всего' }} {{ formatCount(rows.length) }}
-            <template v-if="hasMore && totalItems !== undefined">из {{ formatCount(totalItems) }}</template>
+            {{ hasMore ? say.shown : say.total }} {{ formatCount(rows.length) }}
+            <template v-if="hasMore && totalItems !== undefined">{{ say.of }} {{ formatCount(totalItems) }}</template>
           </template>
         </span>
       </div>
@@ -386,7 +388,7 @@ function preload(_: Event, row: TableRow<Row> | null): void {
         variant="link"
         class="py-0"
         :icon="icons.arrowUp"
-        label="Наверх"
+        :label="say.toTop"
         @click="scroller()?.scrollTo({ top: 0 })"
       />
     </div>
@@ -400,7 +402,7 @@ function preload(_: Event, row: TableRow<Row> | null): void {
         size="sm"
         class="rounded-full shadow-lg"
         :icon="icons.arrowUp"
-        :label="`Новых: ${formatCount(pendingHeadCount)}`"
+        :label="say.fresh(formatCount(pendingHeadCount))"
         @click="list.applyPendingHead()"
       />
     </div>

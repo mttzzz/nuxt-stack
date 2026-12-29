@@ -5,11 +5,15 @@ import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 
 import { UButton, UInput, UInputNumber } from '#components'
 
+import { HAS_LANGUAGES } from '../words/index.ts'
+import { say } from '../words/tables/index.ts'
 import type { FilterToken, Filters } from './use-filters.ts'
 
 const { token, filters } = defineProps<{ token: FilterToken; filters: Filters }>()
 const emit = defineEmits<{ done: [] }>()
 
+/* Nuxt UI knows one Spanish, of Spain: with a decimal comma. */
+const locale = () => (HAS_LANGUAGES ? say.language : undefined)
 const PAUSE_MS = 300
 
 /* A cleared field yields `undefined` or `null`. */
@@ -86,26 +90,28 @@ function clear(): void {
   >
     <template v-if="token.type === 'number-range'">
       <p class="title">
-        Диапазон <span :class="{ byn: unit === 'BYN' }">{{ unit }}</span>
+        {{ say.range }} <span :class="{ byn: unit === 'BYN' }">{{ unit }}</span>
       </p>
       <div class="pair">
         <UInputNumber
           v-model="min"
+          :locale="locale()"
           :step-snapping="false"
           size="sm"
           autofocus
-          placeholder="От"
-          aria-label="От"
+          :placeholder="say.from"
+          :aria-label="say.from"
           :increment="false"
           :decrement="false"
         />
         <span aria-hidden="true">—</span>
         <UInputNumber
           v-model="max"
+          :locale="locale()"
           :step-snapping="false"
           size="sm"
-          placeholder="До"
-          aria-label="До"
+          :placeholder="say.to"
+          :aria-label="say.to"
           :increment="false"
           :decrement="false"
         />
@@ -114,6 +120,7 @@ function clear(): void {
     <UInputNumber
       v-else-if="token.type === 'number'"
       v-model="single"
+      :locale="locale()"
       :step-snapping="false"
       size="sm"
       autofocus
@@ -134,7 +141,7 @@ function clear(): void {
         size="xs"
         color="neutral"
         variant="ghost"
-        label="Очистить"
+        :label="say.clear"
         @click="clear"
       />
       <span v-else />
@@ -142,7 +149,7 @@ function clear(): void {
            and a disabled button could not be clicked right after typing. -->
       <UButton
         size="xs"
-        label="Применить"
+        :label="say.apply"
         @click="apply"
       />
     </div>

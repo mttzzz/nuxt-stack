@@ -4,6 +4,7 @@ import { type Component, h, type VNode } from 'vue'
 
 import { UButton } from '#components'
 
+import { say } from '../words/tables/index.ts'
 import type { ListAddress } from './address.ts'
 import { SortAscendingIcon, SortDescendingIcon, SortIcon } from './icons.ts'
 
@@ -11,8 +12,8 @@ import { SortAscendingIcon, SortDescendingIcon, SortIcon } from './icons.ts'
 const SortButton: Component = UButton
 
 const ORDERS = {
-  asc: { icon: SortAscendingIcon, words: ', по возрастанию' },
-  desc: { icon: SortDescendingIcon, words: ', по убыванию' },
+  asc: { icon: SortAscendingIcon, words: () => say.ascending },
+  desc: { icon: SortDescendingIcon, words: () => say.descending },
 }
 
 /**
@@ -40,7 +41,7 @@ export function createSortableHeader(
       icon: sorted?.icon ?? SortIcon,
       ...(isIcon ? { trailingIcon: label } : { label }),
       /* For an unsorted column with a word, the name is the word itself: extra words would get in the way of finding it by name. */
-      'aria-label': sorted || isIcon ? `${spoken}${sorted?.words ?? ''}` : undefined,
+      'aria-label': sorted || isIcon ? `${spoken}${sorted?.words() ?? ''}` : undefined,
       onClick: () => address.toggleSort(field),
     })
   }

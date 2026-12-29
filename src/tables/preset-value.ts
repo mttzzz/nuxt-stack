@@ -4,11 +4,12 @@
 import { type DatePreset, presetDays } from './date-presets.ts'
 import type { DateRangeValue } from './filters.ts'
 
-/** `'token'`: the server computes the days on each request; `'days'`: the browser does, in its own time zone. */
+/** `'token'`: the server computes the days on each request; `'days'`: the browser does. */
 export type PresetAs = 'token' | 'days'
 
-export function presetValue(preset: DatePreset, presetAs: PresetAs): DateRangeValue {
+/** `zone`: whose days they are, by default the browser's. */
+export function presetValue(preset: DatePreset, presetAs: PresetAs, zone?: string): DateRangeValue {
   if (presetAs === 'token') return { start: '', end: '', preset }
-  const { from, to } = presetDays(preset, Intl.DateTimeFormat().resolvedOptions().timeZone)
+  const { from, to } = presetDays(preset, zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone)
   return { start: from, end: to }
 }

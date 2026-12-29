@@ -6,6 +6,7 @@ import { computed, defineAsyncComponent, onMounted, ref, useTemplateRef, watch }
 
 import { UButton, UFieldGroup, UIcon, UListbox, UPopover, UTooltip } from '#components'
 
+import { say } from '../words/tables/index.ts'
 import FilterOptions from './filter-options.vue'
 import type { PresetAs } from './preset-value.ts'
 import { useSelectSearch } from './select-search.ts'
@@ -19,11 +20,13 @@ const {
   token,
   filters,
   presetAs,
+  zone,
   autoOpen = false,
 } = defineProps<{
   token: FilterToken
   filters: Filters
   presetAs: PresetAs
+  zone: string | undefined
   autoOpen?: boolean
 }>()
 const emit = defineEmits<{ opened: []; remove: [] }>()
@@ -56,11 +59,13 @@ function choose(value: Parameters<Filters['updateFilter']>[1]): void {
   isOpen.value = false
 }
 
-const yesNo = [
-  { label: 'Да', value: 'true' },
-  { label: 'Нет', value: 'false' },
-  { label: 'Любое', value: '' },
-].map((item) => ({ ...item, onSelect: () => choose(item.value) }))
+const yesNo = computed(() =>
+  [
+    { label: say.yes, value: 'true' },
+    { label: say.no, value: 'false' },
+    { label: say.any, value: '' },
+  ].map((item) => ({ ...item, onSelect: () => choose(item.value) })),
+)
 
 /* A long value is cut in the chip, and the tooltip has it whole. One that fits needs none: this is known at the opening, once the text has
    its font and width. */
@@ -133,6 +138,7 @@ onMounted(() => {
             v-else-if="token.type === 'date-range'"
             :value="period"
             :preset-as="presetAs"
+            :zone="zone"
             @pick="choose"
           />
           <div
@@ -164,7 +170,7 @@ onMounted(() => {
         color="neutral"
         variant="subtle"
         :icon="icons.close"
-        :aria-label="`Удалить фильтр ${token.label}`"
+        :aria-label="say.removeFilter(token.label)"
         @click="emit('remove')"
       />
     </UFieldGroup>

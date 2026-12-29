@@ -3,6 +3,7 @@
    No Vue or `drizzle-orm`. */
 
 import { calendarDay, type Day, dayAt, startOfDay } from '../lists/zone.ts'
+import { say } from '../words/tables/index.ts'
 
 /** The order is the order of the editor's buttons. */
 export const DATE_PRESET_VALUES = [
@@ -19,17 +20,7 @@ export const DATE_PRESET_VALUES = [
 
 export type DatePreset = (typeof DATE_PRESET_VALUES)[number]
 
-export const DATE_PRESET_LABELS: Record<DatePreset, string> = {
-  today: 'Сегодня',
-  yesterday: 'Вчера',
-  last7d: 'Последние 7 дней',
-  thisMonth: 'Текущий месяц',
-  prevMonth: 'Прошлый месяц',
-  thisQuarter: 'Текущий квартал',
-  prevQuarter: 'Прошлый квартал',
-  thisYear: 'Текущий год',
-  prevYear: 'Прошлый год',
-}
+export const DATE_PRESET_LABELS: Record<DatePreset, string> = say.presets
 
 export function isDatePreset(value: unknown): value is DatePreset {
   return (DATE_PRESET_VALUES as readonly unknown[]).includes(value)

@@ -6,11 +6,13 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef }
 
 import { UButton, UCalendar } from '#components'
 
+import { HAS_LANGUAGES } from '../words/index.ts'
+import { say } from '../words/tables/index.ts'
 import { DATE_PRESET_LABELS, DATE_PRESET_VALUES } from './date-presets.ts'
 import type { DateRangeValue } from './filters.ts'
 import { type PresetAs, presetValue } from './preset-value.ts'
 
-const { value, presetAs } = defineProps<{ value: DateRangeValue; presetAs: PresetAs }>()
+const { value, presetAs, zone } = defineProps<{ value: DateRangeValue; presetAs: PresetAs; zone: string | undefined }>()
 const emit = defineEmits<{ pick: [value: DateRangeValue] }>()
 
 /* On anything narrower, two months do not fit next to the periods. */
@@ -28,7 +30,7 @@ onMounted(() => panel.value?.querySelector('button')?.focus())
 
 const presets = computed(() =>
   DATE_PRESET_VALUES.map((preset) => {
-    const target = presetValue(preset, presetAs)
+    const target = presetValue(preset, presetAs, zone)
     const isActive = target.preset
       ? value.preset === target.preset
       : value.start === target.start && value.end === target.end
@@ -59,7 +61,7 @@ function select(next: unknown): void {
     <div
       class="presets"
       role="group"
-      aria-label="Готовые периоды"
+      :aria-label="say.readyPeriods"
     >
       <UButton
         v-for="{ preset, target, isActive } in presets"
@@ -76,6 +78,7 @@ function select(next: unknown): void {
     <div class="calendar">
       <UCalendar
         range
+        :locale="HAS_LANGUAGES ? say.language : undefined"
         :number-of-months="isNarrow ? 1 : 2"
         :model-value="range"
         :placeholder="shown"

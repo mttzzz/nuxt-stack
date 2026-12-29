@@ -17,6 +17,8 @@ export interface FilterBarProps {
    * time zone, for a server that does not know tokens.
    */
   presetAs?: PresetAs
+  /** Whose days `presetAs="days"` counts, `America/Detroit`; by default those of the browser. With tokens the server names the zone. */
+  zone?: string | undefined
   /** `false`: no «Добавить фильтр» button and no «Запоминать фильтры» switch: filters are added by the project's own popup. */
   canAdd?: boolean
 }

@@ -6,7 +6,8 @@ import { computed, ref, toValue, useTemplateRef } from 'vue'
 
 import { UButton, UListbox } from '#components'
 
-import type { MissingName, SelectOption } from './filters.ts'
+import { say } from '../words/tables/index.ts'
+import type { SelectOption } from './filters.ts'
 import { keepHighlight } from './keep-highlight.ts'
 import { isByHand, type SingleSelectSearch } from './select-search.ts'
 import type { FilterToken, Filters } from './use-filters.ts'
@@ -53,17 +54,13 @@ function found(): readonly SelectOption[] {
   return token.definition.type === 'select' ? (toValue(token.definition.options) ?? []) : []
 }
 
-const UNNAMED: Record<MissingName, string> = {
-  pending: 'Загрузка…',
-  absent: 'Нет в списке',
-  unknown: 'Не загружено',
-}
-
 const items = computed(() => {
   const options = found()
   const listed = new Set(options.map(({ value }) => String(value)))
   const names = filters.labelCache[token.key] ?? {}
-  const unnamed = UNNAMED[search ? token.missingName : 'absent']
+  const unnamed = { pending: say.loading, absent: say.absent, unknown: say.unread }[
+    search ? token.missingName : 'absent'
+  ]
   /* Selected values missing from the list go first: otherwise they could not be deselected.
      While there are no predefined options at all, "not in the list" would be untrue. */
   const outside = search || options.length > 0 ? selected.value.filter((value) => !listed.has(String(value))) : []
@@ -115,7 +112,7 @@ async function retry(): Promise<void> {
       :model-value="picked"
       :ignore-filter="search !== undefined"
       :loading="isLoading"
-      :filter="{ placeholder: 'Поиск...', icon: icons.search }"
+      :filter="{ placeholder: say.search, icon: icons.search }"
       @leave="onLeave"
     >
       <template #item-label="{ item }">
@@ -123,29 +120,29 @@ async function retry(): Promise<void> {
       </template>
       <!-- Vue would replace an empty slot with the stock words. -->
       <template #empty>
-        <span v-if="refusal === undefined">Ничего не найдено</span>
+        <span v-if="refusal === undefined">{{ say.noMatches }}</span>
         <span v-else />
       </template>
-      <template #loading>Загрузка…</template>
+      <template #loading>{{ say.loading }}</template>
     </UListbox>
     <p
       v-if="search?.hasMore.value && refusal === undefined && !isLoading"
       class="more"
     >
-      Показаны первые {{ found().length }}, остальное найдёт поиск
+      {{ say.firstOnly(found().length) }}
     </p>
     <div
       v-if="refusal !== undefined"
       class="failure"
       role="alert"
     >
-      <span>{{ isForbidden ? 'Нет доступа к списку' : 'Не удалось загрузить список' }}</span>
+      <span>{{ isForbidden ? say.listForbidden : say.listFailed }}</span>
       <UButton
         v-if="!isForbidden"
         size="xs"
         color="neutral"
         variant="subtle"
-        label="Повторить"
+        :label="say.again"
         :loading="isRetrying"
         :icon="icons.reload"
         @click="retry"
@@ -160,7 +157,7 @@ async function retry(): Promise<void> {
         size="xs"
         color="neutral"
         variant="ghost"
-        :label="`Очистить выбор (${selected.length})`"
+        :label="say.clearChoice(selected.length)"
         @click="clear"
       />
     </div>

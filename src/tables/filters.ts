@@ -4,6 +4,7 @@
 import { type MaybeRefOrGetter, toValue } from 'vue'
 
 import { parseDay } from '../lists/zone.ts'
+import { say } from '../words/tables/index.ts'
 import { DATE_PRESET_LABELS, type DatePreset, isDatePreset } from './date-presets.ts'
 
 export interface SelectOption {
@@ -208,26 +209,26 @@ function selectLabel(
   missing: MissingName,
 ): string {
   const [first] = selected
-  if (first === undefined) return 'Выбрать...'
+  if (first === undefined) return say.choose
   const options = definition.asyncOptions ? undefined : (toValue(definition.options) ?? [])
   const name = options ? options.find((option) => String(option.value) === String(first))?.label : names[String(first)]
   /* An empty list of options from the project means it has not arrived yet or never will: «нет в списке» would be untrue. */
   const reason = options ? (options.length > 0 ? 'absent' : 'unknown') : missing
-  if (name === undefined && reason === 'pending') return 'Загрузка...'
-  if (name === undefined && reason === 'unknown') return `Выбрано: ${String(selected.length)}`
+  if (name === undefined && reason === 'pending') return say.loadingName
+  if (name === undefined && reason === 'unknown') return say.chosen(selected.length)
   const rest = selected.length > 1 ? ` +${String(selected.length - 1)}` : ''
-  return `${name ?? 'Нет в списке'}${rest}`
+  return `${name ?? say.absent}${rest}`
 }
 
 const dayLabel = (text: string): string =>
-  text.replace(/^(?<year>\d{4})-(?<month>\d\d)-(?<date>\d\d)$/u, '$<date>.$<month>.$<year>')
-const NUMBER = new Intl.NumberFormat('ru', { maximumFractionDigits: 20 })
-const numberLabel = (text: string): string => (text === '' ? '' : NUMBER.format(Number(text)))
+  parseDay(text) === undefined ? text : new Date(text).toLocaleDateString(say.language, { timeZone: 'UTC' })
+const numberLabel = (text: string): string =>
+  text === '' ? '' : Number(text).toLocaleString(say.language, { maximumFractionDigits: 20 })
 
 function rangeLabel(from: string, to: string, unit: string): string {
   if (from && to) return `${from} — ${to}${unit}`
-  if (from) return `от ${from}${unit}`
-  return to ? `до ${to}${unit}` : 'Выбрать...'
+  if (from) return say.since(`${from}${unit}`)
+  return to ? say.upTo(`${to}${unit}`) : say.choose
 }
 
 /** Label of the value on the chip. `names` are the names of the selected values of a filter with `asyncOptions`. */
@@ -248,8 +249,8 @@ export function filterLabel(
     if (!('start' in value)) return rangeLabel(numberLabel(value.min), numberLabel(value.max), unit)
     return value.preset ? DATE_PRESET_LABELS[value.preset] : rangeLabel(dayLabel(value.start), dayLabel(value.end), '')
   }
-  if (definition.type === 'boolean') return value === 'true' ? 'Да' : value === 'false' ? 'Нет' : 'Любое'
-  if (!value) return 'Выбрать...'
+  if (definition.type === 'boolean') return value === 'true' ? say.yes : value === 'false' ? say.no : say.any
+  if (!value) return say.choose
   /* A number without a unit may be an identifying number: digit grouping would distort it. */
   return unit ? `${numberLabel(value)}${unit}` : value
 }

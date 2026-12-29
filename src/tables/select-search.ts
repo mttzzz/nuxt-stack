@@ -23,6 +23,7 @@ import { watchDirectRead } from '../errors/direct-reads.ts'
 import { isFields } from '../errors/fields.ts'
 import { describeFailure, type Failure } from '../errors/index.ts'
 import { LIST_STATUS } from '../list-status.ts'
+import { say } from '../words/tables/index.ts'
 import { cacheGeneration } from './cache.ts'
 import type { SelectOption } from './filters.ts'
 import { RetryIcon } from './icons.ts'
@@ -129,20 +130,19 @@ export function isByHand(event: Event): boolean {
 
 const isOptions = (body: unknown): body is SelectOption[] => Array.isArray(body)
 
-const LOADING = 'Загрузка…'
-const UNREAD = 'Не загружено'
-const ABSENT = 'Нет в списке'
 /* Rows nobody can pick. Headings, not disabled options: Nuxt UI highlights the first option only when the list had none before it, and without the
    highlight Enter picks nothing or a neighbour. Their `value` is never empty: the menu would find it as the option of a blank field. */
-const statusRow = (value: string, label: string): SelectMenuItem => ({
+const statusRow = (value: string, label: () => string): SelectMenuItem => ({
   type: 'label',
   value: `nuxt-stack:${value}`,
-  label,
+  get label() {
+    return label()
+  },
   class: LIST_STATUS,
 })
-const loadingRow = statusRow('loading', LOADING)
-const unreadRow = statusRow('failure', 'Не удалось загрузить список')
-const forbiddenRow = statusRow('failure', 'Нет доступа к списку')
+const loadingRow = statusRow('loading', () => say.loading)
+const unreadRow = statusRow('failure', () => say.listFailed)
+const forbiddenRow = statusRow('failure', () => say.listForbidden)
 
 /* A second click on «Повторить» and a second Enter arrive when the response is already in: another option would be in the row's place. */
 const HOLD_MS = 500
@@ -232,7 +232,10 @@ export function useSelectSearch(settings: SelectSearchOptions<Value>): AnySelect
   function itemOf(id: Value): SelectMenuItem {
     const item = isStale() ? undefined : known.value.get(String(id))
     if (item !== undefined) return item
-    const blank = { value: id, label: isAbsent(id) ? ABSENT : unread.value.has(String(id)) ? UNREAD : LOADING }
+    const blank = {
+      value: id,
+      label: isAbsent(id) ? say.absent : unread.value.has(String(id)) ? say.unread : say.loading,
+    }
     blanks.add(blank)
     return blank
   }
@@ -453,7 +456,9 @@ export function useSelectSearch(settings: SelectSearchOptions<Value>): AnySelect
   const isHeld = ref(false)
   const retryRow: SelectMenuItem = {
     value: 'nuxt-stack:retry',
-    label: 'Повторить',
+    get label() {
+      return say.again
+    },
     icon: RetryIcon,
     onSelect(event) {
       /* A cancelled selection does not close the list and does not touch the field. */

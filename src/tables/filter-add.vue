@@ -6,7 +6,7 @@ import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 
 import { UButton, UListbox, UPopover, USwitch, UTooltip } from '#components'
 
-import type { FilterDefinition } from './filters.ts'
+import { say } from '../words/tables/index.ts'
 import { AddFilterIcon, FilterIcon } from './icons.ts'
 import { keepHighlight } from './keep-highlight.ts'
 import type { Filters } from './use-filters.ts'
@@ -15,22 +15,12 @@ const { filters } = defineProps<{ filters: Filters }>()
 const emit = defineEmits<{ add: [key: string] }>()
 
 const { icons } = useAppConfig().ui
-const KINDS: Record<FilterDefinition['type'], string> = {
-  select: 'список',
-  'date-range': 'период',
-  'number-range': 'диапазон',
-  number: 'число',
-  text: 'текст',
-  boolean: 'да или нет',
-}
-const REMEMBER =
-  'Выбранные фильтры и их значения сохраняются в браузере и восстанавливаются, когда вы откроете страницу снова.'
 
 const groups = computed(() => {
   const byCategory = new Map<string, object[]>()
   for (const { key, label, icon = FilterIcon, category = '', type } of filters.availableFilters.value) {
     const group = byCategory.get(category) ?? (category === '' ? [] : [{ type: 'label', label: category }])
-    group.push({ key, label, icon, kind: KINDS[type] })
+    group.push({ key, label, icon, kind: say.kinds[type] })
     byCategory.set(category, group)
   }
   return [...byCategory.values()]
@@ -86,7 +76,7 @@ watch(isOpen, (open) => {
     :content="content"
   >
     <UTooltip
-      text="Добавить фильтр"
+      :text="say.addFilter"
       :disabled="isOpen"
       ignore-non-keyboard-focus
     >
@@ -97,7 +87,7 @@ watch(isOpen, (open) => {
         variant="ghost"
         color="neutral"
         :icon="AddFilterIcon"
-        aria-label="Добавить фильтр"
+        :aria-label="say.addFilter"
         data-testid="mega-filter-add"
       />
     </UTooltip>
@@ -112,10 +102,10 @@ watch(isOpen, (open) => {
           size="sm"
           value-key="key"
           autofocus
-          aria-label="Фильтры"
+          :aria-label="say.filters"
           :items="groups"
           :model-value="null"
-          :filter="{ placeholder: 'Найти фильтр...', icon: icons.search }"
+          :filter="{ placeholder: say.findFilter, icon: icons.search }"
           :filter-fields="['label', 'key']"
           @leave="onLeave"
           @update:model-value="choose"
@@ -127,19 +117,19 @@ watch(isOpen, (open) => {
             <span class="kind">{{ item.kind }}</span>
           </template>
           <template #empty>
-            {{ filters.availableFilters.value.length === 0 ? 'Все фильтры активны' : 'Ничего не найдено' }}
+            {{ filters.availableFilters.value.length === 0 ? say.allActive : say.noMatches }}
           </template>
         </UListbox>
         <div class="remember">
           <UTooltip
-            :text="REMEMBER"
+            :text="say.rememberHint"
             :delay-duration="300"
           >
             <USwitch
               class="switch"
               size="xs"
-              label="Запоминать фильтры"
-              :aria-description="REMEMBER"
+              :label="say.remember"
+              :aria-description="say.rememberHint"
               :model-value="filters.persistEnabled.value"
               @update:model-value="filters.togglePersist"
             />

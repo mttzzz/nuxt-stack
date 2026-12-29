@@ -7,6 +7,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef } f
 
 import { UButton, UTooltip } from '#components'
 
+import { say } from '../words/tables/index.ts'
 import FilterAdd from './filter-add.vue'
 import FilterChip from './filter-chip.vue'
 import type { PresetAs } from './preset-value.ts'
@@ -16,10 +17,12 @@ import type { Filters } from './use-filters.ts'
 const {
   filters,
   presetAs = 'token',
+  zone,
   canAdd = true,
 } = defineProps<{
   filters: Filters
   presetAs?: PresetAs
+  zone?: string | undefined
   canAdd?: boolean
 }>()
 
@@ -103,14 +106,14 @@ onBeforeUnmount(() => {
         :filters="filters"
         @add="add"
       />
-      <UTooltip text="Сбросить все фильтры">
+      <UTooltip :text="say.resetFilters">
         <UButton
           class="tool"
           size="xs"
           variant="ghost"
           color="neutral"
           :icon="icons.close"
-          aria-label="Сбросить все фильтры"
+          :aria-label="say.resetFilters"
           :disabled="tokens.length === 0"
           @click="reset"
         />
@@ -125,7 +128,7 @@ onBeforeUnmount(() => {
       variant="ghost"
       color="neutral"
       :icon="icons.chevronLeft"
-      aria-label="Прокрутить фильтры влево"
+      :aria-label="say.scrollLeft"
       @click="scroll(-1)"
     />
     <div
@@ -144,6 +147,7 @@ onBeforeUnmount(() => {
           :token="token"
           :filters="filters"
           :preset-as="presetAs"
+          :zone="zone"
           :auto-open="added === token.key"
           @opened="added = undefined"
           @remove="remove(index, token.key)"
@@ -158,7 +162,7 @@ onBeforeUnmount(() => {
       variant="ghost"
       color="neutral"
       :icon="icons.chevronRight"
-      aria-label="Прокрутить фильтры вправо"
+      :aria-label="say.scrollRight"
       @click="scroll(1)"
     />
   </div>
