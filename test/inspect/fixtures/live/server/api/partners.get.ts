@@ -1,5 +1,6 @@
 import { defineAuthenticatedEventHandler } from '@mttzzz/nuxt-stack/access/server'
 import { sql } from 'drizzle-orm'
+import { getCookie } from 'nitro/h3'
 
 import realtime from '../realtime'
 import { db } from '../utils/db'
@@ -13,7 +14,12 @@ let kept: Promise<Awaited<ReturnType<typeof read>>> | undefined
 const warm = () => (kept = Promise.resolve(read()))
 realtime.onRows('partners', () => void warm())
 
-export default defineAuthenticatedEventHandler(async () => {
+export default defineAuthenticatedEventHandler(async (event) => {
+  /* Slower than any reader waits, while a partner stands changed. */
+  if (getCookie(event, 'stuck')) {
+    const names = [...(await read())].map(({ name }) => name)
+    if (!['Ромашка', 'Василёк'].every((name) => names.includes(name))) await Bun.sleep(45_000)
+  }
   const rows = await (kept ?? warm())
   return {
     /* New at every read: neither may hide that a partner has changed and the tab was not told. */

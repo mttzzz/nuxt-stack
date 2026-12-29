@@ -23,7 +23,7 @@ import { type Reads, READS_PATH, ROUTE_HEADER } from '../../stack/reads.ts'
 import type { Address } from '../addresses.ts'
 import type { Finding, LiveRead } from '../browser/api.ts'
 import { ofRequest } from '../steps/finding.ts'
-import { limits, until, within } from '../wait.ts'
+import { type Allowance, allowance, limits, until, within } from '../wait.ts'
 import { CLOSED, type InspectWindow, isAt, RENEWED } from '../window.ts'
 import { readStill } from './answers.ts'
 import { createRows, nameOfRow, type Row } from './rows.ts'
@@ -488,6 +488,7 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
     { page, path }: Address,
     { answers, named }: Look,
     cookies: readonly Cookie[],
+    time: Allowance,
   ): Promise<void> {
     const isWhole = async (): Promise<boolean> => {
       if (!isAt(window, path) || !window.isConnected()) return false
@@ -549,13 +550,15 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
           try {
             await doubt(window, { page, pair, refused: () => (isRefused = true), openAgain })
           } catch (error) {
+            /* The time of the page is up: what fails from then on says nothing of the table. */
+            time.signal.throwIfAborted()
             const which = `${nameOf(pair.answer.read)}, таблица ${pair.table.word}`
             report.troubles.add(`${page}, живые данные: ${which}: ${wordsOf(error)}`)
           }
           if (isRefused || !(await isWhole())) await openAgain()
         }
       })
-    })
+    }, time)
   }
 
   return {
@@ -563,13 +566,14 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
     async walk({ role, addresses, open, pool, deadline }: LiveWalk): Promise<void> {
       const queue = [...addresses]
       let isListening = false
+      const shut = (window: InspectWindow): Promise<void> => within(limits.closeMs, window.close()).catch(() => {})
       /* Silence is never the answer: a page that is not proven is named. */
       function leftOut(page: string, why: string): undefined {
         const whose = role === '' ? '' : `, роль ${role}`
         report.notes.add(`живые данные: не проверено ${page}${whose}: ${why}`)
       }
       async function tab(): Promise<void> {
-        const window = await open()
+        let window = await open()
         const cookies = await window.page.context().cookies()
         /** Where the last page was left; `undefined`: the next one is opened from nothing. */
         let last: string | undefined
@@ -607,21 +611,25 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
             report.troubles.add('живые данные: срок обхода вышел')
             break
           }
+          const time = allowance(limits.stepMs, deadline)
+          const proving = (async () => {
+            const found = await rows.inPeace(() => visit(next), time)
+            /* At the address the page has come to, with its defaults in the query. */
+            if (found) await proveRows(window, { ...next, path: last! }, found, cookies, time)
+          })()
           try {
-            await within(
-              limits.stepMs,
-              (async () => {
-                const found = await rows.inPeace(() => visit(next))
-                /* At the address the page has come to, with its defaults in the query. */
-                if (found) await proveRows(window, { ...next, path: last! }, found, cookies)
-              })(),
-            )
+            await time.within(proving)
           } catch (error) {
             report.troubles.add(`${page}, живые данные: ${wordsOf(error)}`)
             last = undefined
+            if (!time.signal.aborted) continue
+            /* The work is still going on. Without its tab it ends at the next thing it asks of it, and only then is the next page's time. */
+            await shut(window)
+            await within(limits.restMs, proving).catch(() => {})
+            window = await open()
           }
         }
-        await within(limits.closeMs, window.close()).catch(() => {})
+        await shut(window)
       }
       await Promise.all(Array.from({ length: Math.min(pool, addresses.length) }, tab))
       if (!isListening && addresses.length > 0) {

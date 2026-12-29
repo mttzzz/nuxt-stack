@@ -6,7 +6,7 @@ import type { Sql, TransactionSql } from 'postgres'
 import { LOG, READER } from '../../../realtime/changes/schema.ts'
 import { quoted } from '../../../realtime/changes/triggers.ts'
 import { type Days, daysOfRow, united } from '../../../realtime/days.ts'
-import { until } from '../wait.ts'
+import { type Allowance, ENDLESS, until } from '../wait.ts'
 import type { Table } from './tables.ts'
 
 type Json = Readonly<Record<string, unknown>>
@@ -277,12 +277,12 @@ export function createRows(sql: Sql) {
     return false
   }
 
-  /** Works while a connection of its own holds the locks. */
-  async function holding<T>(locks: readonly string[], work: () => Promise<T>): Promise<T> {
+  /** Works while a connection of its own holds the locks. A lock awaited when the time is up is given up, and none is asked for after. */
+  async function holding<T>(locks: readonly string[], work: () => Promise<T>, { signal, turn }: Allowance): Promise<T> {
     const holder = await sql.reserve()
     try {
       await holder.unsafe(PATIENT)
-      for (const lock of locks) await holder.unsafe(lock)
+      for (const lock of locks) await turn(holder.unsafe(lock).signal(signal))
       return await work()
     } finally {
       await holder.unsafe('select pg_advisory_unlock_all()')
@@ -294,6 +294,8 @@ export function createRows(sql: Sql) {
   /** Undoes the change that stands now. */
   let standing: (() => Promise<unknown>) | undefined
   let last: Promise<unknown> = Promise.resolve()
+  /** Of the turn that is taken now: rows are touched inside one. */
+  let taken = ENDLESS
 
   /**
    * Makes the change and leaves it standing until the answer is called, which puts the row back and answers with the transaction of
@@ -356,17 +358,21 @@ export function createRows(sql: Sql) {
   return {
     /**
      * One tab of one inspection of the stand at a time: another's change must not pass for one's own, nor a changed row for the
-     * former one. Rows are found and touched inside it.
+     * former one. Rows are found and touched inside it, within `time`.
      */
-    inTurn<T>(work: () => Promise<T>): Promise<T> {
-      const mine = last.then(() =>
+    inTurn<T>(work: () => Promise<T>, time = ENDLESS): Promise<T> {
+      const mine = time.turn(last).then(() =>
         holding(
           [
             `select pg_advisory_lock(${LOCKS}, ${TURN})`,
             /* What a killed inspection has left standing the database is undoing: no row is read before. */
             `select pg_advisory_xact_lock(${LOCKS}, ${STANDING})`,
           ],
-          work,
+          () => {
+            taken = time
+            return work()
+          },
+          time,
         ),
       )
       last = mine.catch(() => {})
@@ -374,17 +380,19 @@ export function createRows(sql: Sql) {
     },
 
     /** While the work goes on no row stands changed, whosever turn it is. Never asked for inside of a turn. */
-    inPeace: <T>(work: () => Promise<T>): Promise<T> =>
+    inPeace: <T>(work: () => Promise<T>, time = ENDLESS): Promise<T> =>
       holding(
         [
           `select pg_advisory_lock_shared(${LOCKS}, ${PEACE})`,
           `select pg_advisory_xact_lock_shared(${LOCKS}, ${STANDING})`,
         ],
         work,
+        time,
       ),
 
     /** In one's turn: waits for those who open pages, and the next ones wait for the end of the work. Rows are shown inside it. */
-    alone: <T>(work: () => Promise<T>): Promise<T> => holding([`select pg_advisory_lock(${LOCKS}, ${PEACE})`], work),
+    alone: <T>(work: () => Promise<T>): Promise<T> =>
+      holding([`select pg_advisory_lock(${LOCKS}, ${PEACE})`], work, taken),
 
     /** Nothing is changed any more, and what stands is put back before the answer. */
     async close(): Promise<void> {
@@ -421,6 +429,7 @@ export function createRows(sql: Sql) {
     async touch(
       groups: readonly (readonly Row[])[],
     ): Promise<{ tx: string | undefined; days: ReadonlyMap<string, Days>; refused: Table[] }> {
+      taken.signal.throwIfAborted()
       return sql.begin(async (tx) => {
         const refused: Table[] = []
         const days = new Map<string, Days>()
@@ -468,6 +477,7 @@ export function createRows(sql: Sql) {
       let tx: string | undefined
       let by: Way | undefined
       for (const way of waysOf(row.table, shape, (column) => shown.has(String(row.json[column])))) {
+        taken.signal.throwIfAborted()
         const undo = await stand(programOf(former, way), JSON.stringify([row.json]))
         if (!undo) continue
         try {

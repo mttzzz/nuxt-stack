@@ -102,7 +102,8 @@ the first line of the output says.
 - The browser does not go outside: a foreign address is a finding.
 - **A page that writes its own defaults into its address** (`?dateFrom=…`, `?sortBy=…`) is the same page: only another path leads away from it. A page the proof
   of live data leaves out is named in its notes, «живые данные: не проверено …».
-- Every step and the whole walk have a deadline. What could not be inspected is named at the end, and the exit code is then also 1.
+- Every step and the whole walk have a deadline. What could not be inspected is named at the end, and the exit code is then also 1. In the
+  proof of live data a page waits for its turn at the rows of the stand's database: that wait is not the page's time, only the walk's.
 - **The proof of live data needs a database session of its own.** Where the stand's database is behind a pooler in transaction mode, give the direct address of
   the same Postgres by `HOSTSTACK_DB_DIRECT_HOST` and `HOSTSTACK_DB_DIRECT_PORT` (in a lane, `[env]` of `lanes/lane.toml`): the proof refuses the pooler at
   once, and changes no row behind it.
