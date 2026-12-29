@@ -1279,32 +1279,53 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
     },
   ],
   liveQueries: [
-    ['queryKey: [1], queryFn: () => 1', "meta: { live: ['orders'] }"],
-    ['queryKey: [1],\n  async queryFn() {\n    return { meta: { live: 1 } }\n  },\n', "meta: { live: ['orders'] }"],
-    ["queryFn, meta: { ownFailure: true, note: 'live' }", "meta: { live: ['orders'] }"],
-    ["queryFn: () => 1, meta: { live: '' }", 'live is empty'],
-    ["queryFn: () => 1, meta: { live: ['orders', 'admins'] }", 'admins tells nobody of its changes'],
-    ["queryFn: () => 1, meta: { live: [['order', id]] }", 'order tells nobody of its changes'],
-    ["queryFn: () => 1, meta: { live: ['orders', { table: 'admins', of: circle }] }", 'admins tells nobody'],
-    ["queryFn: () => 1, meta: { live: [{ table: 'orders' }] }", "{ table: 'orders' } is no table, no row"],
-    ["queryFn: () => 1, meta: { live: [{ orders: 'group/new' }] }", "{ orders: 'group/new' } is no table, no row"],
-    ["queryFn: () => 1, meta: { live: [{ table: 'orders', days }] }", 'orders says of no change which day it is of'],
-    ["queryFn: () => 1, meta: { live: [{ table: 'notice', days }] }", 'notice says of no change which day it is of'],
-    ["queryFn: () => 1, refetchInterval: 5000, meta: { live: ['orders'] }", 'refetchInterval beside live'],
-  ]
-    .map(([read = '', says = '']) => ({
+    ...[
+      ['queryKey: [1], queryFn: () => 1', "meta: { live: ['orders'] }"],
+      ['queryKey: [1],\n  async queryFn() {\n    return { meta: { live: 1 } }\n  },\n', "meta: { live: ['orders'] }"],
+      ["queryFn, meta: { ownFailure: true, note: 'live' }", "meta: { live: ['orders'] }"],
+      ["queryFn: () => 1, meta: { live: '' }", 'live is empty'],
+      ["queryFn: () => 1, meta: { live: ['orders', 'admins'] }", 'admins tells nobody of its changes'],
+      ["queryFn: () => 1, meta: { live: [['order', id]] }", 'order tells nobody of its changes'],
+      ["queryFn: () => 1, meta: { live: ['orders', { table: 'admins', of: circle }] }", 'admins tells nobody'],
+      ["queryFn: () => 1, meta: { live: [{ table: 'orders' }] }", "{ table: 'orders' } is no table, no row"],
+      ["queryFn: () => 1, meta: { live: [{ orders: 'group/new' }] }", "{ orders: 'group/new' } is no table, no row"],
+      ["queryFn: () => 1, meta: { live: [{ table: 'orders', days }] }", 'orders says of no change which day it is of'],
+      ["queryFn: () => 1, meta: { live: [{ table: 'notice', days }] }", 'notice says of no change which day it is of'],
+      ["queryFn: () => 1, refetchInterval: 5000, meta: { live: ['orders'] }", 'refetchInterval beside live'],
+    ].map(([read = '', says = '']) => ({
       rule: 'every read names its tables, or a sentence says why not',
       changes: live(`export const orders = (id: string) => queryOptions({ ${read} })\n`),
       says,
-    }))
-    .concat({
+    })),
+    ...[
+      [
+        'useQuery({ ...counts(), enabled, meta: { ownFailure: true } })',
+        'app/queries/orders.ts:1: this meta takes away the one of ...counts(), with its live: meta: { ...counts().meta, ownFailure: true }',
+      ],
+      [
+        'useInfiniteQuery<Page>(() => ({ ...counts, meta: { ownFailure: true } }))',
+        '{ ...counts.meta, ownFailure: true }',
+      ],
+      ['useQuery(computed(() => { return { ...counts, meta: {} } }))', 'meta: { ...counts.meta }'],
+      ['queryClient.prefetchQuery({ ...counts, meta: { every: 5 } })', 'meta: { ...counts.meta, every: 5 }'],
+      [
+        'useQueries({ queries: computed(() => ids.value.map((id) => ({ ...one(id), meta: { every: 5 } }))) })',
+        'meta: { ...one(id).meta, every: 5 }',
+      ],
+    ].map(([read = '', says = '']) => ({
+      rule: 'every read names its tables, or a sentence says why not',
+      changes: live(`${read}\n`),
+      says,
+    })),
+    {
       rule: 'every read names its tables, or a sentence says why not',
       changes: {
         ...live("queryOptions({ queryFn: () => 1, meta: { live: [{ table: 'items', days }] } })"),
         ...edit(LIVE_TABLES, ITEMS, ofOrders("{ days: 'createdAt' }")),
       },
       says: 'items says of no change which day it is of',
-    }),
+    },
+  ],
   liveReads: [
     {
       rule: 'where readers share a run, their sessions are read together',
@@ -1408,6 +1429,19 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       [EMPTY, 'for (const row of rows) await tx.insert(items).values(row)'],
       ['switch (kind) {', "case 'all':", EMPTY, 'await tx.insert(items).values(rows)', '}'],
       ['try {', EMPTY, 'await Promise.all([tx.insert(items).values(rows)])', '} finally { done() }'],
+      /* An order that does not bound what is deleted, or stands in the statement for something else. */
+      [
+        'await tx.delete(items).where(or(lt(items.id, 9), eq(items.orderId, order)))',
+        'await tx.insert(items).values(rows)',
+      ],
+      [
+        'await tx.delete(items).where(and(eq(items.orderId, order), not(lt(items.id, 9))))',
+        'await tx.insert(items).values(rows)',
+      ],
+      [
+        'await tx.delete(items).where(inOrder(order)).returning({ isOld: lt(items.id, 9) })',
+        'await tx.insert(items).values(rows)',
+      ],
     ].map((lines) => ({
       rule: 'a watched table is not emptied to be filled again',
       changes: syncing(...lines),
@@ -2417,6 +2451,22 @@ it.each([
     "queryOptions({ queryFn: () => 1, meta: { live: [{ table: 'orders', of: `group/${id}` }, { table, of }, { ...own }] } })",
   ],
   [
+    'a meta over shared options that keeps the former one, or names its own tables',
+    "useQuery({ ...counts(), meta: { ...counts().meta, ownFailure: true } })\nuseQuery({ ...counts(), meta: { live: 'once a day' } })",
+  ],
+  [
+    'a meta that shared options stand over, and one of something else',
+    'useQuery({ meta: { every: 5 }, ...counts() })\nconst row = { ...order, meta: { a: 1 } }\nsave({ ...order, meta: { a: 1 } })',
+  ],
+  [
+    'what a read gives back',
+    'useQuery({ ...counts(), select: (row) => ({ ...row, meta: { a: 1 } }), async placeholderData() { return { ...row, meta: { a: 1 } } } })',
+  ],
+  [
+    'an answer that changes by the clock',
+    "queryOptions({ queryFn: () => 1, meta: { live: ['orders'], until: ({ endsAt }: Day) => endsAt } })",
+  ],
+  [
     'a sentence',
     "queryOptions({ queryFn: () => 1, refetchInterval: 5000, meta: { live: 'the stock exchange asks us to poll' } })",
   ],
@@ -2803,6 +2853,16 @@ export async function add(rows: Item[]): Promise<void> {
       '}',
     ],
   ].map(([name = '', ...lines]): [string, Changes] => [`a difference, ${name}`, syncing(...lines)]),
+  ...[
+    'lt(items.createdAt, longAgo)',
+    'gte(items.id, 9)',
+    'between(items.createdAt, first, last)',
+    'and(\n    eq(items.orderId, order),\n    lte(items.createdAt, longAgo),\n  )',
+    'and(eq(items.orderId, order), and(isNotNull(items.createdAt), gt(items.id, 9)))',
+  ].map((condition): [string, Changes] => [
+    `erased by age, ${condition}`,
+    syncing(`await tx.delete(items).where(${condition})`, 'await tx.insert(items).values(row)'),
+  ]),
   ['a table nobody watches is written anew', { 'server/utils/sync.ts': REWRITTEN.replaceAll('(items)', '(contacts)') }],
   ['a table written anew on purpose', { 'server/utils/sync.ts': REWRITTEN }, { rewritten: { items: 'once a year' } }],
 ])('liveTables is silent: %s', async (_, changes, liveTables) => {

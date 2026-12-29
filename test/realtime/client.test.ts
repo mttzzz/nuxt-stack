@@ -403,6 +403,29 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
   })
 
+  test('an answer that changes by the clock is read again at its moment by the clock of the server, though ours is an hour behind', async () => {
+    const till = Date.now() + 8000
+    const { page, context, user, problems } = await stand.openTab(browser, {
+      path: `/until?till=${String(till)}`,
+      prepare: (opened) =>
+        opened.addInitScript(() => {
+          const { now } = Date
+          Date.now = () => now() - 60 * 60_000
+        }),
+    })
+    contexts.push(context)
+    await Bun.sleep(500)
+    const before = (await stand.reads(user)).length
+    /* Its look at the clock once a minute, without the wait. */
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+    await until(async () => (await stand.reads(user)).length > before, 'чтение по часам', 20_000)
+    expect(Date.now() - till).toBeWithin(500, 8000)
+    expect((await stand.reads(user)).at(-1)).toMatchObject({ name: 'until', isCaused: true })
+    await Bun.sleep(1500)
+    expect(await stand.reads(user)).toHaveLength(before + 1)
+    expect(problems).toEqual([])
+  })
+
   describe('while the connection is on, nothing is read twice', () => {
     test('returns to the tab, the network and walks between pages cost no request', async () => {
       const tab = await open()

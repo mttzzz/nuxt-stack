@@ -301,6 +301,7 @@ silent while the tab itself changes the person.
 | `'changes with a release'`                                 | never: a sentence says why the query is not live                                       |
 | with `every: 300` beside                                   | the same, but not more often than once in 300 s                                        |
 | with `outside: 'the balance is asked of the bank'` beside  | the same, and by the project's own `staleTime` and `refetchOnReturn`                   |
+| with `until: (data: Day) => data.endsAt` beside            | the same, and at the moment up to which this answer holds                              |
 | with `isSeenHidden: true` beside                           | the same, in a tab out of sight too: a number in its title                             |
 
 - **Name every table the endpoint reads**: joins, relations of `db.query`, permission checks, the tables of a view. What is not named stays old on the screen:
@@ -309,9 +310,15 @@ silent while the tab itself changes the person.
 - **A window that must read at every opening asks for it itself.** With `enabled: isOpen` and `staleTime: 0` it did; a live query is trusted, so it shows what it
   has. Where somebody decides by it for good (who gets the clients of a person who leaves), call `refetch({ cancelRefetch: false })` on opening and wait for the answer.
 - `meta` written over shared options (`useQuery({ ...historyQuery, meta: { ownFailure: true } })`) takes `live` away in silence: spread the former one,
-  `meta: { ...historyQuery.meta, ownFailure: true }`.
+  `meta: { ...historyQuery.meta, ownFailure: true }`. The guard `liveQueries` finds it.
 - **`outside` is for an answer that is also made of what no message comes of**: a bank, another program, a file. The tables are heard as ever, but the answer is
   not trusted for ten minutes: it is read again as without live messages.
+- **`until` is for an answer that changes by the clock**: «today», «overdue», «left». At midnight no row changes and nobody tells, and `refetchInterval` beside `live` is
+  what the guard `liveQueries` refuses. The function gets the answer, as `queryFn` gives it, and says up to which moment it holds: a `Date`, ms, an ISO string with its
+  zone, or nothing. `until: (tasks: Task[]) => tasks.find((task) => !task.isOverdue)?.till` for a list in the order of its terms; the end of a day is best named by the server, which knows whose.
+  - It is read again within some five seconds after that moment by the clock of the server: every tab of the portal has the same midnight. A hidden tab reads when it is shown (with `isSeenHidden` at the moment), one that has slept
+    through it on return, a page opened again at once. The connection is not needed for it. `every` holds here too.
+  - Name the next moment, not one that has passed (the term of a task already overdue): such an answer is read again once a minute.
 - **A `GET` that writes a table it names wakes itself**: read, write, message, read. Let such a table say in `defineTables` why nobody hears of it, or move the write
   out of the `GET`.
 - **`of` is for a person in many circles on a page about one of them.** An operator is in 113 groups `group/salon-<id>` and looks at the calendar of one:
@@ -584,6 +591,7 @@ names the row, `['claims', id]`, is read again on joining, since the circle keep
   (`user/<id>` of a table of people) keep it, up to 2,000.
 - Above 2,000 different values or circles in one pass, `all`, and the log names the table. The reader tells 800 circles a second: the next bulk waits a little.
 - **Rows deleted and inserted again are new rows,** equal or not: delete what is gone and `insert … on conflict do update … where` it is distinct.
+  Old rows erased by an order (`lt`, `lte`, `gt`, `gte`, `between`, alone or inside `and`) beside a new one are none of this, and the guard passes them over.
 - A stamp of a program (`synced_at`, `*_checked_at`, `*_seen_at`) on a watched table is `noise`, or every sync tells of every row. The guard `liveTables` goes red
   on both; `shown: { 'claims.syncedAt': 'where it is seen' }` and `rewritten: { items: 'why' }` in its options let one be.
 

@@ -37,6 +37,7 @@ import { CLOCK, createRereads, type Leaving, type Rereads } from './rereads.ts'
 import { ringOnce } from './ring.ts'
 import { state } from './state.ts'
 import { sums } from './sums.ts'
+import { watchUntil } from './until.ts'
 
 export type { Changed, Live, RealtimePositions, Told } from '../types.ts'
 export type { Step as RealtimeStep } from './life.ts'
@@ -277,6 +278,7 @@ export function provideRealtime<Topics extends object = object>(
     },
     clock: CLOCK,
   })
+  const stopUntil = watchUntil(queries, reading, CLOCK, () => connection?.ahead())
 
   let visitor: string | undefined
   /** Who he is and what he may, in a word. */
@@ -591,6 +593,7 @@ export function provideRealtime<Topics extends object = object>(
       visitor = undefined
       close()
       pushes?.stop()
+      stopUntil()
       reading.stop()
       rereads = pushes = undefined
     })

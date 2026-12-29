@@ -5,6 +5,20 @@ import { lineOf, type Source, valueEnd } from './source.ts'
 
 const SCREENS = ['app/**/*.{ts,vue}', 'layers/**/*.{ts,vue}', 'shared/**/*.ts']
 const READ = /(?<![\w$.])queryFn\s*(?=[:(,}])/gu
+const META = /(?<![\w$.])meta\s*:\s*(?=\{)/gu
+/** They take the options of a query. */
+const TAKES = new Set([
+  'useQuery',
+  'useQueries',
+  'useInfiniteQuery',
+  'queryOptions',
+  'fetchQuery',
+  'prefetchQuery',
+  'ensureQueryData',
+])
+/** What stands around the options and changes nothing of them. */
+const PASSES = new Set(['computed', 'map', 'return'])
+const CALLED = /(?<name>[\w$]+)\s*(?:<[^()]*>)?\s*$/u
 const TOPIC = /\b(?<name>[\w$]+)\s*:\s*(?:Changed|Told)\b/gu
 const QUOTED = /^(?<quote>["'`])(?<text>[\s\S]*)\k<quote>$/u
 
@@ -98,8 +112,40 @@ function problemsOf(source: Source, open: number, names: ReadonlyMap<string, boo
   })
   const interval = valueOf(source, open, 'refetchInterval')
   if (interval && interval.text !== 'false')
-    problems.push('refetchInterval beside live is a leftover of polling: the changes come by themselves')
+    problems.push(
+      'refetchInterval beside live is a leftover of polling: the changes come by themselves, and an answer that changes by the clock says how long it holds, meta: { live, until }',
+    )
   return problems
+}
+
+/** Does the object that opens at `open` stand where such a call takes its options, or among the `queries` of one? What a `queryFn` gives back
+ *  does not. */
+function isOfQuery(source: Source, open: number): boolean {
+  const { bare } = source
+  for (let inside = open, around = opening(bare, open); around !== -1; around = opening(bare, inside)) {
+    const before = bare.slice(Math.max(0, around - 300), around).trimEnd()
+    if (bare[around] === '(') {
+      const { name } = CALLED.exec(before)?.groups ?? {}
+      if (name !== undefined && TAKES.has(name)) return true
+      if (name !== undefined && !PASSES.has(name)) return false
+    } else if (bare[around] === '{' && !before.endsWith('=>')) {
+      const queries = valueOf(source, around, 'queries')
+      if (!queries || inside < queries.start || inside >= queries.start + queries.text.length) return false
+    }
+    inside = around
+  }
+  return false
+}
+
+/** A `meta` written over the spread options of another place takes the whole former one away, and its `live` with it. */
+function overwritten(source: Source, index: number): string[] {
+  const open = opening(source.bare, index)
+  if (source.bare[open] !== '{' || valueOf(source, open, 'queryFn')) return []
+  const shared = partsOf(source, open).find(({ start, text }) => start < index && text.startsWith('...'))
+  const own = partsOf(source, source.bare.indexOf('{', index))
+  if (!shared || own.some(({ text }) => /^(?:\.\.\.|live\b)/u.test(text)) || !isOfQuery(source, open)) return []
+  const kept = [`${shared.text}.meta`, ...own.map(({ text }) => text)].join(', ').replaceAll(/\s+/gu, ' ')
+  return [`this meta takes away the one of ${shared.text.replaceAll(/\s+/gu, ' ')}, with its live: meta: { ${kept} }`]
 }
 
 /**
@@ -113,14 +159,18 @@ export const liveQueriesGuard = defineGuard('Live queries', (project) => ({
     const names = heard(project)
     return SCREENS.flatMap((pattern) => project.files(pattern)).flatMap((file) => {
       const source = project.source(file)
-      return [...source.bare.matchAll(READ)].flatMap(({ index }) => {
+      const say = (index: number, problems: string[]): string[] =>
+        problems.map((text) => `${file}:${String(lineOf(source.code, index))}: ${text}`)
+      const lost = [...source.bare.matchAll(META)].flatMap(({ index }) => say(index, overwritten(source, index)))
+      const reads = [...source.bare.matchAll(READ)].flatMap(({ index }) => {
         const open = opening(source.bare, index)
         /* `interface Options { queryFn: … }` and a parameter that takes the function apart are not reads. */
         const before = source.bare.slice(0, open).trimEnd()
         const isType = /\b(?:interface\s[^{};]*|type\s[^{};=]*=)$/u.test(before)
         if (source.bare[open] !== '{' || isType) return []
-        return problemsOf(source, open, names).map((text) => `${file}:${String(lineOf(source.code, index))}: ${text}`)
+        return say(index, problemsOf(source, open, names))
       })
+      return [...reads, ...lost]
     })
   },
 }))
