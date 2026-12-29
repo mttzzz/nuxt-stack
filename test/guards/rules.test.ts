@@ -2548,6 +2548,12 @@ it.each<[string, Changes]>([
     { 'i18n/i18n.config.ts': 'export default { messages: { en: { orders: { gone: "" } } } }' },
   ],
   [
+    'in the script of the component',
+    screen(
+      '<p>{{ t("orders.gone") }}</p>\n</template>\n<script setup>const { t } = useI18n({ useScope: "local", messages: { en: {} } })</script>\n<template>',
+    ),
+  ],
+  [
     'in the component',
     screen('<p>{{ $t("orders.gone") }}</p>\n  <i18n>{ "en": { "orders": { "gone": "Gone" } } }</i18n>'),
   ],

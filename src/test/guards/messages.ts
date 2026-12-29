@@ -52,6 +52,8 @@ const KEY = String.raw`['"\x60](?<called>[\w.-]+)['"\x60](?:\s*:\s*['"\x60](?<ot
 const USED = new RegExp(String.raw`${CALL}${KEY}\s*[,)]|\bkeypath="(?<named>[\w.-]+)"`, 'gu')
 const HAS_T = /\buseI18n\b|\$i18n\b|\bi18n\??\.t|\$t\(|\bkeypath=/u
 
+const OWN = /<i18n[\s>]|\buseI18n\(\s*\{[^}]*\bmessages\b/u
+
 /**
  * Messages of `@nuxtjs/i18n`. The module checks neither: a key missing in one language shows its own name on the screen, and only to those who
  * read that language. `stack.*`, the words of the package that the project says its own way, may be in one language alone.
@@ -73,7 +75,7 @@ export const messagesGuard = defineGuard('Messages', (project) => ({
     return project.files('{app,shared}/**/*.{vue,ts}').flatMap((file) => {
       const text = codeText(project, file)
       /* A component may keep messages of its own. */
-      if (!HAS_T.test(text) || /<i18n[\s>]/u.test(text)) return []
+      if (!HAS_T.test(text) || OWN.test(text)) return []
       const used = Array.from(text.matchAll(USED), ({ groups }) => [groups?.called, groups?.other, groups?.named])
         .flat()
         .filter((key) => key !== undefined)
