@@ -273,7 +273,8 @@ screens show, not who hears them. So the code that changes a right or ends a ses
   `leave: ['item/claims/17']` takes an open record away. After any `leave` the person's tabs read all their live queries again at once.
 - **Anything else:** `realtime.end(id)` closes the person's connections; they come back with a new pass if there is a session, read past Better Auth's `cookieCache`.
 - **Where sessions end, call `end`:** `onEnded: ({ userId, sessions }) => realtime.end([userId, ...sessions.map((one) => one.userId)])` of `createSessions`, and
-  Better Auth's `databaseHooks.session.delete.after`.
+  Better Auth's `databaseHooks.session.delete.after`. That hook passes over a visit (`if (!session.impersonatedBy)`): leaving it deletes the visit before the
+  administrator has his own cookie back, and a tab told in between would ask for a session that is gone and could lose that cookie.
 
 **The session of the tab is read again too,** without a word of the portal: after `move` and `end`, when messages were lost, and when the pass says that the server knows another person or
 other rights than the tab. When something in its `user` has changed (`updatedAt` does not count), everything live on the screen is read once more, at once, whatever its `every`. On a page where nothing has happened it costs
@@ -305,6 +306,8 @@ silent while the tab itself changes the person.
 - **Name every table the endpoint reads**: joins, relations of `db.query`, permission checks, the tables of a view. What is not named stays old on the screen:
   while the connection is on and nothing was missed, a live query is read for no other reason. Only data older than ten minutes are asked for anew on return to the
   tab or when the page is opened again. Its `staleTime` and `refetchOnReturn` hold without a connection; `refetchOnMount: 'always'` and `staleTime: 'static'` stay.
+- **A window that must read at every opening asks for it itself.** With `enabled: isOpen` and `staleTime: 0` it did; a live query is trusted, so it shows what it
+  has. Where somebody decides by it for good (who gets the clients of a person who leaves), call `refetch({ cancelRefetch: false })` on opening and wait for the answer.
 - `meta` written over shared options (`useQuery({ ...historyQuery, meta: { ownFailure: true } })`) takes `live` away in silence: spread the former one,
   `meta: { ...historyQuery.meta, ownFailure: true }`.
 - **`outside` is for an answer that is also made of what no message comes of**: a bank, another program, a file. The tables are heard as ever, but the answer is
