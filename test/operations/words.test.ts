@@ -17,7 +17,7 @@ const { createOperations } = await import('../../src/operations/index.ts')
 
 let database: OperationsTestDatabase
 beforeAll(async () => {
-  database = await openOperationsDatabase(86)
+  database = await openOperationsDatabase(184)
 })
 afterAll(() => database.close())
 
