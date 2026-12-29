@@ -103,6 +103,9 @@ import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
 - `UTable`: `table-fixed` does not hold widths under a grouped header, set them on the leaf columns. The background of pinned cells in the theme
   is translucent. `virtualize` is read once, on creation.
 - The package has already neutralized the mouse wheel over a number field: `disableWheelChange` and your own handlers are not needed.
+- `UInput` does not notice a `#trailing` slot that appears later (`<template v-if="query" #trailing>`): it leaves no room for it, and the typed words
+  run under the cross. Draw it always and give the cross `:class="{ invisible: !query }"`. A `v-if` inside the slot will not do either: an empty
+  slot shows the field's `icon` a second time.
 - The package makes `UTooltip` a narrow column. The text must be a phrase, not a paragraph: a long explanation belongs in `UPopover`, which also opens on tap.
   On a phone the tooltip does not appear at all, so show important things on the page.
 - `UToggleGroup`: a second click on the selected item clears the selection, and `required` does not change that. Where something is always selected, use
