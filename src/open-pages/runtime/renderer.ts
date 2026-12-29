@@ -67,6 +67,7 @@ const pages = new Map(
 )
 
 const LANGUAGE = languages?.detection && new RegExp(`(?:^|;)\\s*${languages.detection.cookie}=([^;]*)`, 'u')
+const familyOf = (language: string): string => language.split('-')[0]!
 /** The one the module will take in the tab: a page drawn in another would keep its attributes when the app starts over it. */
 function languageOf(headers: Headers): string {
   if (languages === undefined) return ''
@@ -74,10 +75,14 @@ function languageOf(headers: Headers): string {
   if (LANGUAGE === undefined) return first
   const chosen = LANGUAGE.exec(headers.get('cookie') ?? '')?.[1] ?? ''
   if (Object.hasOwn(each, chosen)) return chosen
-  const wanted = (headers.get('accept-language') ?? '').toLowerCase().matchAll(/(?<=^|,)\s*(?<name>[a-z]+)/gu)
-  for (const { groups } of wanted) {
-    const found = Object.keys(each).find((code) => each[code]!.language.toLowerCase().split('-')[0] === groups!.name)
-    if (found !== undefined) return found
+  /* As the module matches them: each language of the browser in turn, the exact one first, then any of the same family. */
+  const listed = Object.entries(each).map(([code, { language }]) => [code, language.toLowerCase()] as const)
+  for (const [wanted] of (headers.get('accept-language') ?? '').toLowerCase().matchAll(/(?<=^|,)\s*[a-z][\w-]*/gu)) {
+    const name = wanted.trim()
+    const found =
+      listed.find(([, language]) => language === name) ??
+      listed.find(([, language]) => familyOf(language) === familyOf(name))
+    if (found !== undefined) return found[0]
   }
   return detection?.fallback ?? first
 }
