@@ -1,6 +1,6 @@
 /* A portal that speaks several languages. `FIXTURE_LANGUAGES` lists them, empty: the same portal without the module. `FIXTURE_OPEN`: the server
-   draws the sign-in. The package goes before the module: the order in `modules` must not matter. */
-const { FIXTURE_LANGUAGES: listed = 'en,ru,es', FIXTURE_OPEN: isOpen } = process.env
+   draws the sign-in. `FIXTURE_DETECT`: how the module looks for the language of a person. The package goes before the module: the order in `modules` must not matter. */
+const { FIXTURE_LANGUAGES: listed = 'en,ru,es', FIXTURE_OPEN: isOpen, FIXTURE_DETECT: detect } = process.env
 const LOCALES = [
   { code: 'en', language: 'en-US', file: 'en.json' },
   { code: 'ru', language: 'ru-RU', file: 'ru.json' },
@@ -26,5 +26,12 @@ export default defineNuxtConfig({
     server: { bodyLimitsMb: { '/api/refuse': 1 } },
     ...(isOpen && { openPages: { '/auth/signin': 'form' } }),
   },
-  ...(locales.length > 0 && { i18n: { strategy: 'no_prefix', defaultLocale: locales[0]!.code, locales } }),
+  ...(locales.length > 0 && {
+    i18n: {
+      strategy: 'no_prefix',
+      defaultLocale: locales[0]!.code,
+      locales,
+      ...(detect && { detectBrowserLanguage: JSON.parse(detect) }),
+    },
+  }),
 })

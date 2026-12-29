@@ -10,6 +10,9 @@ const { data } = useQuery({
 /* The test names the refusal: `ask('own')`. */
 onMounted(() => {
   Object.assign(window, {
+    fail(text: string) {
+      refused.value = new Error(text)
+    },
     async ask(what: string, bytes = 0) {
       refused.value = undefined
       await $fetch(`/api/refuse?what=${what}`, { method: 'POST', body: 'x'.repeat(bytes) }).catch((error: unknown) => {

@@ -10,6 +10,15 @@ const REFUSALS: Record<string, () => unknown> = {
   forbidden: () => forbiddenAppError(),
   /* Of the project: marked, in its own words and in whatever language. */
   own: () => conflictAppError('Der Name ist vergeben'),
+  /* Of the project, under a code of ours. */
+  borrowed: () => createAppError({ statusCode: 409, message: 'Reload the route sheet', code: 'STALE_RECORD' }),
+  damaged: () =>
+    createAppError({
+      statusCode: 422,
+      message: 'the server says it in the default language',
+      code: 'UPLOAD_DAMAGED',
+      details: { name: 'a.pdf', formats: ['PNG', 'PDF'] },
+    }),
   coded: () => createAppError({ statusCode: 409, message: 'Truck 7 is taken', code: 'TRUCK_TAKEN' }),
   /* Technical: nobody has marked them. */
   unmarked: () => new HTTPError({ status: 409, message: 'relation "orders" does not exist' }),

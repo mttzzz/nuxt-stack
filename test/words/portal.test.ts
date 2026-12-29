@@ -5,6 +5,9 @@ import { join } from 'node:path'
 import type { Browser, BrowserContext, Page } from 'playwright-core'
 
 import { PAGE_UNREACHABLE_EVENT } from '../../src/deploy-guard/events.ts'
+import { failures, version } from '../../src/test/inspect/steps/failures.ts'
+import { WINDOWS } from '../../src/test/inspect/visit.ts'
+import { openWindow } from '../../src/test/inspect/window.ts'
 import { engines } from '../errors/helpers/browsers.ts'
 import { type Portal, startPortal } from './portal.ts'
 
@@ -14,18 +17,30 @@ setDefaultTimeout(120_000)
 /* The functions of the fixture's first page. */
 declare const ask: (what: string, bytes?: number) => Promise<void>
 declare const reread: () => Promise<void>
+declare const fail: (text: string) => void
+/* Of its form. */
+declare const colleague: (phone: string) => void
+declare const upload: () => Promise<void>
+declare const refuse: (what: string) => Promise<void>
 
 let portal: Portal
 let open: Portal
 let english: Portal
+let guessing: Portal
+let russian: Portal
 beforeAll(async () => {
-  ;[portal, open, english] = await Promise.all([
+  ;[portal, open, english, guessing, russian] = await Promise.all([
     startPortal('en,ru,es'),
     startPortal('en,ru,es', { FIXTURE_OPEN: '1' }),
     startPortal('en'),
+    startPortal('en,ru,es', {
+      FIXTURE_OPEN: '1',
+      FIXTURE_DETECT: JSON.stringify({ useCookie: false, fallbackLocale: 'es' }),
+    }),
+    startPortal(''),
   ])
-}, 300_000)
-afterAll(() => Promise.all([portal, open, english].map((one) => one?.stop())))
+}, 600_000)
+afterAll(() => Promise.all([portal, open, english, guessing, russian].map((one) => one?.stop())))
 
 async function scriptsOf({ dir }: Portal): Promise<string> {
   const assets = join(dir, '.output/public/_nuxt')
@@ -69,7 +84,7 @@ describe('the server', () => {
   })
 })
 
-describe.each(engines)('$name', ({ launch }) => {
+describe.each(engines)('$name', ({ name: engine, launch }) => {
   let browser: Browser
   let context: BrowserContext
   let page: Page
@@ -94,7 +109,9 @@ describe.each(engines)('$name', ({ launch }) => {
     })
   }
   const to = (language: string) => page.getByTestId(`to-${language}`).click()
-  const sees = (text: string) => page.getByText(text, { exact: true }).waitFor()
+  /** Whole, or as a part of the line with this `data-testid`. */
+  const sees = (text: string, line?: string) =>
+    (line === undefined ? page.getByText(text, { exact: true }) : page.getByTestId(line).getByText(text)).waitFor()
 
   test('the sign-in form follows a switch, a refusal on the screen too', async () => {
     await tab()
@@ -133,7 +150,7 @@ describe.each(engines)('$name', ({ launch }) => {
     await page.keyboard.press('Enter')
     await page
       .getByRole('alert')
-      .getByText('No tenemos este correo. Revise si hay un error o pida acceso al administrador')
+      .getByText('Este correo no está registrado. Revise si hay un error o pida acceso al administrador')
       .waitFor()
   })
 
@@ -150,8 +167,19 @@ describe.each(engines)('$name', ({ launch }) => {
     expect(await said('stale', 2 * 1024 * 1024)).toBe('La solicitud es demasiado grande: el servidor acepta hasta 1 MB')
     expect(await said('own')).toBe('Der Name ist vergeben')
     expect(await said('coded')).toBe('Truck 7 is taken')
+    expect(await said('borrowed')).toBe('Reload the route sheet')
+    expect(await said('damaged')).toBe('El archivo «a.pdf» está dañado o no es PNG o PDF')
     expect(await said('unmarked')).toBe('No se guardó')
     expect(await said('russian')).toBe('No se guardó')
+
+    /* Ours, thrown in the tab and marked by nobody. */
+    await page.evaluate(() => fail('This record already exists'))
+    await sees('Este registro ya existe')
+    await page.evaluate(() => fail('Truck is undefined'))
+    await sees('No se guardó')
+    await to('en')
+    expect(await said('stale', 2 * 1024 * 1024)).toBe('Too big, 1 MB at most')
+    await to('es')
 
     await page.route('**/api/refuse*', (route) => route.abort())
     expect(await said('own')).toBe('Sin conexión. Inténtelo de nuevo')
@@ -178,10 +206,115 @@ describe.each(engines)('$name', ({ launch }) => {
     isDown = true
     await page.evaluate(() => reread())
     await page.clock.runFor(1000)
-    await strip.getByText(/^Los datos no se actualizan\. Última vez: 02:05 p\.\s?m\.$/u).waitFor()
+    await strip.getByText(/^Los datos no se están actualizando\. Última actualización: 02:05 p\.\s?m\.$/u).waitFor()
     await to('en')
     await page.clock.runFor(1000)
     await strip.getByText(/^The data has not been updated since 02:05\sPM$/u).waitFor()
+  })
+
+  test('a list, its filters and its refusals follow the language, numbers and days too', async () => {
+    await tab()
+    await page.goto(`${portal.origin}/list?dayFrom=2026-12-01&milesMin=1234.5`)
+    await sees('Showing 50 of 12,363')
+    await sees('from 12/1/2026')
+    await sees('from 1,234.5')
+    await page.getByTestId('drivers').getByText('Couldn’t load the list|Try again').waitFor()
+    await page.getByRole('button', { name: 'Truck, ascending' }).waitFor()
+    await page.getByRole('checkbox', { name: 'Select row 1', exact: true }).click()
+    await page.getByText('Selected: 1').waitFor()
+
+    /* A dot stays a dot, and a comma is taken for one. */
+    await page.getByRole('button', { name: 'Miles from 1,234.5' }).click()
+    const from = page.getByRole('spinbutton', { name: 'From' })
+    await from.fill('')
+    await from.pressSequentially('2.5')
+    await page.getByRole('button', { name: 'Apply' }).click()
+    await sees('from 2.5')
+
+    await to('ru')
+    await sees('Показано 50 из 12 363')
+    await sees('от 01.12.2026')
+    await sees('от 2,5')
+    await page.getByTestId('drivers').getByText('Не удалось загрузить список|Повторить').waitFor()
+    await page.getByRole('button', { name: 'Truck, по возрастанию' }).waitFor()
+
+    await to('es')
+    await sees('Se muestran 50 de 12,363')
+    await sees('desde 1/12/2026')
+    await page.getByRole('button', { name: 'Miles desde 2.5' }).click()
+    expect(await page.getByRole('spinbutton', { name: 'Desde' }).inputValue()).toBe('2.5')
+    await page.keyboard.press('Escape')
+
+    /* The week of Mexico and of the States starts on Sunday, and the days are those of the zone. */
+    await page.getByRole('button', { name: 'Day desde 1/12/2026' }).click()
+    expect(await page.locator('[data-slot=headCell]').first().innerText()).toMatch(/^d/iu)
+    await page.getByRole('button', { name: 'Hoy', exact: true }).click()
+    const today = new Date(Date.now() + 14 * 3_600_000).toISOString().slice(0, 10)
+    await page.getByTestId('asked').getByText(`"dayFrom":"${today}","dayTo":"${today}"`).waitFor()
+
+    await page.goto(`${portal.origin}/list?state=free`)
+    await sees('No se encontró nada')
+    await page.getByRole('button', { name: 'Borrar la búsqueda y los filtros' }).waitFor()
+    await page.goto(`${portal.origin}/list?ready=true`)
+    await sees('Hay un error en esta búsqueda. Borre la búsqueda y los filtros.')
+    await to('en')
+    await sees('Something is wrong with this search. Clear the search and filters.')
+    expect(problems).toEqual([])
+  })
+
+  test('a disputed field, files and people', async () => {
+    await tab()
+    await page.goto(`${portal.origin}/edit`)
+    const failure = page.getByTestId('failure')
+    await page.getByLabel('Phone').fill('300')
+    await page.evaluate(() => colleague('200'))
+    await sees('New value: 200')
+    await page.getByRole('button', { name: 'Save' }).click()
+    /* Not the words of the code it borrows: reloading would lose what was typed. */
+    await failure.getByText(/^Someone changed the same fields .* save again to keep yours\.$/u).waitFor()
+    await sees('You can’t block yourself', 'people')
+    await sees('The file “a.txt” won’t work here. Allowed: PNG or PDF', 'file')
+
+    await to('es')
+    await failure.getByText(/^Otra persona cambió los mismos campos/u).waitFor()
+    await page.getByRole('button', { name: 'Usar este' }).click()
+    await sees('El valor nuevo ya está en el campo')
+    await sees('No puede bloquearse a sí mismo', 'people')
+    await sees('El archivo «b.png» pesa más de 1 MB', 'file')
+    await page.getByRole('button', { name: 'Tema oscuro' }).waitFor()
+    await page.route('**/storage', (route) => route.abort())
+    await page.evaluate(() => upload())
+    await failure.getByText('El archivo «a.png» no se subió. Inténtelo de nuevo').waitFor()
+    expect(problems).toEqual([])
+  })
+
+  test('without the module all of it is in Russian', async () => {
+    await tab(undefined, russian)
+    await page.goto(`${russian.origin}/list?dayFrom=2026-12-01&milesMin=1234.5`)
+    await sees('Показано 50 из 12 363')
+    await sees('от 01.12.2026')
+    await sees('от 1 234,5')
+    await page.getByTestId('drivers').getByText('Не удалось загрузить список|Повторить').waitFor()
+    await page.getByRole('button', { name: 'Добавить фильтр' }).click()
+    await sees('да или нет')
+    await sees('Запоминать фильтры')
+    await page.goto(`${russian.origin}/edit`)
+    await page.getByLabel('Phone').fill('300')
+    await page.evaluate(() => colleague('200'))
+    await sees('Новый вариант: 200')
+    await page.getByRole('button', { name: 'Save' }).click()
+    await page
+      .getByTestId('failure')
+      .getByText(/^Пока вы правили, .* чтобы оставить свой\.$/u)
+      .waitFor()
+    await sees('Нельзя заблокировать себя', 'people')
+    await sees('Файл «a.txt» не подходит: нужен PNG или PDF', 'file')
+    await page.evaluate(() => refuse('damaged'))
+    await page.getByTestId('failure').getByText('the server says it in the default language').waitFor()
+    await page.goto(`${russian.origin}/auth/signin`)
+    await page.getByLabel('Электронная почта', { exact: true }).fill('user@example.com')
+    await page.getByRole('button', { name: 'Получить код', disabled: false }).waitFor()
+    expect(problems).toEqual([])
   })
 
   test('a new version: the words are the project’s, a page that did not open is ours', async () => {
@@ -210,6 +343,58 @@ describe.each(engines)('$name', ({ launch }) => {
     await page.goto(`${portal.origin}/salaries`)
     await sees('403: Ask Ann for access')
   })
+
+  test.if(engine === 'chromium').each(['en', 'es'])(
+    'the inspection hears the words of the page: %s',
+    async (language) => {
+      await tab()
+      const window = await openWindow(browser, {
+        origin: portal.origin,
+        foreign: /^https?:\/\/(?!127\.0\.0\.1)/u,
+        ...WINDOWS['телефон с часами'],
+        session: {
+          cookies: [
+            {
+              name: 'i18n_redirected',
+              value: language,
+              domain: '127.0.0.1',
+              path: '/',
+              expires: -1,
+              httpOnly: false,
+              secure: false,
+              sameSite: 'Lax',
+            },
+          ],
+          origins: [],
+        },
+      })
+      try {
+        await window.open('/')
+        expect(await failures(window, '/')).toEqual([])
+        window.faults = {}
+        await window.open('/')
+        expect(await version(window)).toBeDefined()
+
+        /* Marked as `createAppError` or Better Auth does it, a text is for a person; the third one nobody has marked. */
+        const faults = [{ data: { code: 'BUSY' } }, { code: 'BUSY' }, {}].map((mark, index) => ({
+          ...mark,
+          message: `Truck ${String(index)} is busy`,
+        }))
+        for (const json of faults) {
+          await window.page.route('**/api/busy', (route) => route.fulfill({ status: 400, json }))
+          await window.page.evaluate(async (text) => {
+            await fetch('/api/busy')
+            document.body.insertAdjacentHTML('beforeend', `<p role="alert">${text}</p>`)
+          }, json.message)
+        }
+        await Bun.sleep(200)
+        const unmarked = (await window.call('measure', 'open')).filter(({ rule }) => rule === 'текст сервера без метки')
+        expect(unmarked.map(({ what }) => what)).toEqual(['Truck 2 is busy'])
+      } finally {
+        await window.page.context().close()
+      }
+    },
+  )
 
   describe('before the app starts', () => {
     const LOADING = [
@@ -254,23 +439,26 @@ describe.each(engines)('$name', ({ launch }) => {
   })
 
   describe('sign-in as ready HTML', () => {
-    test.each([
+    test.each<[string | undefined, string, string, string, (() => Portal)?]>([
       [undefined, 'en-US', 'Get a code', 'Email'],
       ['es', 'en-US', 'Obtener un código', 'Correo electrónico'],
       ['de', 'en-US', 'Get a code', 'Email'],
       /* The first visit: the module takes the browser's language, and the page has to be drawn in it. */
       [undefined, 'ru-RU', 'Получить код', 'Электронная почта'],
       [undefined, 'fr-FR', 'Get a code', 'Email'],
-    ])('cookie %s, browser %s', async (language, locale, button, field) => {
+      /* A choice that is not kept is still looked for, and `fallbackLocale` goes before the default. */
+      [undefined, 'ru-RU', 'Получить код', 'Электронная почта', () => guessing],
+      [undefined, 'fr-FR', 'Obtener un código', 'Correo electrónico', () => guessing],
+    ])('cookie %s, browser %s', async (language, locale, button, field, at = () => open) => {
       const headers = {
         accept: 'text/html',
         'accept-language': `${locale},de;q=0.5`,
         ...(language !== undefined && { cookie: `i18n_redirected=${language}` }),
       }
-      const html = await (await fetch(`${open.origin}/auth/signin`, { headers })).text()
+      const html = await (await fetch(`${at().origin}/auth/signin`, { headers })).text()
       expect(html).toContain(button)
-      await tab(language, open, locale)
-      await page.goto(`${open.origin}/auth/signin`)
+      await tab(language, at(), locale)
+      await page.goto(`${at().origin}/auth/signin`)
       /* The light over the title comes with the app: from here on the page is the tab's own. */
       await page.locator('.shine').waitFor()
       await page.getByRole('button', { name: button }).waitFor()

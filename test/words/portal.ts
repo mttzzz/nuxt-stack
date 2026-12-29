@@ -12,7 +12,7 @@ export interface Portal {
 export async function startPortal(languages: string, env: Record<string, string> = {}): Promise<Portal> {
   const dir = await installFixture({
     fixture: join(import.meta.dir, 'fixtures/app'),
-    project: ['@iconify-json', '@nuxt', '@nuxtjs', '@tanstack', 'tailwindcss'],
+    project: ['@iconify-json', '@internationalized', '@nuxt', '@nuxtjs', '@tanstack', 'tailwindcss'],
   })
   await buildFixture(dir, { FIXTURE_LANGUAGES: languages, ...env })
   const server = spawnServer(dir, {})
