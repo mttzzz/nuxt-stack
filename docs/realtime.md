@@ -286,6 +286,8 @@ screens show, not who hears them. So the code that changes a right or ends a ses
   - What goes to `all`, an open record and a loss concern it as ever. A circle the person is not in (a mistake, a right just taken away) counts as the plain name,
     and the log of the browser says so once.
   - Not worth it where the person is in one or two circles, or the page shows what comes through all of his: the plain name cannot be wrong.
+- **A page over all circles wants an `every`:** a month of everybody's tasks hears of every task of the portal, and nine of ten changes are not on it. Those reads
+  bring nothing (204) but are still made: with `every: 5` half as many as without, and a person does not see the difference in a month's overview.
 - Copy a row into a form when it opens (`useEditForm`), never `v-model` on query data: the next read replaces it.
 
 **When it is read again:** at once after a quiet time. Under a stream of changes a query rests between two reads as long as the pod says with each answer
