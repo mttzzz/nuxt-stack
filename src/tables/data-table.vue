@@ -33,14 +33,7 @@ import { usePlace } from './place.ts'
 defineOptions({ inheritAttrs: false })
 
 /* What each prop means is in data-table.d.vue.ts. */
-const {
-  list,
-  columns,
-  caption,
-  empty = say.empty,
-  to,
-  onOpen,
-} = defineProps<{
+const { list, columns, caption, empty, to, onOpen } = defineProps<{
   list: List<Row>
   columns: DataTableColumn<Row>[]
   caption?: string
@@ -325,7 +318,7 @@ function preload(_: Event, row: TableRow<Row> | null): void {
               variant="naked"
               size="sm"
               :icon="EmptyListIcon"
-              :title="empty"
+              :title="empty ?? say.empty"
             />
           </slot>
         </template>
