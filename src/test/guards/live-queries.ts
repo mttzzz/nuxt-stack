@@ -78,7 +78,15 @@ function problemsOf(source: Source, open: number, names: ReadonlySet<string>): s
   if (!live.text.startsWith('[')) return []
 
   const problems = partsOf(source, live.start).flatMap(({ start, text }) => {
-    const name = literal(text.startsWith('[') ? (partsOf(source, start)[0]?.text ?? '') : text)
+    let named = text
+    if (text.startsWith('[')) named = partsOf(source, start)[0]?.text ?? ''
+    else if (text.startsWith('{') && !text.includes('...')) {
+      const table = valueOf(source, start, 'table')
+      if (!table || !valueOf(source, start, 'of'))
+        return [`${text} is no table, no row and no { table: 'orders', of: 'group/…' }`]
+      named = table.text
+    }
+    const name = literal(named)
     return name === undefined || names.has(name)
       ? []
       : [`${name} tells nobody of its changes: no watch(${name}, …) and no such topic`]

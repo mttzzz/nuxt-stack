@@ -253,8 +253,10 @@ export function defineLiveRead<
     slotsOf: (key) => slotsOf(isDear(key)),
   })
 
-  async function letIn(event: H3Event, query: Query): Promise<Item> {
+  /** `known`: the parameters, when they are parsed already. Whoever may not read learns nothing of what they have to be. */
+  async function letIn(event: H3Event, known?: Query): Promise<Item> {
     const { user, session } = (await (access === 'signed-in' ? authenticate(event) : protect(event, access))).context
+    const query = known ?? parsed(event, parser)
     const visitor = options.pushedOn ? visitorOfPushed(user, session) : { user, session, query }
     /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the default of the type */
     const scope = scopeOf ? scopeOf(visitor) : (`user/${user.id}` as Scope)
@@ -265,31 +267,25 @@ export function defineLiveRead<
   const keyFor = ({ scope }: Item, event: H3Event): string => `${options.readMany ? 'each' : scope} ${keyOf(event.url)}`
 
   /* Who asks is found out before the run, for the scope, and again after it: a read may wait for seconds, and a right may be gone by then. */
-  async function answerCrowd(
-    event: H3Event,
-    query: Query,
-  ): Promise<ReturnType<AnswerOf> & { key: string; asked: Item }> {
+  async function answerCrowd(event: H3Event): Promise<ReturnType<AnswerOf> & { key: string; asked: Item }> {
     /* The line of the marks has just asked, or the run before. */
     if (!isSessionKnown(event)) await renewSession(event)
     for (let left = TRIES; left > 0; left -= 1) {
       /* oxlint-disable no-await-in-loop -- one after another on purpose */
-      const asked = await letIn(event, query)
+      const asked = await letIn(event)
       const key = keyFor(asked, event)
       const { answerOf } = await crowd(key, asked)
       await renewSession(event)
       await breathe()
-      const allowed = await letIn(event, query)
+      const allowed = await letIn(event, asked.query)
       /* oxlint-enable no-await-in-loop */
       if (allowed.scope === asked.scope) return { ...answerOf(allowed), key, asked: allowed }
     }
     throw createAppError({ statusCode: 503, message: 'Права меняются прямо сейчас, попробуйте ещё раз' })
   }
 
-  async function answerPerson(
-    event: H3Event,
-    query: Query,
-  ): Promise<ReturnType<AnswerOf> & { key: string; asked: Item }> {
-    const asked = await letIn(event, query)
+  async function answerPerson(event: H3Event): Promise<ReturnType<AnswerOf> & { key: string; asked: Item }> {
+    const asked = await letIn(event)
     const key = keyFor(asked, event)
     const { answerOf } = await personal(key, asked)
     return { ...answerOf(asked), key, asked }
@@ -301,9 +297,9 @@ export function defineLiveRead<
   }
 
   /** A pass for the channel, to join it or to stay: whoever would be let in to the answer gets one. The query does not run for it. */
-  async function answerPass(event: H3Event, query: Query, item: string, tables: readonly string[]): Promise<Response> {
+  async function answerPass(event: H3Event, item: string, tables: readonly string[]): Promise<Response> {
     await renewSession(event)
-    const asked = await letIn(event, query)
+    const asked = await letIn(event)
     const seconds = { seconds: STAY_SECONDS, joinSeconds: JOIN_SECONDS }
     const pass = await passFor(asked.user.id, item, pushedOf(event, asked, tables), seconds)
     return new Response(null, { status: 204, headers: pass === undefined ? {} : { [JOIN_HEADER]: pass } })
@@ -312,16 +308,14 @@ export function defineLiveRead<
   return defineHandler((event) =>
     refuseUnstorable(event, async () => {
       givePlaceBack(event)
-      const query = parsed(event, parser)
       const { pushedOn } = options
       const wanted = event.req.headers.get(JOIN_HEADER)
       if (pushedOn && wanted !== null) {
         /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- no answer but a pass, and only `client/index.ts` asks so */
-        return (await answerPass(event, query, wanted, pushedOn)) as unknown as Shared & Own
+        return (await answerPass(event, wanted, pushedOn)) as unknown as Shared & Own
       }
       const { key, asked, answer, state } = await (event.req.headers.has(REREAD_HEADER) ? answerCrowd : answerPerson)(
         event,
-        query,
       )
       noteReader(key, event.context.user!.id)
       event.res.headers.append('server-timing', timingOf(key, true))

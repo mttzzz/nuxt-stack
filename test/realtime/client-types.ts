@@ -46,6 +46,15 @@ export function compiled(take: (text: string) => void): void {
   const read = { queryKey: ['a'], queryFn: () => 1 }
   queryOptions({ ...read, meta: { live: ['claims', ['users', '7']], every: 5, ownFailure: true } })
   queryOptions({ ...read, meta: { live: 'changes with a release' } })
+  const place = String(7)
+  queryOptions({ ...read, meta: { live: [{ table: 'tasks', of: `group/salon-${place}` }, 'users'] } })
+  queryOptions({ ...read, meta: { live: [{ table: 'tasks', of: ['group/a', 'user/7'] }] } })
+  // @ts-expect-error no circle, `group/…`
+  queryOptions({ ...read, meta: { live: [{ table: 'tasks', of: 'salon-88' }] } })
+  // @ts-expect-error everybody hears of an open record by its row, `['tasks', id]`
+  queryOptions({ ...read, meta: { live: [{ table: 'tasks', of: 'item/tasks/7' }] } })
+  // @ts-expect-error through whose circle
+  queryOptions({ ...read, meta: { live: [{ table: 'tasks' }] } })
   // @ts-expect-error a table is a word
   queryOptions({ ...read, meta: { live: [7] } })
 }

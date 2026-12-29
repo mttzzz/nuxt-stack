@@ -29,4 +29,9 @@ export const tasks = pgTable('tasks', {
 })
 export const teams = pgTable('teams', { person: text().notNull(), team: text().notNull() })
 export const drafts = pgTable('drafts', { id: integer().primaryKey(), title: text().notNull() })
+export const visits = pgTable('visits', {
+  id: integer().primaryKey(),
+  office: text().notNull(),
+  title: text().notNull(),
+})
 export const auditLog = pgTable('audit', { id: integer().primaryKey(), line: text().notNull() })

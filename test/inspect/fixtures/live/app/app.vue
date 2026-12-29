@@ -14,5 +14,20 @@
 </template>
 
 <script setup lang="ts">
-const pages = ['/', '/claims', '/claims/1', '/overview', '/partners', '/paid', '/tasks', '/teams', '/drafts', '/people']
+const pages = [
+  '/',
+  '/claims',
+  '/claims/1',
+  '/overview',
+  '/partners',
+  '/paid',
+  '/tasks',
+  '/teams',
+  '/drafts',
+  '/people',
+  '/offices/north',
+  '/offices/south',
+  '/offices/west',
+  '/offices/wrong',
+]
 </script>

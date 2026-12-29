@@ -1,10 +1,13 @@
 import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 
 import type { QueryClient } from '@tanstack/vue-query'
+import { integer, pgTable, varchar } from 'drizzle-orm/pg-core'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
 
+import { defineTables, watch } from '../../src/realtime/changes/index.ts'
+import { mergeChanges } from '../../src/realtime/changes/merge.ts'
 import { differenceOf, printOf, stateOf } from '../../src/realtime/difference.ts'
-import { type Circle, PUSH } from '../../src/realtime/protocol.ts'
+import { type Circle, type Frame, PUSH } from '../../src/realtime/protocol.ts'
 import { sumsOf } from '../../src/realtime/sums.ts'
 import { engines } from '../errors/helpers/browsers.ts'
 import { type Stand, startStand, until } from './client-stand.ts'
@@ -299,6 +302,74 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await stand.publish(tab.circle, { t: 'shifts', d: { group: 'b' } })
       await tab.page.getByText('a,b', { exact: true }).waitFor()
       await until(async () => names(await tab.reads()).join() === 'shifts', 'и запрос перечитан')
+    })
+  })
+
+  describe('a query that says through whose circle its rows come', () => {
+    let people = 0
+    const openPlaces = () => open({ user: `places-${engine}-${String((people += 1))}`, path: '/places?seeded' })
+    const change = (...to: Circle[]) => stand.publish(to, { t: 'tasks', d: { ids: ['1'] } })
+
+    test('a message through another circle does not concern it; through its own, `all` and an open record it does', async () => {
+      const tab = await openPlaces()
+      const after = async (...to: Circle[]) => names(await readsAfter(tab, () => change(...to)))
+      expect(await after('group/north')).toEqual(['any', 'both', 'lost', 'north'])
+      expect(await after('group/south')).toEqual(['any', 'both', 'lost', 'south'])
+      expect(await after(tab.circle)).toEqual(['any', 'lost'])
+      expect(await after('all')).toEqual(['any', 'both', 'lost', 'north', 'south'])
+      expect(await after('item/tasks/7')).toEqual(['any', 'both', 'lost', 'north', 'south'])
+      /* The circle nobody has given to the person: the page renews itself, and one word says why so often. */
+      expect(tab.problems).toEqual([expect.stringContaining('group/elsewhere')])
+    })
+
+    test('a row that goes from one circle to the other is told to both sides', async () => {
+      const tasks = pgTable('tasks', { id: integer().primaryKey(), place: varchar().notNull() })
+      const tables = defineTables({ tasks: watch(tasks, ['id', 'place'], ({ place }) => [`group/${place}`]) })
+      /* What the trigger writes of such an update: the row as it was and as it is. */
+      const rows = [
+        { id: 1, place: 'north' },
+        { id: 1, place: 'south' },
+      ]
+      const fail = (...why: unknown[]) => {
+        throw new Error(why.join(' '))
+      }
+      const messages = mergeChanges(tables, [['tasks', rows]], fail, fail)
+      const tab = await openPlaces()
+      expect(names(await readsAfter(tab, () => stand.call('publish', { messages })))).toEqual([
+        'any',
+        'both',
+        'lost',
+        'north',
+        'south',
+      ])
+    })
+
+    test('a loss of its circle concerns it, a loss of another does not', async () => {
+      const tab = await openPlaces()
+      const after = async (to: Circle) => names(await readsAfter(tab, () => stand.publish(to, { t: '@resync' })))
+      expect(await after('group/north')).toEqual(['any', 'both', 'lost', 'north'])
+      expect(await after('all')).toEqual(['any', 'both', 'lost', 'north', 'south'])
+    })
+
+    test('a mark told to a list of circles comes to the query of each, and once to the others', async () => {
+      const tab = await openPlaces()
+      const tell = (...to: Circle[]) =>
+        stand.publish(to, { t: 'shifts', d: { group: 'a' }, i: to.join() } satisfies Frame)
+      expect(names(await readsAfter(tab, () => tell('group/north', 'group/south')))).toEqual(['any', 'north', 'south'])
+      expect(names(await readsAfter(tab, () => tell(tab.circle, 'group/south')))).toEqual(['any', 'south'])
+    })
+
+    test('its circle is taken from the person: from then on any row concerns it', async () => {
+      const tab = await openPlaces()
+      const left = await readsAfter(tab, () => stand.call('move', { user: tab.user, join: [], leave: ['group/south'] }))
+      expect(names(left)).toEqual(['any', 'both', 'lost', 'north', 'south'])
+      expect(names(await readsAfter(tab, () => change('group/north')))).toEqual([
+        'any',
+        'both',
+        'lost',
+        'north',
+        'south',
+      ])
     })
   })
 

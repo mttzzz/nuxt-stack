@@ -1,11 +1,13 @@
 import type { Query, QueryMeta } from '@tanstack/vue-query'
 
-import type { Live } from '../types.ts'
+import { isHeardThrough, isThrough, tableOf, type Way } from '../through.ts'
+import type { Live, LivePart } from '../types.ts'
 
 declare module '@tanstack/vue-query' {
   interface Register {
     queryMeta: {
-      /** The tables the answer is made of (all that the endpoint reads), or a sentence saying why it is not live. */
+      /** The tables the answer is made of (all that the endpoint reads), or a sentence saying why it is not live. `{ table, of }`: only rows
+       *  that come through these circles. */
       live?: Live
       /** With `live`: a change is read again not more often than once in so many seconds. */
       every?: number
@@ -24,18 +26,28 @@ export const isLive = (meta: QueryMeta | undefined): boolean => Array.isArray(me
 
 export const isLiveQuery = (query: Query): boolean => metasOf(query).some(isLive)
 
-const partsOf = (query: Query): Exclude<Live, string>[number][] =>
+const partsOf = (query: Query): LivePart[] =>
   metasOf(query).flatMap((meta) => (typeof meta?.live === 'object' ? meta.live : []))
 
-/** Is the answer made of the table, or of one of its changed rows? Without `ids` any row may have changed. */
-export const isMadeOf = (query: Query, table: string, ids?: readonly string[]): boolean =>
-  partsOf(query).some((part) =>
-    typeof part === 'string' ? part === table : part[0] === table && (ids === undefined || ids.includes(part[1])),
+/** Is the answer made of the table, or of one of its changed rows? Without `ids` any row may have changed, without `way` it has come through
+ *  any circle. */
+export const isMadeOf = (query: Query, table: string, ids?: readonly string[], way?: Way): boolean =>
+  partsOf(query).some(
+    (part) =>
+      tableOf(part) === table &&
+      (typeof part === 'string' || isThrough(part) || ids === undefined || ids.includes(part[1])) &&
+      (way === undefined || isHeardThrough(part, way)),
   )
+
+/** Something was lost on this way, whatever table it was of. */
+export function isLostWith(query: Query, way: Way): boolean {
+  const parts = partsOf(query)
+  return isLiveQuery(query) && (parts.length === 0 || parts.some((part) => isHeardThrough(part, way)))
+}
 
 /** Does it name this very row? */
 export const isOfRow = (query: Query, table: string, id: string): boolean =>
-  partsOf(query).some((part) => typeof part !== 'string' && part[0] === table && part[1] === id)
+  partsOf(query).some((part) => typeof part !== 'string' && !isThrough(part) && part[0] === table && part[1] === id)
 
 /** The wish of the project, in ms. */
 export const pauseOf = (query: Query): number =>

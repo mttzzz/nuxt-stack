@@ -9,7 +9,7 @@ import { tables as telegramTables } from '../../telegram/link/live.ts'
 import { tables as voiceTables } from '../../voice/live.ts'
 import { LOG, READER, SCHEMA_NAME, SERVER } from './schema.ts'
 import { type Tables, type Watched, watchedOf } from './tables.ts'
-import { addressOf, bodyOf, createFunction, functionOf, TRIGGERS } from './triggers.ts'
+import { addressOf, bodyOf, createFunction, functionOf, quoted, TRIGGERS } from './triggers.ts'
 
 const INSTALL = `
   create schema ${SCHEMA_NAME};
@@ -104,8 +104,9 @@ async function partsOf(client: postgres.Sql): Promise<[string, Watched][]> {
 
 /**
  * Migrator step: brings the triggers of the watched tables to `tables`, the same list as in `defineRealtime`; without a difference it
- * changes nothing and says nothing. The tables of `/voice` and `/telegram/link` join it by themselves. `appRole` is the role of the pods when it is not the migrator's. Whoever else writes into a watched
- * table needs no rights here: the triggers act for the migrator.
+ * changes nothing and says nothing. The tables of `/voice` and `/telegram/link` join it by themselves. `appRole` is the role of the pods when
+ * it is not the migrator's. Whoever else writes into a watched table needs no rights here: the triggers act for the migrator. A table of
+ * another owner is watched with his `grant trigger`, and nothing here takes more than that.
  */
 export function realtimeSchema({ tables = {}, appRole }: { tables?: Tables; appRole?: string } = {}): MigrationStep {
   return {
@@ -127,6 +128,59 @@ export function realtimeSchema({ tables = {}, appRole }: { tables?: Tables; appR
       const functions = await client<Array<{ name: string; body: string }>>`
         select proname as name, prosrc as body from pg_proc where pronamespace = ${SCHEMA_NAME}::regnamespace`
       const bodies = new Map(functions.map(({ name, body }) => [name, body]))
+      const triggers = await client<
+        Array<{ trigger: string; address: string; name: string; tab: string; on: boolean }>
+      >`
+        select tgname as trigger, tgrelid::regclass::text as address, proname as name, tgrelid::text as tab,
+          tgenabled = 'O' as on
+        from pg_trigger join pg_proc on pg_proc.oid = tgfoid
+        where pronamespace = ${SCHEMA_NAME}::regnamespace`
+      const ids = await client<Array<{ name: string; tab: string; may: boolean; me: string }>>`
+        select name, to_regclass(address)::oid::text as tab, has_table_privilege(to_regclass(address), 'trigger') as may,
+          current_user::text as me
+        from unnest(${watched.map(([name]) => name)}::text[], ${watched.map(([, entry]) => addressOf(entry.table))}::text[])
+          as wanted (name, address)`
+      const tabOf = new Map(ids.map(({ name, tab }) => [name, tab]))
+
+      const kept = new Set(tabOf.values())
+      const left = triggers.filter(({ tab }) => !kept.has(tab))
+      /* Not of this list at all: another application of the same database, and not ours to remove. */
+      const strange = new Map(
+        left.filter(({ name }) => !Object.hasOwn(tables, name)).map((has) => [has.name, has.address]),
+      )
+      /* A name may have gone to another table: its function is made anew then. */
+      const over = Map.groupBy(
+        left.filter(({ name }) => !strange.has(name)),
+        ({ name }) => name,
+      )
+      const unwatched = watched.flatMap(([name, entry]) => {
+        const missing = TRIGGERS.filter(
+          (wanted) =>
+            over.has(name) ||
+            !triggers.some(
+              (has) => has.on && has.trigger === wanted.name && has.name === name && has.tab === tabOf.get(name),
+            ),
+        )
+        return missing.length === 0 ? [] : [{ name, address: addressOf(entry.table), missing }]
+      })
+      const refused = unwatched.flatMap(({ name, address }) => {
+        const { may, me = '' } = ids.find((one) => one.name === name) ?? {}
+        return may === true ? [] : [`  grant trigger on ${address} to ${quoted(me)}`]
+      })
+      if (refused.length > 0) {
+        throw new Error(
+          `no right to put triggers on these tables; it is for their owner to say:\n${refused.join('\n')}`,
+        )
+      }
+
+      for (const [name, own] of over) {
+        /* With its triggers: to drop one of them by itself takes the owner of the table, who may be another. */
+        // oxlint-disable-next-line no-await-in-loop -- one after another on purpose
+        await patiently(client, [`drop function ${functionOf(name)}() cascade`])
+        bodies.delete(name)
+        for (const address of new Set(own.map((has) => has.address))) log(`${address} is not watched any more`)
+      }
+
       const stale = watched
         .map(([name, entry]) => ({ name, body: bodyOf(name, entry) }))
         .filter(({ name, body }) => bodies.get(name) !== body)
@@ -135,57 +189,20 @@ export function realtimeSchema({ tables = {}, appRole }: { tables?: Tables; appR
         log(`functions: ${stale.map(({ name }) => name).join(', ')}`)
       }
 
-      const triggers = await client<
-        Array<{ trigger: string; address: string; name: string; tab: string; on: boolean }>
-      >`
-        select tgname as trigger, tgrelid::regclass::text as address, proname as name, tgrelid::text as tab,
-          tgenabled = 'O' as on
-        from pg_trigger join pg_proc on pg_proc.oid = tgfoid
-        where pronamespace = ${SCHEMA_NAME}::regnamespace`
-      const ids = await client<Array<{ name: string; tab: string }>>`
-        select name, to_regclass(address)::oid::text as tab
-        from unnest(${watched.map(([name]) => name)}::text[], ${watched.map(([, entry]) => addressOf(entry.table))}::text[])
-          as wanted (name, address)`
-      const tabOf = new Map(ids.map(({ name, tab }) => [name, tab]))
-
       /* One table after another, each in a transaction of its own: no two tables are held at once. */
-      for (const [name, entry] of watched) {
-        const missing = TRIGGERS.filter(
-          (wanted) =>
-            !triggers.some(
-              (has) => has.on && has.trigger === wanted.name && has.name === name && has.tab === tabOf.get(name),
-            ),
-        )
-        if (missing.length === 0) continue
+      for (const { name, address, missing } of unwatched) {
         // oxlint-disable-next-line no-await-in-loop -- one after another on purpose
         await patiently(
           client,
-          missing.map((trigger) => trigger.create(name, addressOf(entry.table))),
+          missing.map((trigger) => trigger.create(name, address)),
         )
         log(`${name} is watched`)
       }
 
-      const kept = new Set(tabOf.values())
-      const left = triggers.filter(({ tab }) => !kept.has(tab))
-      /* Not of this list at all: another application of the same database, and not ours to remove. */
-      const strange = new Map(
-        left.filter(({ name }) => !Object.hasOwn(tables, name)).map((has) => [has.name, has.address]),
-      )
       for (const [name, address] of strange) {
         log(`${address} is watched as ${name}, a name this list does not have. If it is a table this application has given up:
   drop function ${functionOf(name)} cascade
 Another application needs a database of its own: the pods of both would take the changes from each other`)
-      }
-      for (const [address, own] of Map.groupBy(
-        left.filter(({ name }) => !strange.has(name)),
-        (has) => has.address,
-      )) {
-        // oxlint-disable-next-line no-await-in-loop -- one after another on purpose
-        await patiently(
-          client,
-          own.map(({ trigger }) => `drop trigger if exists ${trigger} on ${address}`),
-        )
-        log(`${address} is not watched any more`)
       }
       const unused = [...bodies.keys()].filter((name) => !tabOf.has(name) && !strange.has(name))
       if (unused.length > 0)

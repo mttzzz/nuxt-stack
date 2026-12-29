@@ -6,6 +6,9 @@ import { db } from './utils/db'
 export default defineRealtime({
   db,
   tables,
-  circles: ({ user }) => (user.id === 'admin' ? ['group/staff'] : []),
+  circles: ({ user }) => [
+    ...(['north', 'south', 'west'] as const).map((office) => `group/office-${office}` as const),
+    ...(user.id === 'admin' ? (['group/staff'] as const) : []),
+  ],
   items: { claims: () => true },
 })

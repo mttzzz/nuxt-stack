@@ -1,5 +1,7 @@
 /* What the code that runs on the page can do. Types only here: the project sees them too, and its check may lack the DOM. */
 
+import type { LivePart } from '../../../realtime/types.ts'
+
 /** One defect on the page. */
 export interface Finding {
   rule: string
@@ -44,7 +46,7 @@ export interface LiveRead {
   hash: string
   /** Its key as JSON. */
   key: string
-  live: (string | [table: string, id: string])[]
+  live: LivePart[]
   /** A message has marked it, and it will be read again. */
   isMarked: boolean
 }

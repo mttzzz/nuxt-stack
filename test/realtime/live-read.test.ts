@@ -15,7 +15,7 @@ import {
 } from '../../src/access/server/index.ts'
 import { listRead } from '../../src/lists/index.ts'
 import { createPostgresClient } from '../../src/postgres/client.ts'
-import { type Push, REREAD_HEADER, STATE_HEADER } from '../../src/realtime/protocol.ts'
+import { JOIN_HEADER, type Push, REREAD_HEADER, STATE_HEADER } from '../../src/realtime/protocol.ts'
 import { defineLiveRead, idIn, nameIn } from '../../src/realtime/read/index.ts'
 import { hear, startPushes, stopPushes } from '../../src/realtime/read/push.ts'
 import { startStats } from '../../src/realtime/stats.ts'
@@ -97,10 +97,15 @@ function serve(handler: Parameters<H3['get']>[1], suffix = '') {
   paths += 1
   const path = `/api/live-${String(paths)}`
   const app = new H3({ silent: true }).use(turns).get(path + suffix, handler)
-  return async (user: string, { isCaused = true, query = '', state = '' } = {}) => {
+  return async (user: string, { isCaused = true, query = '', state = '', join = '' } = {}) => {
     const response = await app.fetch(
       new Request(`http://app.example.com${path}${query}`, {
-        headers: { 'x-user': user, ...(isCaused && { [REREAD_HEADER]: '1' }), ...(state && { [STATE_HEADER]: state }) },
+        headers: {
+          'x-user': user,
+          ...(isCaused && { [REREAD_HEADER]: '1' }),
+          ...(state && { [STATE_HEADER]: state }),
+          ...(join && { [JOIN_HEADER]: join }),
+        },
       }),
     )
     return {
@@ -437,6 +442,35 @@ describe('parameters', () => {
     expect(gate.runs).toHaveLength(3)
     expect(await ask('anna', { query: '/x' })).toMatchObject({ status: 400, body: { data: { code: 'BAD_REQUEST' } } })
   })
+
+  test.each([true, false])(
+    'are nobody’s business who may not read: a click, a mark and a pass for the pushes, sessions read together: %p',
+    async (isTogether) => {
+      setReader(isTogether)
+      people.get('boris')!.permissions = []
+      let scopes = 0
+      const ask = serve(
+        defineLiveRead({
+          db,
+          access: view,
+          query: z.object({ team: z.string() }),
+          scope({ user }) {
+            scopes += 1
+            return teamOf(user)
+          },
+          pushedOn: ['rows'],
+          read: async () => ({ rows: [] }),
+        }),
+      )
+      for (const how of [{ isCaused: false }, {}, { join: '~query/group/north/12345678-x' }]) {
+        const [allowed, stranger, guest] = await Promise.all(['anna', 'boris', 'nobody'].map((name) => ask(name, how)))
+        expect([allowed!.status, stranger!.status, guest!.status]).toEqual([400, 403, 401])
+        expect(JSON.stringify(allowed!.body)).toContain('issues')
+        expect(JSON.stringify([stranger!.body, guest!.body])).not.toContain('issues')
+      }
+      expect(scopes).toBe(0)
+    },
+  )
 
   test('a list of the package needs the same options', async () => {
     const ask = serve(

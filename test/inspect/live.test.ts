@@ -82,7 +82,7 @@ async function inspect(options: InspectOptions = {}, cookie = ''): Promise<Repor
 }
 
 const data = async (): Promise<unknown> => {
-  const names = ['people', 'partners', 'claims', 'comments', 'payments', 'tasks', 'teams', 'drafts', 'audit']
+  const names = ['people', 'partners', 'claims', 'comments', 'payments', 'tasks', 'teams', 'drafts', 'visits', 'audit']
   /* When a row was last written is the business of the trigger of the project. */
   const rows = names.map(async (name) => [
     name,
@@ -103,6 +103,8 @@ const LIES = [
   'страница не узнаёт об изменении | * | people ← ["people"]: менеджер',
   /* A table of links, whose messages do not say which row it was: one's own is heard, another's is not. */
   'страница не узнаёт об изменении | * | teams ← ["teams"]: админ, менеджер',
+  /* The tab was told, but not through the circle the query names. */
+  'страница не узнаёт об изменении | * | visits ← ["offices","north?wrong"]: админ, менеджер',
   'страница услышала, но не перечитала | * | ["people"]: админ',
   /* A view, a join, a function. */
   'таблица не названа в live | * | comments ← ["overview"]: админ, менеджер',
@@ -126,12 +128,17 @@ describe('живые данные', () => {
       expect.arrayContaining([
         'живая страница читает таблицу без сообщений: audit ← ["claims"] — её читает GET /api/claims, а в defineTables о ней «nobody looks at it live»: изменится — страница не узнает; нужен watch',
         'страница не узнаёт об изменении: claims ← ["paid"] — изменилась строка claims 3, прибавилась такая же: ответ /api/paid уже другой, а вкладке не сказали',
+        expect.stringContaining(
+          'ответ /api/offices/north?wrong уже другой, но сказали о ней через group/office-north, а в live назван group/office-south',
+        ),
         'таблица не названа в live: payments ← ["paid"] — её читает GET /api/paid, функция paid: изменится — страница не узнает; впишите в meta.live',
       ]),
     )
     expect(report).toMatchObject({
       isComplete: true,
       notes: [
+        '["offices","south"]: назван круг group/office-closed, а человек не в нём — перечитывается от любой строки visits',
+        '["offices","west"]: ни одной из строк, взятых наугад, visits в ответе не видно, говорить о них и не надо',
         'drafts: на стенде нет ни одной строки, проверить нечем',
         '["tasks"]: названа people, а ответ её не читает — лишние перечитывания',
       ],

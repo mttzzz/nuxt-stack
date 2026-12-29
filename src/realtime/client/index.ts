@@ -21,12 +21,13 @@ import { isFields } from '../../errors/fields.ts'
 import { createLogger } from '../../sentry/runtime/client-logger.ts'
 import { type Circle, REREAD_HEADER, STATE_HEADER } from '../protocol.ts'
 import type { LabelsOf } from '../sums.ts'
+import type { Way } from '../through.ts'
 import type { RealtimePositions, Told } from '../types.ts'
 import type { Connection, createConnection } from './connection.ts'
 import { trustConnection } from './freshness.ts'
 import { createKept } from './kept.ts'
 import { isOverdue, type Life, type Phase, type Step, watchLife } from './life.ts'
-import { isLiveQuery, isMadeOf, isOfRow } from './live.ts'
+import { isLiveQuery, isLostWith, isMadeOf, isOfRow } from './live.ts'
 import { createPlace } from './place.ts'
 import { createProof, type Proof } from './proof.ts'
 import { createPushes, type Pushes } from './pushes.ts'
@@ -335,12 +336,32 @@ export function provideRealtime<Topics extends object = object>(
     queueMicrotask(judgeScreen)
   }
 
+  const strange = new Set<Circle>()
+  /** The circles of a connection are joined one after another, and what was missed comes in between: only later it is known where the tab is
+   *  not. */
+  function wayOf(circle: Circle, isMissed: boolean): Way {
+    return {
+      circle,
+      isIn(named) {
+        const isIn = proof?.isIn(named) === true
+        if (!isIn && !isMissed && !strange.has(named)) {
+          strange.add(named)
+          logger.warn(
+            `live names ${named}, and the person is not in it: the query is read again for any row of the table`,
+          )
+        }
+        return isIn
+      },
+    }
+  }
+
   const seen = new Set<string>()
   function receive(circle: Circle, frame: unknown, offset: number | undefined, isMissed: boolean): void {
     if (!isFields(frame) || typeof frame.t !== 'string') return
     const { t: topic, d: data, i: id } = frame
     proof?.heard(circle, offset)
     if (topic === '@pass') pushes?.clear()
+    const way = wayOf(circle, isMissed)
     const age = isMissed ? undefined : ageOf(frame.s)
     if (age !== undefined) sums.observe('fresh', age / 1000, 'heard')
     if (topic === '@resync') {
@@ -348,16 +369,21 @@ export function provideRealtime<Topics extends object = object>(
       if (typeof frame.within === 'number' && mended >= 0 && mended <= frame.within) return
       sums.count('losses', 1, 'told')
       pushes?.clear()
-      reading.mark(isLiveQuery, { isLoss: true })
+      reading.mark((query) => isLostWith(query, way), { isLoss: true })
       judgeScreen()
       return
     }
+    const ids = idsOf(data)
+    const handler = applied.get(topic)
     if (typeof id === 'string') {
-      if (seen.has(id)) return
+      if (seen.has(id)) {
+        /* Through another circle: a query that names this one has not been concerned until now. */
+        if (!handler) reading.mark((query) => isMadeOf(query, topic, ids, way))
+        return
+      }
       seen.add(id)
       if (seen.size > SEEN_MAX) seen.delete(seen.values().next().value!)
     }
-    const handler = applied.get(topic)
     if (handler) {
       /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the server sends what the common type of the topics says */
       attempt(topic, () => handler.apply?.(queries, data as never))
@@ -371,16 +397,15 @@ export function provideRealtime<Topics extends object = object>(
         if (name) void ringOnce(name, life?.isFirst() ?? true, sound)
         else sound()
       }
-      /* An answer that left the server before the message would put the former data over it. */
+      /* An answer that left the server before the message would put the former data over it, through whatever circle it has come. */
       reading.mark((query) => query.state.fetchStatus !== 'idle' && isMadeOf(query, topic))
       sums.count('marks', 1, 'applied')
     } else {
-      const ids = idsOf(data)
       const at = isFields(data) ? data.at : undefined
       sums.count(
         'marks',
         1,
-        reading.mark((query) => isMadeOf(query, topic, ids) && pushes?.hasSeen(query, topic, at) !== true, {
+        reading.mark((query) => isMadeOf(query, topic, ids, way) && pushes?.hasSeen(query, topic, at) !== true, {
           age,
           isPushed: (query) => pushes?.isAwaited(query, topic, at) === true,
         }),

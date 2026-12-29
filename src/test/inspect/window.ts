@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 import type { Browser, BrowserContext, BrowserContextOptions, Page, Route } from '@playwright/test'
 
-import { REREAD_HEADER } from '../../realtime/protocol.ts'
+import { type Circle, circleOf, REREAD_HEADER } from '../../realtime/protocol.ts'
 import type { Finding, PageApi } from './browser/api.ts'
 import { axeCode, browserCode, call } from './page.ts'
 import type { Photograph } from './pictures.ts'
@@ -53,9 +53,10 @@ export interface WindowOptions {
   isLive?: boolean
 }
 
-/** What a live window has heard of: a table, and which of its rows. */
+/** What a live window has heard of: a table, which of its rows, and through which circle. */
 export interface Heard {
   word: string
+  circle: Circle
   ids: readonly string[] | undefined
   /** Its place in the order of what the window has heard and what it has asked for because of that. */
   at: number
@@ -70,6 +71,8 @@ export interface InspectWindow {
   faults: Faults
   /** Messages about tables since the connection. */
   heard: Heard[]
+  /** The circles the server has joined the window to. */
+  circles: ReadonlySet<Circle>
   /** Reads a message has caused: the tab marks them so. A read for any other reason is not here. */
   caused: { url: string; at: number }[]
   /** The connection to the live messages is there. */
@@ -102,8 +105,8 @@ export interface InspectWindow {
 
 /* A line of the protocol of Centrifugo. */
 interface ServerFrame {
-  connect?: object
-  push?: { pub?: { data?: { t?: string; d?: { ids?: string[] } } } }
+  connect?: { subs?: Record<string, object> }
+  push?: { channel?: string; pub?: { data?: { t?: string; d?: { ids?: string[] } } } }
 }
 
 const REFUSAL = {
@@ -172,6 +175,7 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
   })
 
   const heard: Heard[] = []
+  const circles = new Set<Circle>()
   const caused: InspectWindow['caused'] = []
   let order = 0
   let isConnected = false
@@ -180,9 +184,19 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     socket.on('framereceived', ({ payload }) => {
       for (const line of String(payload).split('\n')) {
         const { connect, push }: ServerFrame = JSON.parse(line)
-        if (connect) isConnected = true
+        if (connect) {
+          isConnected = true
+          circles.clear()
+          for (const channel of Object.keys(connect.subs ?? {})) {
+            const joined = circleOf(channel)
+            if (joined !== undefined) circles.add(joined)
+          }
+        }
         const frame = push?.pub?.data
-        if (frame?.t !== undefined) heard.push({ word: frame.t, ids: frame.d?.ids, at: (order += 1) })
+        const circle = circleOf(push?.channel ?? '')
+        if (frame?.t !== undefined && circle !== undefined) {
+          heard.push({ word: frame.t, circle, ids: frame.d?.ids, at: (order += 1) })
+        }
       }
     })
     socket.on('close', () => {
@@ -254,6 +268,7 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     complaints,
     faults: {},
     heard,
+    circles,
     caused,
     isConnected: () => isConnected,
     ready,

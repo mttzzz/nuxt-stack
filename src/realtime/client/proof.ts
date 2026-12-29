@@ -19,6 +19,8 @@ export interface Proof {
   /** A message of the circle: where it stands. */
   heard: (circle: Circle, offset: number | undefined) => void
   left: (circle: Circle) => void
+  /** The server has joined the tab to it. */
+  isIn: (circle: Circle) => boolean
   /** Which history of the circle its numbers are of. */
   epochOf: (circle: Circle) => string | undefined
   seed: (positions: RealtimePositions) => void
@@ -102,6 +104,7 @@ export function createProof({ lost, judged }: ProofEvents, { now }: Clock = CLOC
       provenFrom = now()
       lost(true)
     },
+    isIn: (circle) => stands.has(circle),
     epochOf: (circle) => stands.get(circle)?.epoch,
     seed(positions) {
       /* Of two reads the first one is the older. */

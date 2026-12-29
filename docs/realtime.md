@@ -232,6 +232,13 @@ the drizzle table, the key in `defineTables` and the name in `meta.live`.
   change «any row» until the migrator step has run.
 - **Rows a pod keeps in memory:** `realtime.onRows('claims', (ids) => …)` on every pod, without `ids` when any row may have changed (so at the start). A read
   caused by a change waits for it; before another answer that must not be old, `await realtime.caughtUp()`.
+- **A table of another application** in the same database, whose owner is another role, is watched as any other. The owner gives the migrator's role the right:
+  `grant trigger on orders to my_portal` (and `grant usage on schema …` where it is not `public`); without it the step stops and names the grant.
+  - For the owner: `TRIGGER` lets the portal run code of its own **with the rights of whoever writes** to that table. Give it only to a portal you trust so far.
+  - What the package installs is `security definer`: it runs with the rights of the portal's migrator, sees the changed rows alone, and the owner's programs need no
+    right on its schema. Their writes do not fail because of it.
+  - Given up, it is let go with the same right, or without it if it has been taken away since. That application has no `stack.realtime` of its own
+    ([one for a database](#not-promised)).
 - A table given up stays in the list with a sentence (or `drop function nuxt_stack_realtime."claims" cascade`); the whole part goes by `drop schema … cascade`.
 - **The package's own parts.** `/voice` and `/telegram/link` are live once the portal has `stack.realtime` and the migrator has the step: not in `defineTables` or
   `circles`, and their `changed` is not needed. `/avatars` says nothing by itself: ``changed: (owner) => realtime.tell(`user/${owner}`, 'profile')``, with
@@ -259,16 +266,25 @@ screens show, not who hears them. So the code that changes a right or ends a ses
 
 ## Queries name their tables
 
-| `meta.live`                | The query is read again after                              |
-| -------------------------- | ---------------------------------------------------------- |
-| `['claims', 'partners']`   | any row of these tables that the tab hears of; a topic too |
-| `[['claims', id]]`         | this row (the id is a string)                              |
-| `'changes with a release'` | never: a sentence says why the query is not live           |
-| with `every: 300` beside   | the same, but not more often than once in 300 s            |
+| `meta.live`                                  | The query is read again after                                                          |
+| -------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `['claims', 'partners']`                     | any row of these tables that the tab hears of; a topic too                             |
+| `[['claims', id]]`                           | this row (the id is a string)                                                          |
+| `[{ table: 'tasks', of: 'group/salon-88' }]` | a row of the table the tab hears of through this circle, or one of a list; a topic too |
+| `'changes with a release'`                   | never: a sentence says why the query is not live                                       |
+| with `every: 300` beside                     | the same, but not more often than once in 300 s                                        |
 
 - **Name every table the endpoint reads**: joins, relations of `db.query`, permission checks, the tables of a view. What is not named stays old on the screen:
   while the connection is on and nothing was missed, a live query is read for no other reason. Only data older than ten minutes are asked for anew on return to the
   tab or when the page is opened again. Its `staleTime` and `refetchOnReturn` hold without a connection; `refetchOnMount: 'always'` and `staleTime: 'static'` stay.
+- **`of` is for a person in many circles on a page about one of them.** An operator is in 113 groups `group/salon-<id>` and looks at the calendar of one:
+  `['tasks']` reads it again for a change in any of them, every 2 or 3 s; `{ table: 'tasks', of: 'group/salon-88' }` for those of its own, some ten an hour. A row that
+  moves to another salon is told to both.
+  - It is a promise: `watch` tells that circle of **every** row the answer is made of, or the page stays old in silence (the inspection finds it). A page over several
+    circles names them all.
+  - What goes to `all`, an open record and a loss concern it as ever. A circle the person is not in (a mistake, a right just taken away) counts as the plain name,
+    and the log of the browser says so once.
+  - Not worth it where the person is in one or two circles, or the page shows what comes through all of his: the plain name cannot be wrong.
 - Copy a row into a form when it opens (`useEditForm`), never `v-model` on query data: the next read replaces it.
 
 **When it is read again:** at once after a quiet time. Under a stream of changes a query rests between two reads as long as the pod says with each answer
@@ -530,14 +546,14 @@ names the row, `['claims', id]`, is read again on joining, since the circle keep
 `nuxt-stack inspect` ([inspect.md](inspect.md)) ends by proving what `meta.live` says, by what each `GET /api/**` asks of the database, by rows it touches and by
 what the tab hears. Nothing is written for it; `--quick` skips it.
 
-| Finding                                       | Meaning                                                                                                       |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| «чтение не живое»                             | a query on the screen has no `meta.live`: neither tables nor a reason                                         |
-| «таблица не названа в live»                   | the endpoint reads a watched table (a join, a view, a sub-query, a function) that the query does not name     |
-| «живая страница читает таблицу без сообщений» | the endpoint of a live query reads a table that `defineTables` excuses with a sentence; the finding quotes it |
-| «страница не узнаёт об изменении»             | a changed row changes the answer to the person, and their tab was not told: the circles of `watch` miss them  |
-| «страница услышала, но не перечитала»         | the message came, and the query neither marked its data stale nor was read because of a message               |
-| «вкладка не слушает живые сообщения»          | `provideRealtime` is called on no page                                                                        |
+| Finding                                       | Meaning                                                                                                                                    |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| «чтение не живое»                             | a query on the screen has no `meta.live`: neither tables nor a reason                                                                      |
+| «таблица не названа в live»                   | the endpoint reads a watched table (a join, a view, a sub-query, a function) that the query does not name                                  |
+| «живая страница читает таблицу без сообщений» | the endpoint of a live query reads a table that `defineTables` excuses with a sentence; the finding quotes it                              |
+| «страница не узнаёт об изменении»             | a changed row changes the answer to the person, and their tab was not told: the circles of `watch` miss them, or `of` names another circle |
+| «страница услышала, но не перечитала»         | the message came, and the query neither marked its data stale nor was read because of a message                                            |
+| «вкладка не слушает живые сообщения»          | `provideRealtime` is called on no page                                                                                                     |
 
 Views count, and a killed inspection leaves no change behind. A busy machine makes it slower, not blinder: what could not be judged fails the run. Not seen: the first row of its kind, reads past postgres.js, SQL built with `execute` in a function.
 
@@ -565,23 +581,23 @@ Views count, and a killed inspection leaves no change behind. A busy machine mak
   a call, the gate has everybody read again 2 s after it is back (`@resync`), once in 10 s at most.
 - **History.** A tab away for longer than the history of a circle reads all its live queries again.
 - **Delivery of data.** What a `Told` carries may be lost on the way: its queries must be readable from the server.
-- **Two applications on one database.** Each needs its own.
+- **Two applications with `stack.realtime` on one database.** Each needs its own.
 
 ## It does not renew itself
 
 In the network tab: the token request, the socket (`connect.subs` lists the circles), the message, the read with `x-realtime-read`; the server log names the rest.
 
-| Symptom                             | Check                                                                                                                                                         |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| no token request, or it answers 204 | `provideRealtime` not called, nobody signed in, no first answer yet; 204: no `REALTIME_GATE_URL` (log: «живых сообщений нет»)                                 |
-| the token answers 401, 503, 500     | no session; the gate is silent or refuses the key; more than 200 circles (log: «шлюз отказал»)                                                                |
-| the socket fails                    | the ingress does not lead `/connection/` to Centrifugo, or its allowed origins miss the portal                                                                |
-| no `group/…` among `subs`           | `circles` does not name it for this person; log: «такого круга нет»                                                                                           |
-| no message after a change           | the table has a sentence, or no migrator step (log: «об изменениях этих таблиц никто не услышит»); only noise changed; log: `changes of tables are not told`  |
-| a message, but not for this person  | the circles of `watch` for the row against the person's `subs` (old ones: `end` or `move`); log: `gives what is not a circle`                                 |
-| a message, no read                  | `meta.live` does not name its `t`; a `[table, id]` with another id; the tab is hidden; a mutation with `onMutate` runs                                        |
-| an open record does not renew       | `useItem` is missing; its kind is not the table name; `items` refuses (403 on `POST /api/realtime/item`)                                                      |
-| a read, old data                    | the endpoint answers from the memory of the pod (`onRows`), reads a replica, or a table the query does not name                                               |
-| late                                | a crowd and an expensive query (`rest` in `Server-Timing`), or `every`                                                                                        |
-| too often, or everybody at once     | the log: `everybody is told of`, `the circles of … are not known`; the primary key not named; a column that should be `noise`; a table named that is not read |
-| every read brings the whole         | no `x-realtime-state`: another wrapper or a header the endpoint sets; `whole` each time: a time in the answer, short rows, another pod                        |
+| Symptom                             | Check                                                                                                                                                                                         |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| no token request, or it answers 204 | `provideRealtime` not called, nobody signed in, no first answer yet; 204: no `REALTIME_GATE_URL` (log: «живых сообщений нет»)                                                                 |
+| the token answers 401, 503, 500     | no session; the gate is silent or refuses the key; more than 200 circles (log: «шлюз отказал»)                                                                                                |
+| the socket fails                    | the ingress does not lead `/connection/` to Centrifugo, or its allowed origins miss the portal                                                                                                |
+| no `group/…` among `subs`           | `circles` does not name it for this person; log: «такого круга нет»                                                                                                                           |
+| no message after a change           | the table has a sentence, or no migrator step (log: «об изменениях этих таблиц никто не услышит»); only noise changed; log: `changes of tables are not told`                                  |
+| a message, but not for this person  | the circles of `watch` for the row against the person's `subs` (old ones: `end` or `move`); log: `gives what is not a circle`                                                                 |
+| a message, no read                  | `meta.live` does not name its `t`; a `[table, id]` with another id; the tab is hidden; a mutation with `onMutate` runs                                                                        |
+| an open record does not renew       | `useItem` is missing; its kind is not the table name; `items` refuses (403 on `POST /api/realtime/item`)                                                                                      |
+| a read, old data                    | the endpoint answers from the memory of the pod (`onRows`), reads a replica, or a table the query does not name                                                                               |
+| late                                | a crowd and an expensive query (`rest` in `Server-Timing`), or `every`                                                                                                                        |
+| too often, or everybody at once     | a person in many circles: `of`; the log: `everybody is told of`, `the circles of … are not known`; the primary key not named; a column that should be `noise`; a table named that is not read |
+| every read brings the whole         | no `x-realtime-state`: another wrapper or a header the endpoint sets; `whole` each time: a time in the answer, short rows, another pod                                                        |
