@@ -9,6 +9,7 @@ import {
   defineProtectedEventHandler,
   type ProtectedEvent,
 } from '../access/server/index.ts'
+import { say } from '../words/lists/index.ts'
 import { idValue } from './columns.ts'
 import type { ListInput, Scope } from './list.ts'
 import { assertNoNul, MAX_LIMIT, type NoFilters, parseFilters, single } from './query.ts'
@@ -112,7 +113,7 @@ async function tableSource<TContext>(
       return found.map((row) => toItem(row))
     },
     selected: async (ids) => {
-      const values = ids.map((text) => idValue(id, text) ?? refuseQuery('Некорректный параметр «selectedIds»'))
+      const values = ids.map((text) => idValue(id, text) ?? refuseQuery(say.badParameter('selectedIds')))
       const found = await rows(and(scope, inArray(id, values)))
       return found.map((row) => toItem(row))
     },

@@ -1,6 +1,7 @@
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import { z } from 'zod'
 
+import { say } from '../words/lists/index.ts'
 import { idValue } from './columns.ts'
 import { parseFilterDay } from './dates.ts'
 
@@ -20,7 +21,7 @@ const listOf = <T>(read: (part: string) => T | undefined) =>
     for (const part of values) {
       const value = read(part)
       if (value === undefined) {
-        context.issues.push({ code: 'custom', message: `Недопустимое значение: ${part}`, input: part })
+        context.issues.push({ code: 'custom', message: say.badValue(part), input: part })
         return z.NEVER
       }
       result.push(value)
@@ -60,12 +61,12 @@ const INT4_MAX = 2_147_483_647
 export function intFilter({ min = INT4_MIN, max = INT4_MAX }: { min?: number; max?: number } = {}) {
   return z
     .string()
-    .regex(/^-?\d+$/u, 'Ожидается целое число')
+    .regex(/^-?\d+$/u, say.notInteger)
     .transform(Number)
     .pipe(z.number().min(Math.max(min, INT4_MIN)).max(Math.min(max, INT4_MAX)))
 }
 
-const day = z.string().refine((value) => parseFilterDay(value) !== undefined, 'Дата — в виде ГГГГ-ММ-ДД')
+const day = z.string().refine((value) => parseFilterDay(value) !== undefined, say.badDay)
 
 type RangeKey<P extends string, Side extends 'From' | 'To'> = P extends '' ? `date${Side}` : `${P}${Side}`
 

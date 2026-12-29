@@ -1,6 +1,7 @@
 import { type SQL, and, sql } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 
+import { say } from '../words/lists/index.ts'
 import { refuseQuery } from './refusal.ts'
 import { calendarDay, type Day, parseDay, startOfDay } from './zone.ts'
 
@@ -43,7 +44,7 @@ export interface DateRange<TBound = string | Date> {
 /** The moment from which the day has started (`side: 'from'`) or has already ended (`side: 'to'`). */
 function edgeOf(value: string, side: 'from' | 'to', zone: string | null | undefined): Date {
   const parsed = parseFilterDay(value)
-  if (parsed === undefined) refuseQuery('Дата фильтра — в виде ГГГГ-ММ-ДД')
+  if (parsed === undefined) refuseQuery(say.badDate)
   return startOfDay(side === 'from' ? parsed : calendarDay({ ...parsed, day: parsed.day + 1 }), zone)
 }
 

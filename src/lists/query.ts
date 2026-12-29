@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { say as errors } from '../words/errors/index.ts'
+import { say } from '../words/lists/index.ts'
 import { type CursorV1, decodeCursor, type SortOrder } from './cursor.ts'
 import { refuseQuery } from './refusal.ts'
 
@@ -41,7 +43,7 @@ export interface ListQuery<TFilters, TSortKey extends string> {
 export function assertNoNul(query: RawQuery): void {
   for (const value of Object.values(query)) {
     for (const part of Array.isArray(value) ? value : [value]) {
-      if (typeof part === 'string' && part.includes('\u0000')) refuseQuery('Недопустимый символ в запросе')
+      if (typeof part === 'string' && part.includes('\u0000')) refuseQuery(errors.badCharacter)
     }
   }
 }
@@ -50,7 +52,7 @@ export function assertNoNul(query: RawQuery): void {
 export function single(query: RawQuery, key: string): string | undefined {
   const value = query[key]
   if (value === undefined || typeof value === 'string') return value
-  return refuseQuery(`Параметр «${key}» указан несколько раз`)
+  return refuseQuery(say.repeated(key))
 }
 
 /** URL keys, except the reserved ones, parsed by the filter schema. */
@@ -61,7 +63,7 @@ export function parseFilters<TSchema extends z.ZodType>(
 ): z.output<TSchema> {
   const rest = Object.fromEntries(Object.entries(query).filter(([key]) => !reserved.includes(key)))
   const parsed = (schema ?? z.object({})).safeParse(rest)
-  if (!parsed.success) refuseQuery('Некорректные параметры фильтра', { issues: parsed.error.issues })
+  if (!parsed.success) refuseQuery(say.badFilters, { issues: parsed.error.issues })
   /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- no filter schema: output is an empty object, as is the type */
   return parsed.data as z.output<TSchema>
 }
@@ -69,7 +71,7 @@ export function parseFilters<TSchema extends z.ZodType>(
 /** Integer from 1 up, taken from the URL. */
 function positive(text: string, name: string, max: number): number {
   const value = /^\d+$/u.test(text) ? Number(text) : 0
-  if (value < 1 || value > max) refuseQuery(`Некорректный параметр «${name}»`)
+  if (value < 1 || value > max) refuseQuery(say.badParameter(name))
   return value
 }
 
@@ -86,7 +88,7 @@ export function parseListQuery<TSortKey extends string, TSchema extends z.ZodTyp
   const wanted = single(query, 'sortBy')
   const sortBy = wanted !== undefined && isSortKey(wanted) ? wanted : defaultSort.sortBy
   const sortOrder = single(query, 'sortOrder') ?? defaultSort.sortOrder
-  if (sortOrder !== 'asc' && sortOrder !== 'desc') refuseQuery('Некорректный параметр «sortOrder»')
+  if (sortOrder !== 'asc' && sortOrder !== 'desc') refuseQuery(say.badParameter('sortOrder'))
 
   const limitText = single(query, 'limit')
   const limit = limitText === undefined ? defaultLimit : positive(limitText, 'limit', MAX_LIMIT)

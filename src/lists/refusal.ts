@@ -1,5 +1,6 @@
 import { createAppError } from '../errors/server.ts'
 import { say } from '../words/access/index.ts'
+import { say as errors } from '../words/errors/index.ts'
 
 /* List refusals: text for a person, and a `code` on the strength of which the tab trusts that text. */
 
@@ -11,7 +12,7 @@ export function refuseQuery(message: string, details?: Record<string, unknown>):
 export function refuseDepth(maxDepth: number): never {
   throw createAppError({
     statusCode: 400,
-    message: 'Дальше список не листается: уточните поиск или фильтр',
+    message: errors.refusals.TOO_DEEP,
     code: 'TOO_DEEP',
     details: { maxDepth },
   })
