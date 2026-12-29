@@ -70,8 +70,12 @@ function follow(client: QueryClient, { goesOn, takeOver }: Following, list: Live
   }
 
   /* Its first request has left already. One that is under way is waited for by `read`. */
-  const former = early.get(list)
-  if (former) takeOver(start(list.underWay() ? undefined : former.startedAt).getCurrentQuery(), former)
+  if (list.isAnswered() !== undefined) {
+    const former = early.get(list)
+    const query = start(list.underWay() ? undefined : (former?.startedAt ?? 0)).getCurrentQuery()
+    /* Of a list that is not live nothing was noted, and the inspection of pages looks for it here all the same. */
+    if (former) takeOver(query, former)
+  }
 
   return {
     show,

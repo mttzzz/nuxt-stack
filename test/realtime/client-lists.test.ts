@@ -194,6 +194,16 @@ describe('followed only after its first request has left', () => {
     expect(list.rows.value[0]?.title).toBe('changed')
   })
 
+  test('one that says nothing of its tables is there for the inspection, and is not read again', async () => {
+    const { list } = open({ live: undefined })
+    void list.refresh()
+    await page.pass(1000)
+    followAll()
+    await page.pass(60_000)
+    expect(standsFor().queryKey).toEqual(['useList', '/api/claims'])
+    expect(asked).toHaveLength(1)
+  })
+
   test('one that has failed: the screen is behind until it is read', async () => {
     fails = down()
     const { list } = open()

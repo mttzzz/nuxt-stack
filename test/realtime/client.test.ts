@@ -1468,7 +1468,10 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       const tab = await slowed()
       await opened(tab)
       const sent: Record<string, string | undefined> = {}
-      tab.page.on('request', (request) => (sent[request.method()] = request.headers()['x-realtime-state']))
+      tab.page.on('request', (request) => {
+        const own = /\/api\/(?:rows|stand)$/u.test(request.url())
+        if (own) sent[request.method()] = request.headers()['x-realtime-state']
+      })
       await probe(tab.page, ({ queries }) => {
         const queryFn = async (): Promise<unknown> => (await fetch('/api/rows')).json()
         void queries.prefetchQuery({ queryKey: ['early'], queryFn, meta: { live: ['claims'] } })
