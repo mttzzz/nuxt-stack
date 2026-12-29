@@ -1366,6 +1366,19 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       [EMPTY, 'for (const row of rows) await tx.insert(items).values(row)'],
       ['switch (kind) {', "case 'all':", EMPTY, 'await tx.insert(items).values(rows)', '}'],
       ['try {', EMPTY, 'await Promise.all([tx.insert(items).values(rows)])', '} finally { done() }'],
+      /* An order that does not bound what is deleted, or stands in the statement for something else. */
+      [
+        'await tx.delete(items).where(or(lt(items.id, 9), eq(items.orderId, order)))',
+        'await tx.insert(items).values(rows)',
+      ],
+      [
+        'await tx.delete(items).where(and(eq(items.orderId, order), not(lt(items.id, 9))))',
+        'await tx.insert(items).values(rows)',
+      ],
+      [
+        'await tx.delete(items).where(inOrder(order)).returning({ isOld: lt(items.id, 9) })',
+        'await tx.insert(items).values(rows)',
+      ],
     ].map((lines) => ({
       rule: 'a watched table is not emptied to be filled again',
       changes: syncing(...lines),
@@ -2744,6 +2757,16 @@ export async function add(rows: Item[]): Promise<void> {
       '}',
     ],
   ].map(([name = '', ...lines]): [string, Changes] => [`a difference, ${name}`, syncing(...lines)]),
+  ...[
+    'lt(items.createdAt, longAgo)',
+    'gte(items.id, 9)',
+    'between(items.createdAt, first, last)',
+    'and(\n    eq(items.orderId, order),\n    lte(items.createdAt, longAgo),\n  )',
+    'and(eq(items.orderId, order), and(isNotNull(items.createdAt), gt(items.id, 9)))',
+  ].map((condition): [string, Changes] => [
+    `erased by age, ${condition}`,
+    syncing(`await tx.delete(items).where(${condition})`, 'await tx.insert(items).values(row)'),
+  ]),
   ['a table nobody watches is written anew', { 'server/utils/sync.ts': REWRITTEN.replaceAll('(items)', '(contacts)') }],
   ['a table written anew on purpose', { 'server/utils/sync.ts': REWRITTEN }, { rewritten: { items: 'once a year' } }],
 ])('liveTables is silent: %s', async (_, changes, liveTables) => {

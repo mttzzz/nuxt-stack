@@ -562,6 +562,7 @@ names the row, `['claims', id]`, is read again on joining, since the circle keep
   (`user/<id>` of a table of people) keep it, up to 2,000.
 - Above 2,000 different values or circles in one pass, `all`, and the log names the table. The reader tells 800 circles a second: the next bulk waits a little.
 - **Rows deleted and inserted again are new rows,** equal or not: delete what is gone and `insert … on conflict do update … where` it is distinct.
+  Old rows erased by an order (`lt`, `lte`, `gt`, `gte`, `between`, alone or inside `and`) beside a new one are none of this, and the guard passes them over.
 - A stamp of a program (`synced_at`, `*_checked_at`, `*_seen_at`) on a watched table is `noise`, or every sync tells of every row. The guard `liveTables` goes red
   on both; `shown: { 'claims.syncedAt': 'where it is seen' }` and `rewritten: { items: 'why' }` in its options let one be.
 
