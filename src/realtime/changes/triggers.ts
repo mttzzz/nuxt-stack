@@ -4,7 +4,7 @@ import { getTableConfig, type PgTable } from 'drizzle-orm/pg-core'
 import { DAYS } from '../days.ts'
 import { spareIdOf } from './bulk.ts'
 import { ASLEEP, IDS_MAX, LOG, READER, SCHEMA_NAME, VALUES_MAX } from './schema.ts'
-import { ID, idOf, isChild, OWNER, primaryKeyOf, type Watched } from './tables.ts'
+import { DECIDED, everyOwnerOf, ID, idOf, isChild, OWNER, primaryKeyOf, type Watched } from './tables.ts'
 
 /* THE FUNCTION OF A WATCHED TABLE, one for its four triggers. */
 
@@ -71,15 +71,27 @@ export const ownerColumnsOf = ({ columns, of }: Watched): string[] => {
 export function bodyOf(
   name: string,
   watched: Watched,
-  ownerAddress = watched.of && addressOf(watched.of.table),
+  ownerAddress = ({ of }: Watched): string | undefined => of && addressOf(of.table),
 ): string {
   const { of, word = name } = watched
   const columns = getColumns(watched.table)
-  const owned = getColumns(of?.table ?? watched.table)
-  const named = watched.columns.map((key, index) => {
-    const column = owned[key]!
-    return { key, alias: `v${String(index)}`, sql: `${quoted(column.name)}${isPlain(column.dataType) ? '' : '::text'}` }
+  /* The first one has no number: that is how the functions stand in the databases, and a new text would have them all written again. */
+  const owners = everyOwnerOf(watched).map((entry, place) => {
+    const nth = place === 0 ? '' : `_${String(place)}`
+    const owned = getColumns(entry.of?.table ?? entry.table)
+    return {
+      entry,
+      row: `o${nth}`,
+      key: `p${String(place)}`,
+      has: `has${nth}`,
+      named: entry.columns.map((key, index) => {
+        const column = owned[key]!
+        const sql = `${quoted(column.name)}${isPlain(column.dataType) ? '' : '::text'}`
+        return { key, alias: `v${String(index)}${nth}`, sql, row: `o${nth}` }
+      }),
+    }
   })
+  const named = owners.flatMap((owner) => owner.named)
   const compared = Object.entries(columns)
     .filter(([key, column]) => !NOISE.has(column.name) && !watched.noise.includes(key))
     .map(([, column]) => ({ name: quoted(column.name), isLong: LONG.test(column.getSQLType()) }))
@@ -95,34 +107,51 @@ export function bodyOf(
   /* Beside the columns of the owner: the id of the row itself, and whether he is there at all. No alias is a name a column may have. */
   const isOwned = isChild(watched)
   const ownId = isOwned && id !== undefined ? [{ alias: 'k0', sql: `${keysOf(watched)[0]!}::text` }] : []
-  const grouping = [...named, ...ownId, ...(isOwned ? [{ alias: 'has' }] : [])]
+  const grouping = [...named, ...ownId, ...(isOwned ? owners.map(({ has }) => ({ alias: has })) : [])]
   const aliases = grouping.map(({ alias }) => alias).join(', ')
   /* What is taken of the changed rows themselves: the named columns, or the key of the row they belong to. */
   const days = watched.days && daysIn(watched)
   const own = [...ownId, ...(days?.columns ?? [])]
   const taken = of
-    ? [{ alias: isOwned ? 'p0' : 'owner', sql: quoted(columns[of.key]!.name) }, ...own]
+    ? [
+        ...owners.map(({ entry, key }) => ({
+          alias: isOwned ? key : 'owner',
+          sql: quoted(columns[entry.of!.key]!.name),
+        })),
+        ...own,
+      ]
     : [...named, ...own]
   const takenAliases = taken.map(({ alias }) => alias).join(', ')
   const values = (side: string): string => taken.map(({ alias, sql }) => `${side}.${sql} as ${alias}`).join(', ')
   const found = (rows: string, limit = enough): string => {
     if (!of) return `(${rows}${limit})`
-    const fromOwner = named.map(({ alias, sql }) => `o.${sql} as ${alias}`)
-    const ownerKey = `o.${quoted(primaryKeyOf(of.table)[0]!)}`
+    const fromOwner = named.map(({ alias, sql, row }) => `${row}.${sql} as ${alias}`)
+    const ownerKeyOf = ({ entry, row }: (typeof owners)[number]): string =>
+      `${row}.${quoted(primaryKeyOf(entry.of!.table)[0]!)}`
     if (!isOwned)
       return `(select ${fromOwner.join(', ')} from (${rows}) as own
-          join ${ownerAddress!} o on ${ownerKey} = own.owner)`
-    return `(select ${[...fromOwner, ...own.map(({ alias }) => `own.${alias}`), `${ownerKey} is not null as has`].join(', ')}
-          from (${rows}${limit}) as own left join ${ownerAddress!} o on ${ownerKey} = own.p0)`
+          join ${ownerAddress(watched)!} o on ${ownerKeyOf(owners[0]!)} = own.owner)`
+    const areThere = owners.map((owner) => `${ownerKeyOf(owner)} is not null as ${owner.has}`)
+    /* The first key that is set decides, also when its owner is gone: the next one is looked for only when it is empty. */
+    const joins = owners.map((owner, place) => {
+      const before = owners.slice(0, place).map(({ key }) => `own.${key} is null and `)
+      return `left join ${ownerAddress(owner.entry)!} ${owner.row} on ${before.join('')}${ownerKeyOf(owner)} = own.${owner.key}`
+    })
+    return `(select ${[...fromOwner, ...own.map(({ alias }) => `own.${alias}`), ...areThere].join(', ')}
+          from (${rows}${limit}) as own ${joins.join(' ')})`
   }
 
   const pairsOf = (columnsOf: readonly { key: string; alias: string }[]): string =>
     `jsonb_build_object(${columnsOf.map(({ key, alias }) => `${text(key)}, ${alias}`).join(', ')})`
   const objectOf = (columnsOf: readonly { key: string; alias: string }[]): string => `jsonb_agg(${pairsOf(columnsOf)})`
+  const decided = owners.map((owner) => {
+    const pairs = pairsOf(owner.named)
+    return `when ${owner.has} then ${watched.or ? `jsonb_build_object(${text(owner.entry.of!.key)}, ${pairs})` : pairs}`
+  })
   const logged = isOwned
     ? [
         ...ownId.map(({ alias }) => ({ key: ID, alias })),
-        { key: OWNER, alias: `case when has then ${pairsOf(named)} end` },
+        { key: watched.or ? DECIDED : OWNER, alias: `case ${decided.join(' ')} end` },
       ]
     : named
   const kept = (

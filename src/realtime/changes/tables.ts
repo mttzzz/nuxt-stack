@@ -50,6 +50,8 @@ export interface Watched {
   word?: string
   /** The named columns are those of `table`, whose key stands in the column `key` of this one. */
   of?: { table: PgTable; key: string }
+  /** The same row by its other owners: whose key is the first that is set tells. */
+  or?: readonly Watched[]
 }
 
 /** A table that names columns of its own. */
@@ -102,6 +104,22 @@ function isKeyOf(table: PgTable, column: string, owner: PgTable, ownerKey: strin
   )
 }
 
+function childOf(
+  table: PgTable,
+  key: string,
+  { table: owner, columns, circlesOf }: WatchedItself,
+  { noise = [], days }: WatchOptions,
+): Watched {
+  const { name } = getTableConfig(owner)
+  const [ownerKey, ...others] = primaryKeyOf(owner)
+  if (ownerKey === undefined || others.length > 0) throw new Error(`watchOf: ${name} has no primary key of one column`)
+  if (!isKeyOf(table, getColumns(table)[key]!.name, owner, ownerKey))
+    throw new Error(`watchOf: ${getTableConfig(table).name}.${key} does not refer to the primary key of ${name}`)
+  const dated = [days ?? []].flat()
+  refuseNoise(noise, [key, ...dated], 'watchOf')
+  return { table, columns, noise, ...(dated.length > 0 && { days: dated }), circlesOf, of: { table: owner, key } }
+}
+
 /**
  * A child row whose table does not hold whom it concerns: it tells whom the row of `owner` tells, the one whose primary key stands in the column
  * `key`; handed to another, it tells both. The messages name the child's own id. When the key is empty, or the owner is gone, everybody hears.
@@ -114,17 +132,30 @@ function isKeyOf(table: PgTable, column: string, owner: PgTable, ownerKey: strin
 export function watchOf<Table extends PgTable>(
   table: Table,
   key: Nameable<Table>,
-  { table: owner, columns, circlesOf }: WatchedItself,
-  { noise = [], days }: WatchOptions<ColumnOf<Table>, DayOf<Table>> = {},
+  owner: WatchedItself,
+  options?: WatchOptions<ColumnOf<Table>, DayOf<Table>>,
+): Watched
+/**
+ * The same for a row that belongs to one of several: the first key that is set decides, in the order they are written here.
+ *
+ *     files: watchOf(files, { claimId: claim, draftId: draft }),
+ */
+export function watchOf<Table extends PgTable, Key extends Nameable<Table>>(
+  table: Table,
+  owners: Readonly<Record<Key, WatchedItself>>,
+  options?: WatchOptions<Exclude<ColumnOf<Table>, Key>, DayOf<Table>>,
+): Watched
+export function watchOf(
+  table: PgTable,
+  by: string | Readonly<Record<string, WatchedItself>>,
+  second: WatchedItself | WatchOptions = {},
+  third: WatchOptions = {},
 ): Watched {
-  const { name } = getTableConfig(owner)
-  const [ownerKey, ...others] = primaryKeyOf(owner)
-  if (ownerKey === undefined || others.length > 0) throw new Error(`watchOf: ${name} has no primary key of one column`)
-  if (!isKeyOf(table, getColumns(table)[key]!.name, owner, ownerKey))
-    throw new Error(`watchOf: ${getTableConfig(table).name}.${key} does not refer to the primary key of ${name}`)
-  const dated = [days ?? []].flat()
-  refuseNoise(noise, [key, ...dated], 'watchOf')
-  return { table, columns, noise, ...(dated.length > 0 && { days: dated }), circlesOf, of: { table: owner, key } }
+  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an owner stands beside the name of a key alone, see the overloads */
+  if ('table' in second) return childOf(table, by as string, second, third)
+  const [first, ...or] = Object.entries(by).map(([key, owner]) => childOf(table, key, owner, second))
+  if (!first) throw new Error(`watchOf: ${getTableConfig(table).name}: no owner is named`)
+  return or.length === 0 ? first : { ...first, or }
 }
 
 /** A part of the rows of another table, under the same word, a reply to its message. An owner who is gone has told of it himself. */
@@ -141,9 +172,15 @@ export const watchPart = <Table extends PgTable>(
 export const ID = '@id'
 /** The named columns of its owner; null: he is not known. */
 export const OWNER = '@of'
+/** Of a row with several possible owners: the same under the name of the key that has decided. Not `@of`: a pod that knows of one owner, who has
+ *  a column of that name, would take it for his. */
+export const DECIDED = '@by'
 
 /** Of `watchOf`: is told by the owner's columns, under a name of its own. */
 export const isChild = ({ of, word }: Watched): boolean => of !== undefined && word === undefined
+
+/** The entry by each of its possible owners, the first to decide first. */
+export const everyOwnerOf = (watched: Watched): readonly Watched[] => [watched, ...(watched.or ?? [])]
 
 export const isWatched = (entry: Watched | string): entry is Watched => typeof entry !== 'string'
 

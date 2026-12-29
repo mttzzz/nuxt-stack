@@ -11,7 +11,7 @@ import { tables as telegramTables } from '../../telegram/link/live.ts'
 import { tables as voiceTables } from '../../voice/live.ts'
 import { gateFromEnv } from '../gate-client.ts'
 import { LOG, READER, SCHEMA_NAME, SERVER } from './schema.ts'
-import { type Tables, type Watched, watchedOf } from './tables.ts'
+import { everyOwnerOf, type Tables, type Watched, watchedOf } from './tables.ts'
 import { addressOf, bodyOf, createFunction, functionOf, ownerColumnsOf, quoted, TRIGGERS } from './triggers.ts'
 
 const INSTALL = `
@@ -76,6 +76,12 @@ async function patiently(client: postgres.Sql, statements: readonly string[], tr
   }
 }
 
+/** What the function of a child row reads: the table of every owner it may have, and his columns. */
+const ownersIn = (watched: Watched): { address: string; columns: string[] }[] =>
+  everyOwnerOf(watched).flatMap((entry) =>
+    entry.of ? [{ address: addressOf(entry.of.table), columns: ownerColumnsOf(entry) }] : [],
+  )
+
 /* Asked of the database: a body with the name of a lost column would be created without a word and would fail at the first write. */
 async function refuseUnknown(client: postgres.Sql, watched: readonly (readonly [string, Watched])[]): Promise<void> {
   const wanted = watched.flatMap(([name, entry]) => [
@@ -84,7 +90,7 @@ async function refuseUnknown(client: postgres.Sql, watched: readonly (readonly [
       address: addressOf(entry.table),
       columns: Object.values(getColumns(entry.table)).map((column) => column.name),
     },
-    ...(entry.of ? [{ name, address: addressOf(entry.of.table), columns: ownerColumnsOf(entry) }] : []),
+    ...ownersIn(entry).map((owner) => ({ name, ...owner })),
   ])
   const found = await client<Array<{ address: string; names: string[] | null }>>`
     select address, (
@@ -108,7 +114,7 @@ async function ownerAddresses(
   client: postgres.Sql,
   watched: readonly (readonly [string, Watched])[],
 ): Promise<(watched: Watched) => string | undefined> {
-  const short = watched.flatMap(([, { of }]) => (of ? [addressOf(of.table)] : []))
+  const short = watched.flatMap(([, entry]) => ownersIn(entry).map(({ address }) => address))
   const found = await client<Array<{ address: string; full: string }>>`
     select address, quote_ident(nspname) || '.' || address as full
     from unnest(${short}::text[]) as address
@@ -123,9 +129,7 @@ async function ownerAddresses(
 
 /** Grants that the functions lack: they read the owner of a child row. Without them every change would be told to everybody. */
 async function unreadOwners(client: postgres.Sql, watched: readonly (readonly [string, Watched])[]): Promise<string[]> {
-  const owners = watched.flatMap(([, entry]) =>
-    entry.of ? [{ address: addressOf(entry.of.table), columns: ownerColumnsOf(entry) }] : [],
-  )
+  const owners = watched.flatMap(([, entry]) => ownersIn(entry))
   const refused = await client<Array<{ address: string; me: string }>>`
     select distinct address, current_user::text as me
     from unnest(${owners.flatMap(({ address, columns }) => columns.map(() => address))}::text[],
@@ -240,7 +244,7 @@ export function realtimeSchema({ tables = {}, appRole }: { tables?: Tables; appR
 
       const ownerOf = await ownerAddresses(client, watched)
       const stale = watched
-        .map(([name, entry]) => ({ name, body: bodyOf(name, entry, ownerOf(entry)) }))
+        .map(([name, entry]) => ({ name, body: bodyOf(name, entry, ownerOf) }))
         .filter(({ name, body }) => bodies.get(name) !== body)
       if (stale.length > 0) {
         await client.begin((sql) => sql.unsafe(stale.map(({ name, body }) => createFunction(name, body)).join('\n')))
