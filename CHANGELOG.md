@@ -12,7 +12,9 @@
 - The file of the live messages that did not come (a rollout, a lost network) no longer has the tab reloaded: it is asked for again every half a minute.
 - A write that left in the same task as a live read no longer carries its mark (`x-realtime-read`) or its state.
 - `useUnread` follows the session: called before the sign-in, it shared one number with everybody signed out in the browser.
-- The session is asked for once, not twice, when the pass is answered before it.
+- The session is asked for once, not twice, when the pass is answered before it, or when the server has closed the connections of the person.
+- **Blocked or signed out while the tab was asking for its pass, a person leaves the page:** the refusal (401, 403) has the tab ask who he is, and once more two seconds later. He used to
+  stay, without live messages, until the next request of the page.
 - **A `UPopover` higher than the window scrolls** (a month with buttons under it on a phone held sideways): its content is no higher than the room the window leaves. A list in it with its own `overflow-y-auto` shrinks instead, one scroll bar (`docs/defaults.md`). A list under a heading in a plain `div` gets the popover's bar beside its own: make that `div` `flex flex-col`. The content's scroll box cuts the focus ring of an element touching its edge and, with `relative` on the content, the arrow. Remove your own `max-h-…available-height… overflow-y-auto` from `ui.popover`.
 - **Answers of a model go over the common connection** (`stream/<id>`): `realtime.stream(id, data, { key, seq, patience })` tells the position of exactly that frame, or that it was `lost`, `off` or
   `refused`; `realtime.streamPass(person, id)` and `joinStream(id, { since, getToken, joined, frame, left })` in the tab. History of 500 frames for 10 minutes, frames up to 256 KB. A tab that follows

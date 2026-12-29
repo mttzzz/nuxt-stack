@@ -56,6 +56,8 @@ const OURS: number = disconnectedCodes.disconnectCalled
 const NO_SESSION: number = disconnectedCodes.unauthorized
 
 export interface ConnectionEvents {
+  /** The server gives this person no pass: signed out, or blocked, and the tab may not know of it. */
+  refused: () => void
   turned: (state: 'on' | 'connecting' | 'off', why: string) => void
   /** Anything has come from the server, a ping included. */
   heard: () => void
@@ -128,7 +130,12 @@ const request: Request = (url, options) => (Reflect.get(globalThis, '$fetch') as
 
 async function ask<Pass extends RealtimePass>(
   path: string,
-  { item, report, headers: own }: { item?: string; report?: string; headers?: () => HeadersInit },
+  {
+    item,
+    report,
+    headers: own,
+    refused,
+  }: { item?: string; report?: string; headers?: () => HeadersInit; refused?: () => void },
 ): Promise<Pass> {
   try {
     const headers = new Headers(own?.())
@@ -146,6 +153,7 @@ async function ask<Pass extends RealtimePass>(
     rememberSaid(error)
     const { status } = describeFailure(error)
     if (status !== 401 && status !== 403) throw error
+    refused?.()
   }
   /* No session, no right or no gate at all: the SDK stops asking. */
   throw new UnauthorizedError('')
@@ -222,10 +230,12 @@ export function createConnection(
     const own = asked
     const report = reporting.take()
     const askedAt = now()
-    const answer = await ask<RealtimePass>('token', { report, headers }).catch((error: unknown) => {
-      reporting.putBack(report)
-      throw error
-    })
+    const answer = await ask<RealtimePass>('token', { report, headers, refused: events.refused }).catch(
+      (error: unknown) => {
+        reporting.putBack(report)
+        throw error
+      },
+    )
     const { token, seconds, who, positions } = answer
     if (who !== undefined) events.passed(who)
     if (answer.now !== undefined && answer.took !== undefined) {
@@ -243,6 +253,8 @@ export function createConnection(
 
   let heardAt = now()
   let triedAt = now()
+  /* An attempt after a `disconnect` of the server begins with a pass the SDK itself asks for, before `getData`. */
+  let isBegun = false
   let connectMs = 0
   const client = new Centrifuge(
     [
@@ -252,9 +264,16 @@ export function createConnection(
     ],
     {
       emulationEndpoint: `${http}/emulation`,
-      getToken: issue,
+      getToken() {
+        if (client.state === State.Connecting) {
+          triedAt = now()
+          isBegun = true
+        }
+        return issue()
+      },
       async getData() {
-        triedAt = now()
+        if (!isBegun) triedAt = now()
+        isBegun = false
         if (triedAt >= pass.spentAt || triedAt - Math.max(heardAt, pass.askedAt) > TOLD_MS) await issue()
         if (client.state === State.Connecting) client.setToken(pass.token)
       },
@@ -289,6 +308,7 @@ export function createConnection(
   client.on(
     'connecting',
     guarded(({ reason }) => {
+      isBegun = false
       events.turned('connecting', reason)
     }),
   )

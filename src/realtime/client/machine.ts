@@ -55,6 +55,7 @@ const LONGEST_S = 3600
 const EACH_ASKS_MS = 5
 const ASKED_MAX_MS = 10_000
 const LOST_TOGETHER_MS = 3000
+const DOUBT_MS = 2000
 const STEPS_MAX = 100
 /* A stream nobody has left does not keep a tab out of sight connected for longer. */
 const STREAM_HOLDS_MS = 2 * 3_600_000
@@ -324,6 +325,7 @@ export function startMachine({ queries, session, handlers, plain, url, headers }
   /* The session is no query and names no table: whatever was missed may have been of the person himself. Asked for past the cookie of Better
      Auth, which keeps it as it was minutes ago. `amongMs`: many tabs have come to it at one moment, and ask within so long. */
   let asking: ReturnType<typeof setTimeout> | undefined
+  let doubting: ReturnType<typeof setTimeout> | undefined
   /** Ends with the last question, whatever became of it. */
   let asked: Promise<unknown> = Promise.resolve()
   /** What the last pass has said. */
@@ -342,6 +344,14 @@ export function startMachine({ queries, session, handlers, plain, url, headers }
     await Promise.race([asked, wait(ASKED_MAX_MS)])
     const user = userOf(session.value)
     if (user && proof === own && known === who && nameOfPerson(user) !== who) askWho()
+  }
+
+  /** No pass for whom the page still takes for signed in, and no circle of his will ever tell him: blocked while the tab was asking, say. The
+   *  second question is for a server that blocks first and ends the sessions a moment later. */
+  function doubt(): void {
+    clearTimeout(doubting)
+    askWho()
+    doubting = setTimeout(askWho, DOUBT_MS)
   }
 
   const strange = new Set<Circle>()
@@ -436,8 +446,19 @@ export function startMachine({ queries, session, handlers, plain, url, headers }
     life?.stop()
     connection?.close()
     proof?.stop()
-    for (const timer of [patience, grace, asking, starting]) clearTimeout(timer)
-    life = connection = proof = client.value = patience = grace = asking = starting = phase = behindSince = undefined
+    for (const timer of [patience, grace, asking, doubting, starting]) clearTimeout(timer)
+    life =
+      connection =
+      proof =
+      client.value =
+      patience =
+      grace =
+      asking =
+      doubting =
+      starting =
+      phase =
+      behindSince =
+        undefined
     wasLive = false
     state.value = OFF
     reading.clear()
@@ -550,6 +571,7 @@ export function startMachine({ queries, session, handlers, plain, url, headers }
     connection = createConnection(
       {
         turned: living.turned,
+        refused: doubt,
         passed: (who) => void meet(who, proving),
         heard: living.heard,
         joined: proving.joined,

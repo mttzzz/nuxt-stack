@@ -936,6 +936,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       const tab = await open({
         ...options,
         async prepare(page) {
+          await options.prepare?.(page)
           page.on('request', (request) => {
             if (request.url().endsWith('get-session?disableCookieCache=true')) asked += 1
           })
@@ -995,6 +996,24 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       },
     )
 
+    test('his connections are closed, and no two moments are the same one: the pass that begins an attempt belongs to it', async () => {
+      const tab = await watched({
+        path: '/?seeded&rare',
+        prepare: (page) =>
+          page.addInitScript(() => {
+            const real = Date.now
+            let more = 0
+            Date.now = () => real() + (more += 0.001)
+          }),
+      })
+      await tab.grant()
+      await stand.call('disconnect', { user: tab.user })
+      await tab.knows()
+      /* A loss is asked about within three seconds. */
+      await Bun.sleep(3500)
+      expect(tab.asked()).toBe(1)
+    })
+
     test('changed while the tab was away: the new pass says so, and the word of it from the history is not asked about again', async () => {
       const tab = await watched()
       await tab.emit('freeze')
@@ -1048,6 +1067,27 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
         await tab.knows()
         expect(tab.asked()).toBe(2)
       })
+    })
+
+    test.each([401, 403])(
+      'no pass for him, %d: who he is is asked for, and once more a moment later',
+      async (status) => {
+        stand.network.passStatus = status
+        const tab = await watched({ isOn: false })
+        await tab.turns('closed')
+        await until(() => tab.asked() === 1, 'сеанс спрошен')
+        await until(() => tab.asked() === 2, 'и ещё раз')
+        await Bun.sleep(2500)
+        expect(tab.asked()).toBe(2)
+      },
+    )
+
+    test('no live messages here at all: nothing is asked for', async () => {
+      stand.network.passStatus = 204
+      const tab = await watched({ isOn: false })
+      await tab.turns('closed')
+      await Bun.sleep(500)
+      expect(tab.asked()).toBe(0)
     })
 
     test('nothing in it has changed: nothing is read for it', async () => {
