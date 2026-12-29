@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { decimalVariants } from '../../src/defaults/runtime/decimal.ts'
+import { decimalVariants, loneDecimal } from '../../src/defaults/runtime/decimal.ts'
 
 test.each([
   ['.', ['.', ',']],
@@ -20,4 +20,18 @@ test.each([
 
 test.each(['1.500', '12,345', '1.234.56', '1,2.3,4', 'BYN 12.5', '12.5 руб.', '', ' '])('%s — не угадываем', (text) => {
   expect(decimalVariants(text)).toEqual([])
+})
+
+test.each([
+  ['2,5', ',', '2.5'],
+  ['2.5', '.', '2,5'],
+  ['-1234,56', ',', '-1234.56'],
+  ['$2,5', ',', '$2.5'],
+  ['1,2345', ',', '1.2345'],
+  ['1,234', ',', '1,234'],
+  ['2,', ',', '2,'],
+  ['1,2,5', ',', '1,2,5'],
+  ['2.5', ',', '2.5'],
+])('%s with «%s» for thousands is %s', (text, separator, number) => {
+  expect(loneDecimal(text, separator)).toBe(number)
 })

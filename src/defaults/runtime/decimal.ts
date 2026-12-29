@@ -22,3 +22,9 @@ export function decimalVariants(text: string): string[] {
   if (!isGrouped && fraction.length === 3 && /^[1-9]\d{0,2}$/u.test(whole)) return []
   return ['.', ','].map((separator) => `${sign}${whole}${separator}${fraction}`)
 }
+
+/** The one separator of a number becomes the decimal one, unless exactly three digits follow it: `2,5` is `2.5`, `1,234` stays. */
+export const loneDecimal = (text: string, separator: string): string =>
+  text.replace(/^(?<whole>\D*\d+)(?<sign>[.,])(?!\d{3}\D*$)(?=\d+\D*$)/u, (all, whole: string, sign: string) =>
+    sign === separator ? whole + (separator === ',' ? '.' : ',') : all,
+  )
