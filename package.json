@@ -124,6 +124,7 @@
     "./test/people": "./src/test/people/index.ts",
     "./test/bad-service": "./src/test/bad-service/index.ts",
     "./test/sentry": "./src/test/sentry.ts",
+    "./test/realtime": "./src/test/realtime.ts",
     "./test/stack": "./src/test/stack/index.ts",
     "./test/guards": "./src/test/guards/index.ts",
     "./test/inspect": "./src/test/inspect/index.ts",
