@@ -5,6 +5,7 @@ import type { Centrifuge } from 'centrifuge'
 import { shallowRef } from 'vue'
 
 import type { RealtimePositions } from '../types.ts'
+import type { StreamEnd } from './join-stream.ts'
 import type { Step } from './life.ts'
 import type { Machine } from './machine.ts'
 
@@ -23,3 +24,13 @@ export const client = shallowRef<Centrifuge>()
 export const listeners = new Map<string, Set<Listener>>()
 /** By how many components each is shown; `0`: left, and the machinery does not know of it yet. */
 export const openItems = new Map<string, number>()
+/** Joined before the machinery was there, and empty from then on. */
+export const streams = new Map<
+  string,
+  { left: (why: StreamEnd) => void; start: (machine: Pick<Machine, 'join'>) => void }
+>()
+/** Another person, or nobody. */
+export function closeStreams(): void {
+  for (const { left } of streams.values()) queueMicrotask(() => left('closed'))
+  streams.clear()
+}

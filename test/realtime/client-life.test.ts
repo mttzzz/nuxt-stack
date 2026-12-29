@@ -18,6 +18,8 @@ let heardAt: number
 let triedAt: number
 /** Another life of the same page, in a browser that has locks. */
 let begin: (placeOf: Parameters<typeof watchLife>[3]) => Life
+/** Until when a stream holds the connection. */
+let heldUntil: number
 
 const heard = () => {
   heardAt = page.clock.now()
@@ -37,6 +39,7 @@ beforeEach(() => {
   phases = []
   backs = []
   heardAt = triedAt = page.clock.now()
+  heldUntil = 0
   const did = (what: string) => () => {
     calls.push(what)
     if (what !== 'pause') triedAt = page.clock.now()
@@ -61,6 +64,7 @@ beforeEach(() => {
       { step: ({ phase }) => phases.push(phase), back: (why) => backs.push(why) },
       page.clock,
       placeOf,
+      () => heldUntil,
     )
     life.turned('on', 'websocket')
     return life
@@ -302,6 +306,53 @@ describe('one place for the tabs of a browser', () => {
     expect(calls).toEqual(['pause'])
     win()
     expect(calls).toEqual(['pause', 'resume'])
+  })
+
+  describe('a stream is joined', () => {
+    const hold = (ms: number) => {
+      heldUntil = ms && page.clock.now() + ms
+      life.held()
+    }
+
+    test('out of sight it stays connected without the place, until the stream is left', async () => {
+      hold(2 * HOUR)
+      page.show(false)
+      lose()
+      await live(10 * MINUTE)
+      expect(calls).toEqual([])
+      expect(life.isFirst()).toBe(false)
+      hold(0)
+      expect(calls).toEqual(['pause'])
+    })
+
+    test('nobody leaves it: parked when its time is over', async () => {
+      hold(5 * MINUTE)
+      page.show(false)
+      lose()
+      await live(5 * MINUTE - 1000)
+      expect(calls).toEqual([])
+      await live(2000)
+      expect(calls).toEqual(['pause'])
+    })
+
+    test('joined by a tab that is parked: taken up, but not one that is frozen', () => {
+      page.show(false)
+      lose()
+      page.sleep(HOUR)
+      page.emit(page.window, 'online')
+      hold(HOUR)
+      expect(calls).toEqual(['pause', 'resume'])
+      life.turned('on', 'websocket')
+      page.emit(page.document, 'freeze')
+      hold(HOUR)
+      expect(calls).toEqual(['pause', 'resume', 'pause'])
+    })
+
+    test('joined after a close for good: tried again at once', () => {
+      life.turned('off', '3503 force disconnect')
+      hold(HOUR)
+      expect(calls).toEqual(['revive'])
+    })
   })
 
   test.each(['freeze', 'pagehide'])('%s: the place is given back and not asked for before the return', (event) => {

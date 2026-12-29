@@ -23,6 +23,8 @@
     "connection_limit": 5000,
     "user_connection_limit": 20,
     "connection_rate_limit": 1000,
+    "recovery_max_publication_limit": 500,
+    "queue_max_size": 4194304,
     "rate_limit": {
       "action": "disconnect",
       "client_command": {
@@ -66,6 +68,13 @@
         "name": "group",
         "history_size": 100,
         "history_ttl": "300s",
+        "force_recovery": true
+      },
+      {
+        "name": "stream",
+        "history_size": 500,
+        "history_ttl": "600s",
+        "history_meta_ttl": "1h",
         "force_recovery": true
       },
       { "name": "item" },

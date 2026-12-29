@@ -114,6 +114,9 @@ export const auth = betterAuth({
   cookie is `HttpOnly` so that a script of the page cannot read that value. The client's types still promise the field, in the tab it is
   `undefined`. `auth.api.*` keeps it. A list of sessions named in `open` comes without tokens too: end sessions by `id`
   ([docs/sessions.md](sessions.md)).
+- **`/get-session` takes no session cookie away.** When a visit («enter as») ends, open tabs ask who they are with its cookie, and an answer that comes after the
+  administrator has his own one back would erase it: he would land on the sign-in page. A dead cookie opens nothing, the next sign-in replaces it, `/sign-out` takes it away as before.
+  Without `portal()` do the same in `hooks.after` of your `betterAuth`: drop `Set-Cookie` of an empty `session_token` from `ctx.context.responseHeaders`.
 - **Name your own roles to the `admin` plugin:** by itself it knows only `user` and `admin`, and would refuse a super-admin in sign-in "as". `impersonate-admins` allows signing in as those who are in
   `adminRoles`. For finer control, see the [people rule](people.md#signing-in-as-another-person).
 - Inside are the [limit on emails per address](#email-limit-per-address) (`codeQuota`), the [refusal to a stranger](#unknown-address) (`unknownEmail`) and the client address behind

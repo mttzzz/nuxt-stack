@@ -19,6 +19,8 @@ export interface RealtimeKitOptions {
   portals: Readonly<Record<string, string | readonly string[]>>
   /** `from>to`: allowed to publish into the circles of another portal. */
   pairs?: readonly string[]
+  /** Portals that have streams, and MiB of their histories; all of them with 16 when not given. */
+  streams?: Readonly<Record<string, number>>
   /** With it there are two nodes behind one address; without it one node that keeps everything in its own memory. */
   redis?: string
   /** `Origin` of the pages; any by default. */
@@ -181,6 +183,7 @@ async function share(ports: readonly number[]): Promise<{ port: number; close: (
 export async function startRealtime({
   portals,
   pairs = [],
+  streams = Object.fromEntries(Object.keys(portals).map((name) => [name, 16])),
   redis,
   origins = ['*'],
 }: RealtimeKitOptions): Promise<RealtimeKit> {
@@ -246,6 +249,9 @@ export async function startRealtime({
         GATE_CENTRIFUGO_NODES: String(nodes.length),
         GATE_TOKEN_SECRET: tokenSecret,
         GATE_PAIRS: pairs.join(' '),
+        GATE_STREAMS: Object.entries(streams)
+          .map(([name, mib]) => `${name}:${String(mib)}`)
+          .join(' '),
         ...Object.fromEntries(
           Object.entries(portals).map(([name, own]) => [
             `GATE_KEY_${name.toUpperCase().replaceAll('-', '_')}`,

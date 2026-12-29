@@ -27,10 +27,16 @@ afterEach(async () => {
 interface Command {
   broadcast?: { channels: string[]; idempotency_key?: string }
   channels?: object
+  publish?: { channel: string; data: { d: string }; idempotency_key?: string }
+  history?: { channel: string }
 }
 
-function start({ delay = 0, limits = '' } = {}) {
-  const state = { delay, isCountSilent: false, isRefusing: false }
+function start({ delay = 0, limits = '', streams = '' } = {}) {
+  const state = { delay, isCountSilent: false, isRefusing: false, refused: '', hasNoStreams: false }
+  const frames: string[] = []
+  const keys: (string | undefined)[] = []
+  /** The last frame of each stream. */
+  const last = new Map<string, { offset: number; data: object }>()
   const written = new Map<string, number>()
   const batches: Command[][] = []
   const server = Bun.serve({
@@ -39,7 +45,17 @@ function start({ delay = 0, limits = '' } = {}) {
     async fetch(request) {
       const { commands = [] } = (await request.json()) as { commands?: Command[] }
       batches.push(commands)
-      const replies = commands.map(({ broadcast, channels }) => {
+      const replies = commands.map(({ broadcast, channels, publish, history }) => {
+        if (publish) {
+          if (state.hasNoStreams) return { error: { code: 102, message: 'unknown channel' } }
+          if (publish.data.d === state.refused) return { error: { code: 100, message: 'internal server error' } }
+          frames.push(publish.data.d)
+          keys.push(publish.idempotency_key)
+          last.set(publish.channel, { offset: frames.length, data: publish.data })
+          return { publish: { offset: frames.length, epoch: 'e' } }
+        }
+        const found = last.get(history?.channel ?? '')
+        if (found) return { history: { offset: found.offset, epoch: 'e', publications: [found] } }
         if (channels) return { channels: { channels: { 'all:my-app': { num_clients: 2_000 } } } }
         if (!broadcast) return { info: { nodes: [1] }, history: { offset: 1, epoch: 'e' } }
         const responses = broadcast.channels.map((channel) => {
@@ -63,22 +79,26 @@ function start({ delay = 0, limits = '' } = {}) {
       GATE_CENTRIFUGO_NODES: '1',
       GATE_TOKEN_SECRET: 't'.repeat(32),
       GATE_KEY_MY_APP: new Bun.CryptoHasher('sha256').update('key').digest('hex'),
+      GATE_KEY_OTHER: new Bun.CryptoHasher('sha256').update('other').digest('hex'),
       GATE_LIMITS: limits,
+      GATE_STREAMS: streams,
     }),
   )
-  async function publish(to: readonly string[], key: string = crypto.randomUUID(), pad = ''): Promise<number> {
-    const body = JSON.stringify({ messages: [{ to, frame: { t: 'claims' }, key }], pad })
-    const { status } = await gate.answer(
+  async function post(body: object, key = 'key') {
+    const text = JSON.stringify(body)
+    const answer = await gate.answer(
       new Request('http://gate/v1/publish', {
         method: 'POST',
-        headers: { authorization: 'Bearer key', 'content-length': String(body.length) },
-        body,
+        headers: { authorization: `Bearer ${key}`, 'content-length': String(text.length) },
+        body: text,
       }),
     )
-    return status
+    return { status: answer.status, body: await answer.json() }
   }
+  const publish = async (to: readonly string[], key: string = crypto.randomUUID(), pad = ''): Promise<number> =>
+    (await post({ messages: [{ to, frame: { t: 'claims' }, key }], pad })).status
   const sent = (): number => batches.filter((commands) => commands.some(({ broadcast }) => broadcast)).length
-  return { gate, state, publish, written, sent, counted: () => batches.length - sent() }
+  return { gate, state, post, publish, frames, keys, written, sent, counted: () => batches.length - sent() }
 }
 
 const people = (count: number, from = 0): string[] => Array.from({ length: count }, (_, id) => `user/${from + id}`)
@@ -199,8 +219,90 @@ describe('a share that is used up', () => {
   })
 })
 
+describe('frames of a stream', () => {
+  const frame = (d: string, rest: object = {}) => ({ to: ['stream/1'], frame: { t: 'frame', d }, ...rest })
+
+  test('nothing is written after one that was not: a hole is seen, a frame in its place is not', async () => {
+    const { state, post, frames } = start({ streams: 'my-app:1' })
+    state.refused = 'b'
+    const messages = [...['a', 'b', 'c'].map((d) => frame(d)), { ...frame('z'), to: ['stream/2'] }]
+    const { body } = await post({ messages, patience: 300 })
+    expect(body.published.map(Boolean)).toEqual([true, false, false, true])
+    expect(frames.toSorted()).toEqual(['a', 'z'])
+  })
+
+  test('two attempts beside each other are of one frame, though the caller has given it no name', async () => {
+    const { state, post, keys } = start({ streams: 'my-app:1' })
+    state.delay = 600
+    expect((await post({ messages: [frame('a')] })).status).toBe(200)
+    expect(keys).toHaveLength(2)
+    expect(keys[0]).toBeString()
+    expect(keys[1]).toBe(keys[0])
+  })
+
+  test('the caller says how long he waits, and nobody waits for the list of who is there', async () => {
+    const { state, post } = start({ streams: 'my-app:1' })
+    state.isCountSilent = true
+    const startedAt = performance.now()
+    expect((await post({ messages: [frame('a')] })).body.published).toEqual([{ offset: 1, epoch: 'e' }])
+    expect(performance.now() - startedAt).toBeLessThan(200)
+    state.delay = 60_000
+    const from = performance.now()
+    expect((await post({ messages: [frame('a')], patience: 850 })).body).toEqual({ published: [false] })
+    expect(performance.now() - from).toBeWithin(800, 950)
+  })
+
+  test('marks that have used up their share do not stop a long frame, nor frames a mark', async () => {
+    const { publish, post } = start({ streams: 'my-app:1' })
+    while ((await publish(people(1_000))) === 200);
+    expect((await post({ messages: [frame('x'.repeat(20_000))] })).status).toBe(200)
+    const other = start({ streams: 'my-app:1' })
+    while ((await other.post({ messages: [frame('x'.repeat(250_000), { seq: 1 })] })).status === 200);
+    expect(await other.publish(['group/a'])).toBe(200)
+  })
+
+  test('more long frames at once than the memory of a pod holds are not even read, and a neighbour has his room', async () => {
+    const { state, post } = start({ streams: 'my-app:16 other:16' })
+    state.delay = 300
+    const long = { messages: [frame('x'.repeat(250_000), { seq: 1 })] }
+    const many = Array.from({ length: 100 }, () => post(long))
+    const [neighbour, ...statuses] = await Promise.all([post(long, 'other'), ...many])
+    expect(neighbour.status).toBe(200)
+    expect(statuses.filter(({ status }) => status === 200)).toHaveLength(25)
+    expect(statuses.filter(({ status }) => status === 429)).toHaveLength(75)
+    expect((await post(long)).status).toBe(200)
+  })
+
+  test('Centrifugo that does not know streams yet: refused as by a gate that has none', async () => {
+    const { state, post } = start({ streams: 'my-app:1' })
+    state.hasNoStreams = true
+    expect((await post({ messages: [frame('a')] })).status).toBe(403)
+  })
+
+  test('new names without an end are refused; the streams that are there go on, and so do the marks', async () => {
+    const { post, publish } = start({ streams: 'my-app:1', limits: 'my-app:rate=100000' })
+    const named = (from: number) =>
+      Array.from({ length: 100 }, (_, at) => ({ ...frame('a', { seq: 1 }), to: [`stream/n${String(from + at)}`] }))
+    let names = 0
+    while (names < 50_000 && (await post({ messages: named(names) })).status === 200) names += 100
+    /* 240 bytes of each are in Valkey for an hour. */
+    expect(names).toBeWithin(1_000, 1_300)
+    expect((await post({ messages: [{ ...frame('b', { seq: 2 }), to: ['stream/n7'] }] })).status).toBe(200)
+    expect(await publish(['group/a'])).toBe(200)
+  })
+
+  test('without numbers they are refused when their keys fill half of the share, with them they are not', async () => {
+    const { post } = start({ streams: 'my-app:1' })
+    const hundred = Array.from({ length: 100 }, () => frame('a'))
+    let written = 0
+    while ((await post({ messages: hundred })).status === 200) written += 100
+    expect(written).toBeWithin(2_500, 3_000)
+    expect((await post({ messages: [frame('a', { seq: 1 })] })).status).toBe(200)
+  })
+})
+
 test('the metrics: a repeat by its key is neither a second publication nor a second loss, whatever became of the first', async () => {
-  const { gate, state, publish } = start()
+  const { gate, state, publish } = start({ streams: 'my-app:1' })
   const seen = async (name: string): Promise<number> => {
     const line = new RegExp(`^realtime_gate_${name}_total\\{portal="my-app"[^}]*\\} (?<n>\\d+)$`, 'mu')
     return Number(line.exec(await gate.metrics())?.groups?.n ?? 0)

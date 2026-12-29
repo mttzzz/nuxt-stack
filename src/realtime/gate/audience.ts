@@ -72,8 +72,8 @@ export function createAudience(centrifugo: Pick<Centrifugo, 'channels'>) {
   }
 
   return {
-    /** Connections by channel; `undefined` while the portal has never been counted. */
-    async hear(portal: string): Promise<ReadonlyMap<string, number> | undefined> {
+    /** Connections by channel; `undefined` while the portal has never been counted. `ms`: how long a count that is long ago is waited for. */
+    async hear(portal: string, ms = ATTEMPT_MS): Promise<ReadonlyMap<string, number> | undefined> {
       const known = knownOf(portal)
       const now = performance.now()
       const age = now - known.at
@@ -81,7 +81,7 @@ export function createAudience(centrifugo: Pick<Centrifugo, 'channels'>) {
       if (age > GUESS_MS && now - known.failedAt > GUESS_MS) {
         /* The former count is better than none; the failure itself is told by the publication beside it. */
         const asking = (known.asking ??= count(portal, known)).catch(() => {})
-        if (age > USABLE_MS) await withDeadline(asking, ATTEMPT_MS)
+        if (age > USABLE_MS && ms > 0) await withDeadline(asking, ms)
       }
       return known.last?.counts
     },

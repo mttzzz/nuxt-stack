@@ -213,6 +213,39 @@ describe('запрос кода', () => {
     expect(await last('/get-session', 'GET')).toBe(200)
   })
 
+  test.each([
+    ['as it is', []],
+    ['with a customSession', [customSession(async (data) => data)]],
+  ])('a late read with the cookie of an ended visit leaves the own cookie alone, %s', async (_name, plugins) => {
+    const { call, signIn } = startServer([quiet({ open: IMPERSONATION }), admin(), ...plugins], {
+      session: { cookieCache: { enabled: true } },
+    })
+    const own = await signIn('boss@example.com')
+    const visit = await call('/admin/impersonate-user', {
+      method: 'POST',
+      headers: { cookie: own },
+      body: { userId: 'anna' },
+    })
+    const cookiesOf = (response: Response): string[] =>
+      response.headers.getSetCookie().map((one) => one.split(';', 1)[0]!)
+    /* As a browser keeps them: the last word about a name holds. */
+    const jar = new Map([own.split('; '), cookiesOf(visit)].flat().map((one) => [one.split('=', 1)[0]!, one]))
+    const cookie = [...jar.values()].filter((one) => !one.endsWith('=')).join('; ')
+    const back = await call('/admin/stop-impersonating', { method: 'POST', headers: { cookie } })
+    expect(cookiesOf(back).some((one) => /session_token=./u.test(one))).toBe(true)
+
+    const late = await call('/get-session?disableCookieCache=true', { headers: { cookie } })
+    expect(await late.json()).toBeNull()
+    const said = cookiesOf(late)
+    expect(said.filter((one) => one.includes('session_token'))).toEqual([])
+    /* What the browser keeps of an ended session would still open it. */
+    expect(said).toContain('__Secure-better-auth.session_data=')
+
+    /* Signing out takes everything. */
+    const out = await call('/sign-out', { method: 'POST', headers: { cookie: own } })
+    expect(cookiesOf(out)).toContain('__Secure-better-auth.session_token=')
+  })
+
   test('незнакомому и заблокированному — отказ словами', async () => {
     const { askCode, letters } = startServer([portal(), admin()])
     const refusals = [await askCode('nobody@example.com'), await askCode('exile@example.com')]

@@ -87,6 +87,8 @@ export async function startStand({ redis, build = {}, overlay, project = [], env
     isPassSilent: false,
     /** Reads of the portal fail, and nothing else does. */
     areReadsDown: false,
+    /** Centrifugo runs with settings of before streams. */
+    hasNoStreams: false,
     /** Sizes of the frames that went to the tab. */
     frames: [] as number[],
     /** What tabs have told of themselves beside their questions for a pass. */
@@ -156,8 +158,12 @@ export async function startStand({ redis, build = {}, overlay, project = [], env
         if (network.isMute) return
         const message = String(data)
         for (const line of message.split('\n')) {
-          const { connect } = JSON.parse(line)
+          const { id, connect, subscribe } = JSON.parse(line)
           if (connect) network.connects.push({ token: connect.token ?? '', isRecovering: connect.subs !== undefined })
+          if (network.hasNoStreams && subscribe?.channel.startsWith('stream:')) {
+            socket.send(JSON.stringify({ id, error: { code: 102, message: 'unknown channel' } }))
+            return
+          }
         }
         const { upstream, early } = socket.data
         const send = (): void => {

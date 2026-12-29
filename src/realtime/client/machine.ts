@@ -13,15 +13,16 @@ import { createLogger } from '../../sentry/runtime/client-logger.ts'
 import { type Days, daysOf } from '../days.ts'
 import { STATE_HEADER } from '../headers.ts'
 import { nameOfPerson } from '../person.ts'
-import { type Circle, REREAD_HEADER } from '../protocol.ts'
+import { type Circle, type Position, REREAD_HEADER } from '../protocol.ts'
 import type { LabelsOf } from '../sums.ts'
 import type { Way } from '../through.ts'
 import type { RealtimePositions } from '../types.ts'
-import { type Connection, createConnection } from './connection.ts'
+import { type Connection, createConnection, type Stream } from './connection.ts'
 import { early, type EarlyRead, isRead } from './early.ts'
 import { trustConnection } from './freshness.ts'
 import type { Handler, RealtimeClientOptions } from './index.ts'
 import { isLiveQuery } from './is-live.ts'
+import type { StreamEnd, StreamHandlers } from './join-stream.ts'
 import { createKept } from './kept.ts'
 import { isOverdue, type Life, type Phase, type Step, watchLife } from './life.ts'
 import { followLists } from './lists.ts'
@@ -34,7 +35,7 @@ import { underWay } from './rest.ts'
 import { ringOnce } from './ring.ts'
 import { OFF, state } from './state.ts'
 import { sums } from './sums.ts'
-import { client, listeners, openItems, steps, tab } from './tab.ts'
+import { client, listeners, openItems, steps, streams as earlyStreams, tab } from './tab.ts'
 import { watchUntil } from './until.ts'
 
 const logger = createLogger('realtime')
@@ -55,6 +56,10 @@ const EACH_ASKS_MS = 5
 const ASKED_MAX_MS = 10_000
 const LOST_TOGETHER_MS = 3000
 const STEPS_MAX = 100
+/* A stream nobody has left does not keep a tab out of sight connected for longer. */
+const STREAM_HOLDS_MS = 2 * 3_600_000
+/* The page asks for its snapshot as often as it joins, and each joining is a command: Centrifugo closes a connection that sends ten a second. */
+const MISSED_MS = { first: 1000, max: 30_000 }
 /* So Centrifugo closes a connection (3010) whose circles it finds to lack something: after its engine was away, say. */
 const LACKING = 'insufficient state'
 
@@ -134,6 +139,8 @@ export interface Machine {
   /** `openItems` is another one. */
   setItems: () => void
   seed: (positions: RealtimePositions) => void
+  /** Returns how to leave. */
+  join: <Data extends object>(id: string, handlers: StreamHandlers<Data>) => () => void
   renew: () => void
   stop: () => void
 }
@@ -141,6 +148,9 @@ export interface Machine {
 export function startMachine({ queries, session, handlers, plain, url, headers }: MachineOptions): Machine {
   let connection: Connection | undefined
   let proof: Proof | undefined
+  const streams = new Map<string, Stream & { holdsUntil: number; isReady: boolean; left: (why: StreamEnd) => void }>()
+  /** From where the history could not be had, and how many times in a row. */
+  const misses = new Map<string, { since: Position; times: number }>()
   const kept = createKept()
   const reading = createRereads(queries, CLOCK, judgeScreen)
   const pushes = createPushes({
@@ -362,6 +372,7 @@ export function startMachine({ queries, session, handlers, plain, url, headers }
       reading.mark((query) => isLostWith(query, way), { isLoss: true })
       judgeScreen()
       askWho(typeof frame.n === 'number' ? Math.min(frame.n * EACH_ASKS_MS, ASKED_MAX_MS) : 0)
+      connection?.rejoinStreams()
       return
     }
     const ids = idsOf(data)
@@ -420,6 +431,10 @@ export function startMachine({ queries, session, handlers, plain, url, headers }
     reading.hold(false)
     settle()
     seen.clear()
+    const left = [...streams.values()]
+    streams.clear()
+    misses.clear()
+    for (const stream of left) stream.left('closed')
   }
 
   function setItems(): void {
@@ -432,6 +447,60 @@ export function startMachine({ queries, session, handlers, plain, url, headers }
     connection?.setItems(openItems.keys())
   }
   setItems()
+
+  function setStreams(): void {
+    connection?.setStreams(new Map([...streams].filter(([, { isReady }]) => isReady)))
+    life?.held()
+  }
+
+  function join<Data extends object>(
+    id: string,
+    { since, getToken, joined, frame, left }: StreamHandlers<Data>,
+  ): () => void {
+    const former = streams.get(id)
+    const missed = misses.get(id)
+    const times = missed?.since.offset === since.offset && missed.since.epoch === since.epoch ? missed.times : 0
+    let isFirst = true
+    const own = {
+      since,
+      getToken,
+      holdsUntil: CLOCK.now() + STREAM_HOLDS_MS,
+      isReady: times < 2,
+      joined(how: Parameters<Stream['joined']>[0]) {
+        if (how.recovered) misses.delete(id)
+        else if (isFirst) misses.set(id, { since, times: times + 1 })
+        isFirst = false
+        attempt(id, () => joined?.(how))
+      },
+      /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the portal has sent it */
+      frame: (data: unknown, offset: number) => attempt(id, () => frame(data as Data, offset)),
+      left: (why: StreamEnd) => attempt(id, () => left?.(why)),
+      ended(why: StreamEnd) {
+        leave()
+        own.left(why)
+      },
+    }
+    function leave(): void {
+      if (streams.get(id) !== own) return
+      streams.delete(id)
+      setStreams()
+    }
+    streams.set(id, own)
+    setStreams()
+    if (!own.isReady) {
+      const pause = Math.min(MISSED_MS.first * 2 ** (times - 2), MISSED_MS.max)
+      setTimeout(() => {
+        own.isReady = true
+        setStreams()
+      }, pause)
+    }
+    former?.left('taken')
+    return leave
+  }
+
+  const joinedBefore = [...earlyStreams.values()]
+  earlyStreams.clear()
+  for (const { start } of joinedBefore) start({ join })
 
   function open(whose: string): void {
     starting = setTimeout(() => {
@@ -465,6 +534,7 @@ export function startMachine({ queries, session, handlers, plain, url, headers }
       },
       CLOCK,
       (events) => createPlace(`nuxt-stack:realtime:${whose}`, events),
+      () => Math.max(0, ...Array.from(streams.values(), ({ holdsUntil }) => holdsUntil)),
     ))
     connection = createConnection(
       {
@@ -488,6 +558,7 @@ export function startMachine({ queries, session, handlers, plain, url, headers }
     )
     client.value = connection.client
     setItems()
+    setStreams()
   }
 
   return {
@@ -501,6 +572,7 @@ export function startMachine({ queries, session, handlers, plain, url, headers }
     },
     setItems,
     seed: (positions) => proof?.seed(positions),
+    join,
     renew: () => connection?.renew(),
     stop() {
       close()

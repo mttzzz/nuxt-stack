@@ -367,7 +367,8 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     [
       'refuses them to the page',
       () => {
-        navigator.locks.request = () => Promise.reject(new DOMException('no', 'SecurityError'))
+        /* On the prototype: WebKit may forget what was put on `navigator.locks` itself. */
+        LockManager.prototype.request = () => Promise.reject(new DOMException('no', 'SecurityError'))
       },
     ],
   ])('a browser that %s: every tab keeps its connection, and rings', async (_how, prepare) => {

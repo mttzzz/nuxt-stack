@@ -36,6 +36,8 @@ describe('settings', () => {
     ['a limit of a portal that is not there', { GATE_LIMITS: 'othr:rate=10' }, 'GATE_LIMITS'],
     ['an unknown limit', { GATE_LIMITS: 'other:size=10' }, 'GATE_LIMITS'],
     ['a share above that of all', { GATE_LIMITS: 'other:kept=41' }, 'GATE_LIMITS'],
+    ['streams of a portal that is not there', { GATE_STREAMS: 'othr:16' }, 'GATE_STREAMS'],
+    ['streams without a share', { GATE_STREAMS: 'other' }, 'GATE_STREAMS'],
     ['no nodes', { GATE_CENTRIFUGO_NODES: '0' }, 'GATE_CENTRIFUGO_NODES'],
     ['a short secret', { GATE_TOKEN_SECRET: 'short-secret' }, 'GATE_TOKEN_SECRET'],
     ['no key of Centrifugo', { GATE_CENTRIFUGO_KEY: undefined }, 'GATE_CENTRIFUGO_KEY'],
@@ -111,6 +113,100 @@ describe('what Valkey has to keep', () => {
     const limits = createLimits()
     const answers = ['a', 'b', 'c', 'd', 'e'].map((portal) => limits.keep(portal, messages(4800)))
     expect(answers).toEqual([true, true, true, true, false])
+  })
+})
+
+describe('what Valkey has to keep of streams', () => {
+  afterEach(() => {
+    setSystemTime()
+  })
+  const MIB = 1024 * 1024
+  const start = (mib: number) => {
+    const { streams, limits: special } = readSettings({ ...env, GATE_STREAMS: `my-app:${String(mib)}` })
+    const limits = createLimits(special, streams)
+    const last = new Map<string, number>()
+    return {
+      limits,
+      /** The next frame of the stream. */
+      say(name: string, payload: number, hasKey = true) {
+        const offset = (last.get(name) ?? 0) + 1
+        last.set(name, offset)
+        return limits.keepFrame('my-app', name, { offset, epoch: 'e' }, { payload, hasKey })
+      },
+      kept: () => limits.keptFrames()[0]![1],
+    }
+  }
+
+  /* Its keys live for five minutes, its frames for ten. */
+  test('five hundred frames of a stream, each for what it is, and nothing of it ten minutes after the last', () => {
+    setSystemTime(new Date('2026-01-01T00:00:00Z'))
+    const { say, kept } = start(16)
+    for (let at = 0; at < 3000; at += 1) expect(say('a', 600)).toEqual([])
+    /* 0.3 MB of text and 3,000 keys. */
+    expect(kept()).toBeWithin(500 * 600 + 3000 * 200, 1.3 * (500 * 600 + 3000 * 200))
+    setSystemTime(new Date('2026-01-01T00:05:11Z'))
+    expect(kept()).toBeWithin(500 * 600, 1.4 * 500 * 600)
+    /* Its numbers stay for an hour. */
+    setSystemTime(new Date('2026-01-01T00:10:01Z'))
+    expect(kept()).toBe(240)
+    setSystemTime(new Date('2026-01-01T01:00:01Z'))
+    expect(kept()).toBe(0)
+  })
+
+  test('four answers at once and thirty that are over, of 0.3 MB each, have room in 16 MiB', () => {
+    const { say } = start(16)
+    const given = new Set<string>()
+    for (let at = 0; at < 34; at += 1) {
+      for (let frame = 0; frame < 160; frame += 1) for (const name of say(String(at), 1900) ?? []) given.add(name)
+    }
+    expect([...given]).toEqual([])
+  })
+
+  test('no room: the one that has been silent longest gives its history up, and one that is too long its own', () => {
+    const { say, kept } = start(2)
+    for (const name of ['a', 'b', 'c', 'd', 'e', 'f', 'g']) expect(say(name, 200_000)).toEqual([])
+    say('a', 200_000)
+    const given: string[] = []
+    for (let at = 0; at < 5; at += 1) given.push(...say('h', 200_000)!)
+    expect(given).toEqual(['b', 'c', 'd', 'e', 'h'])
+    expect(kept()).toBeLessThanOrEqual(2 * MIB)
+  })
+
+  test('a hundred long answers at once: with numbers they take what their histories take, without them they are stopped', () => {
+    const { say, kept, limits } = start(16)
+    for (let at = 0; at < 100; at += 1) for (let frame = 0; frame < 3000; frame += 1) say(String(at), 100, false)
+    expect(kept()).toBeWithin(100 * 500 * 100, 16 * MIB)
+    expect(limits.hasRoomForKeys('my-app')).toBe(true)
+    let count = 0
+    while (limits.hasRoomForKeys('my-app')) count += say('a', 100) ? 1 : 0
+    /* Four at once, ten frames a second each, for five minutes. */
+    expect(count).toBeGreaterThan(4 * 10 * 300)
+    expect(kept()).toBeLessThanOrEqual(16 * MIB)
+  })
+
+  test('a frame costs the same however many streams there are, and those whose histories were given up', () => {
+    const { say } = start(16)
+    const startedAt = performance.now()
+    for (let at = 0; at < 17_000; at += 1) say(`n${String(at)}`, 3_000, false)
+    /* 0.03 ms each; a walk over all of them was 40 ms. */
+    expect(performance.now() - startedAt).toBeLessThan(1_000)
+  })
+
+  test('a frame said again is counted once', () => {
+    const { limits, kept } = start(2)
+    const place = { offset: 1, epoch: 'e' }
+    expect(limits.keepFrame('my-app', 'a', place, { payload: 1000, hasKey: true })).toEqual([])
+    const once = kept()
+    expect(limits.keepFrame('my-app', 'a', place, { payload: 1000, hasKey: true })).toBeUndefined()
+    expect(kept()).toBe(once)
+    /* Valkey was emptied, and the stream begins anew. */
+    expect(limits.keepFrame('my-app', 'a', { offset: 1, epoch: 'f' }, { payload: 1000, hasKey: true })).toEqual([])
+  })
+
+  test('the frames of a hundred answers at once leave the marks of the portal their rate', () => {
+    const limits = createLimits(new Map([['my-app', { rate: 10 }]]))
+    while (limits.take('my-app', 'stream', 10));
+    expect(limits.take('my-app', 'publish', 1)).toBe(true)
   })
 })
 

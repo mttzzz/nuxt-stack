@@ -21,12 +21,14 @@ import type { Machine, startMachine } from './machine.ts'
 import { atRest, firstRead, wait } from './rest.ts'
 import { isShownAhead } from './shown-ahead.ts'
 import { OFF, state } from './state.ts'
-import { client, isBrowser, type Listener, listeners, openItems, steps, tab } from './tab.ts'
+import { client, closeStreams, isBrowser, type Listener, listeners, openItems, steps, tab } from './tab.ts'
 
 export type { Changed, Live, RealtimePositions, Told } from '../types.ts'
 export type { Step as RealtimeStep } from './life.ts'
 export { type RealtimeState, useRealtimeState } from './state.ts'
 export { useUnread } from './unread.ts'
+export { joinStream, type StreamEnd, type StreamHandlers } from './join-stream.ts'
+export type { Position } from '../protocol.ts'
 
 type QueryClient = ReturnType<typeof useQueryClient>
 
@@ -160,6 +162,7 @@ export function provideRealtime<Topics extends object = object>(
       }
       if (visitor !== undefined) {
         tab.machine?.close()
+        closeStreams()
         tab.seeds = undefined
       }
       visitor = next
@@ -176,6 +179,7 @@ export function provideRealtime<Topics extends object = object>(
       stopWrites()
       stopNoting()
       tab.machine?.stop()
+      closeStreams()
       tab.machine = undefined
       state.value = OFF
     })
