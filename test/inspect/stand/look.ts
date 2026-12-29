@@ -312,7 +312,7 @@ export const CORRECT: Record<string, string> = {
     <script>document.getElementById('box').scrollTop = 40</script></main>`,
   /* A notice over the edge of a wide button: whoever misses its small cross still hits the cross. */
   '/ok-tiny-target-with-area': `<main><h1>Заказы</h1>
-    <button style="position:absolute;left:16px;top:100px;width:340px;height:200px">Открыть заказ</button>
+    <button style="position:absolute;left:16px;right:4px;top:100px;height:200px">Открыть заказ</button>
     <div role="status" style="position:fixed;right:16px;top:60px;width:200px;height:70px;background:#fff;border:1px solid #999">
       <p style="margin:8px">Сохранено</p>${cross('position:absolute;right:16px;top:44px')}
     </div></main>`,
