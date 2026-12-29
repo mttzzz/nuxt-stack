@@ -4,7 +4,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { Finding, Spot } from '../browser/api.ts'
 import { until } from '../wait.ts'
 import type { InspectWindow } from '../window.ts'
-import { SAYS, TECHNICAL } from './failures.ts'
+import { wordsOf } from '../words.ts'
+import { TECHNICAL } from './failures.ts'
 import { at } from './finding.ts'
 import { numbers, retype, years } from './input.ts'
 
@@ -17,15 +18,18 @@ const FIELDS =
 const OPTION = '[role="option"]:not([aria-disabled="true"],[data-disabled])'
 export const DIALOG = ':is([role="dialog"],[role="alertdialog"])'
 const SEND =
-  '^(?:сохран|созда|добав|отправ|примен|подтверд|войти|получить|приглас|обнов|запис|удал|заверш|закры|провер)'
+  '^(?:сохран|созда|добав|отправ|примен|подтверд|войти|получить|приглас|обнов|запис|удал|заверш|закры|провер' +
+  '|save|create|add|send|submit|apply|confirm|sign in|log in|get|invite|update|delete|remove|finish|complete|close|check' +
+  '|guard|crear|agreg|añad|envi|aplic|confirm|inici|entr|obten|invit|actualiz|elimin|borr|termin|finaliz|cerr|verific)'
 /* Dialogs are also opened with words like these. */
-const OPENS = /удал|заверш|закры|добав|созда|приглас/iu
+const OPENS =
+  /удал|заверш|закры|добав|созда|приглас|delet|remov|finish|complet|clos|\badd|creat|invit|crear|elimin|borr|termin|finaliz|cerr|agreg|añad/iu
 
 function valueFor({ role, type, inputMode, name }: Spot): string {
   if (role === 'spinbutton' || type === 'number' || /numeric|decimal/u.test(inputMode)) return '7'
-  if (type === 'email' || /почт|e-?mail/iu.test(name)) return 'check@example.com'
-  if (type === 'tel' || /телефон/iu.test(name)) return '+375291234567'
-  if (type === 'url' || /ссылк|адрес сайт|url/iu.test(name)) return 'https://example.com/'
+  if (type === 'email' || /почт|e-?mail|correo/iu.test(name)) return 'check@example.com'
+  if (type === 'tel' || /телефон|phone|teléfono/iu.test(name)) return '+375291234567'
+  if (type === 'url' || /ссылк|адрес сайт|url|link|enlace/iu.test(name)) return 'https://example.com/'
   return 'Проверка осмотра'
 }
 
@@ -90,10 +94,13 @@ const writesOf = (window: InspectWindow, from: number): string[] =>
   window.asked.slice(from).filter((request) => !/^(?:GET|HEAD|OPTIONS) /u.test(request) && !MARKS.test(request))
 
 /** A write refusal with no words, or with words meant for a developer. */
-function wordsVerdict(rule: string, button: Spot, said: string, request: string): Finding[] {
+async function wordsVerdict(
+  window: InspectWindow,
+  { rule, button, said, request }: { rule: string; button: Spot; said: string; request: string },
+): Promise<Finding[]> {
   const technical = TECHNICAL.exec(said)?.[0]
   if (technical !== undefined) return [at(`${rule}: технический текст`, button, technical.slice(0, 60))]
-  if (SAYS.test(said)) return []
+  if ((await wordsOf(window)).failure.test(said)) return []
   return [at(`${rule}: молчит`, button, `${request.slice(0, 60)}; нового на экране: «${said.slice(0, 60)}»`)]
 }
 
@@ -128,7 +135,7 @@ export async function form(
   said += ` ${await listen(window, usual, 1_000)}`
   const [request = '', ...more] = writesOf(window, from)
   if (more.includes(request)) add(at('двойной щелчок: два запроса', button, request.slice(0, 70)))
-  for (const finding of wordsVerdict('отказ записи', button, said, request)) add(finding)
+  for (const finding of await wordsVerdict(window, { rule: 'отказ записи', button, said, request })) add(finding)
 
   if (window.path() !== path) {
     add(at('отказ записи: страница ушла', button, `→ ${window.path()}`))
@@ -166,7 +173,7 @@ export async function formOffline(window: InspectWindow): Promise<Finding[] | un
   const request = sent[0] ?? late
   if (request === undefined) return []
 
-  const found = wordsVerdict('без сети', button, said, request)
+  const found = await wordsVerdict(window, { rule: 'без сети', button, said, request })
   if (late !== undefined) found.push(at('без сети: запись ушла сама, когда сеть вернулась', button, late.slice(0, 70)))
   if (await window.call('isBusy', 'button', button.name)) found.push(at('без сети: кнопка крутится дальше', button))
   return found
@@ -228,7 +235,8 @@ export async function buttons(
     if (window.path() !== start) continue
     const [request] = writesOf(window, from)
     if (request !== undefined) {
-      found.push(...wordsVerdict('отказ записи', button, await listen(window, lines, 2_000), request))
+      const said = await listen(window, lines, 2_000)
+      found.push(...(await wordsVerdict(window, { rule: 'отказ записи', button, said, request })))
     } else if ((await countDialogs()) > opened) {
       await window.call('finishAnimations')
       found.push(...(await inspectDialog(window, name, usual)))

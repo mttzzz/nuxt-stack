@@ -19,7 +19,7 @@ function staticPath(route: string): string | undefined {
   return path.includes(':') ? undefined : path || '/'
 }
 
-const OPENS = /откры|редакт|просмотр|правк|измен|подроб/iu
+const OPENS = /откры|редакт|просмотр|правк|измен|подроб|open|edit|view|change|detail|abrir|\bver\b|cambiar/iu
 
 /** A cell with nothing in it to press: a click there is a click on the row. */
 const PLAIN = 'td:visible:not(:has(button,a,input,[role="checkbox"]))'

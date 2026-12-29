@@ -82,7 +82,7 @@ test('with languages the fault is a text of the server without a mark, not Engli
       /не по-русски|без метки/u.test(rule) ? [`${rule}: ${what}`] : [],
     )
   expect(await found()).toHaveLength(3)
-  await page.evaluate(() => Object.assign(globalThis, { useNuxtApp: () => ({ $i18n: {} }) }))
+  await page.evaluate(() => Object.assign(globalThis, { useNuxtApp: () => ({ $i18n: { locale: 'en' } }) }))
   expect(await found()).toEqual([
     'текст сервера без метки: Couldn’t save: relation "orders" does not exist',
     'текст сервера без метки: Invalid input: expected string',

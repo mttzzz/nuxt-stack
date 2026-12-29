@@ -4,7 +4,7 @@
 
 import type { PageApi } from './api.ts'
 import { isShown, styleOf } from './boxes.ts'
-import { hasLanguages } from './content.ts'
+import { language } from './content.ts'
 
 const BUTTON = 'min-width:120px;height:40px;padding:4px 10px;border:1px solid #666'
 
@@ -83,8 +83,8 @@ const hasAxe = (): boolean => window.axe !== undefined
 const NEEDS: Record<string, () => boolean> = {
   'не прочесть': hasAxe,
   'кнопка без имени': hasAxe,
-  'ошибка не по-русски': () => !hasLanguages(),
-  'текст сервера без метки': hasLanguages,
+  'ошибка не по-русски': () => language() === undefined,
+  'текст сервера без метки': () => language() !== undefined,
   'чужая тема': () => /\b(?:light|dark)\b/u.test(document.documentElement.className),
 }
 

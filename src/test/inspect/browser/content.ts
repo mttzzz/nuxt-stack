@@ -15,7 +15,7 @@ interface NuxtApp {
   $router?: Router
   $colorMode?: { preference: string }
   /** Of `@nuxtjs/i18n`. */
-  $i18n?: object
+  $i18n?: { locale: string | { value: string }; localeProperties?: { value?: { language?: string } } }
   vueApp?: { _context: { provides: Record<string, unknown> } }
 }
 
@@ -32,8 +32,13 @@ export function nuxtApp(): NuxtApp | undefined {
   }
 }
 
-/** The portal has `@nuxtjs/i18n`: a text in English is not a fault by itself. */
-export const hasLanguages = (): boolean => nuxtApp()?.$i18n !== undefined
+/** In a portal with `@nuxtjs/i18n` a text in English is not a fault by itself. */
+export function language(): string | undefined {
+  const i18n = nuxtApp()?.$i18n
+  if (i18n === undefined) return undefined
+  const code = typeof i18n.locale === 'string' ? i18n.locale : i18n.locale.value
+  return i18n.localeProperties?.value?.language ?? code
+}
 
 const deadLink: Rule = (_, add) => {
   const router = nuxtApp()?.$router
@@ -110,7 +115,7 @@ const TECHNICAL =
 
 /* In a portal with languages the letters say nothing: there the fault is a text of the server without `data.code`. */
 const errorNotForPeople: Rule = ({ unmarked }, add) => {
-  const isMany = hasLanguages()
+  const isMany = language() !== undefined
   for (const element of document.querySelectorAll<HTMLElement>(
     '[role="alert"],[data-slot="error"],[data-slot="description"]',
   )) {

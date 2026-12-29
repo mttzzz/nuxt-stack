@@ -51,7 +51,7 @@ export const spot: PageApi['spot'] = (selector, index) => {
     value: field?.value ?? '',
     isInvalid: element.closest('[aria-invalid="true"],[data-invalid]') !== null,
     isUnset:
-      /^(?:$|выбер|не выбран)/iu.test(element.innerText.trim()) ||
+      /^(?:$|выбер|не выбран|choose|select|not selected|elij|elegir|seleccion)/iu.test(element.innerText.trim()) ||
       element.querySelector('[data-slot="placeholder"]') !== null,
     type: field?.type ?? '',
     role: element.getAttribute('role') ?? '',

@@ -5,15 +5,12 @@ import type { Finding } from '../browser/api.ts'
 import { steady } from '../keys.ts'
 import { until } from '../wait.ts'
 import type { Fault, InspectWindow } from '../window.ts'
+import { type PageWords, wordsOf } from '../words.ts'
 import { ofPage, ofRequest, readsOf } from './finding.ts'
 
-/** Words about a failure. */
-export const SAYS =
-  /не удал|не обновля|не получ|ошибк|нет связи|нет сети|недоступ|не отвеча|повтор|попробуйте|обновите|сбой|не загруз|прервал|проверьте|что-то пошло|отказ|нельзя|некоррект|неверн/iu
 /** Words meant for a developer. */
 export const TECHNICAL =
   /\[(?:GET|POST|PUT|PATCH|DELETE)\]|Failed to fetch|\/api\/\S+|\bundefined\b|\[object |Internal Server Error|FetchError|Load failed/u
-const EMPTY = /не найден[оыа]?|нет данных|пока нет|ничего нет|ничего не найдено|список пуст/iu
 
 const MODES: readonly [how: Fault, name: string][] = [
   ['refuse', 'ответ 500'],
@@ -74,7 +71,7 @@ const quoted = (lines: readonly string[]): string => lines.slice(0, 3).join(' / 
 /** What is wrong with the screen a minute after the failure. */
 async function verdictOn(
   window: InspectWindow,
-  { rule, where, usual }: { rule: string; where: string; usual: ReadonlySet<string> },
+  { rule, where, usual, words }: { rule: string; where: string; usual: ReadonlySet<string>; words: PageWords },
 ): Promise<Finding[]> {
   const seen = await minute(window, usual)
   const technical = TECHNICAL.exec(`${seen.flashed} ${seen.now}`)?.[0]
@@ -84,16 +81,16 @@ async function verdictOn(
     return [ofPage(`${rule}: пустой экран`, where, screen)]
   }
   /* Words about the failure next to «nothing found» do not take it back. */
-  const lie = EMPTY.exec(seen.now)?.[0]
+  const lie = words.empty.exec(seen.now)?.[0]
   if (lie !== undefined) {
-    let beside = SAYS.test(seen.flashed) ? ', а слова о сбое мелькнули и ушли' : ''
-    if (SAYS.test(seen.now)) beside = ', и рядом слова о сбое'
+    let beside = words.failure.test(seen.flashed) ? ', а слова о сбое мелькнули и ушли' : ''
+    if (words.failure.test(seen.now)) beside = ', и рядом слова о сбое'
     return [ofPage(`${rule}: выдан за пустоту`, where, `«${lie}»${beside}`)]
   }
-  if (SAYS.test(seen.now)) return []
+  if (words.failure.test(seen.now)) return []
   const lost = lostOf(usual, seen)
   /* Nothing to lose means nothing to say: a creation form without its lookup list is intact. */
-  if (lost.length === 0 || SAYS.test(seen.flashed)) return []
+  if (lost.length === 0 || words.failure.test(seen.flashed)) return []
   const state = (await window.call('isLoading')) ? 'через минуту всё ещё грузится' : 'нового на экране ничего'
   return [ofPage(`${rule}: молчит`, where, `${state}; пропало: ${quoted(lost)}`)]
 }
@@ -104,11 +101,13 @@ export async function failures(window: InspectWindow, path: string): Promise<Fin
   if (reads.length === 0) return undefined
   const found: Finding[] = []
   const usual = new Set(await window.call('lines'))
+  /* Before anything fails: the app is there to name its language. */
+  const words = await wordsOf(window)
 
   for (const [how, where] of MODES) {
     window.faults = { reads: { how } }
     await window.open(path, { isReady: false })
-    found.push(...(await verdictOn(window, { rule: 'сбой', where, usual })))
+    found.push(...(await verdictOn(window, { rule: 'сбой', where, usual, words })))
     for (const [request, { length }] of Map.groupBy(window.asked, (one) => one)) {
       if (!request.startsWith('GET /api/') || length <= FEW_READS) continue
       found.push(ofRequest('сбой: долбит сервер', request, `${length} раз за минуту`))
@@ -119,7 +118,7 @@ export async function failures(window: InspectWindow, path: string): Promise<Fin
   for (const read of reads.length > 1 ? reads.slice(0, MAX_READS) : []) {
     window.faults = { reads: { how: 'refuse', path: read } }
     await window.open(path, { isReady: false })
-    const verdict = await verdictOn(window, { rule: 'сбой одного запроса', where: read, usual })
+    const verdict = await verdictOn(window, { rule: 'сбой одного запроса', where: read, usual, words })
     /* An unimportant counter in the header is silent on every page: the cause is the request. */
     found.push(...verdict.map((finding) => ({ ...finding, kind: steady(read), isShared: true })))
   }
@@ -146,7 +145,7 @@ export async function failures(window: InspectWindow, path: string): Promise<Fin
   /* A read the project has marked as silent about its failure, such as a counter in the menu, is not expected to say anything. */
   const silent = await window.call('silentReads')
   const owed = readsOf({ asked: window.asked.slice(asked) }).filter((read) => !silent.includes(read))
-  if (owed.length > 0 && !SAYS.test(flashed)) {
+  if (owed.length > 0 && !words.failure.test(flashed)) {
     found.push(ofRequest('обновление упало: молчит', owed.toSorted().join(', ')))
   }
   return found
@@ -167,10 +166,10 @@ export async function idle(window: InspectWindow): Promise<Finding[]> {
 }
 
 const NEW_BUILD = 'ffffffff-0000-4000-8000-000000000000'
-const VERSION_WORDS = 'верси|обнов'
 
 /** A new version is out: the notification does not cover buttons and fields, and the empty space around it does not catch clicks. */
 export async function version(window: InspectWindow): Promise<Finding[] | undefined> {
+  const { version: words } = await wordsOf(window)
   const usual = new Set(await window.call('lines'))
   const idOf = ({ rule, kind, where }: Finding): string => `${rule} | ${kind} | ${where}`
   const covered = new Set((await window.call('measure', 'layout')).map(idOf))
@@ -184,7 +183,7 @@ export async function version(window: InspectWindow): Promise<Finding[] | undefi
   )
   const isTold = async (): Promise<boolean> => {
     const fresh = (await window.call('lines')).filter((line) => !usual.has(line))
-    return new RegExp(VERSION_WORDS, 'iu').test(fresh.join(' '))
+    return new RegExp(words, 'iu').test(fresh.join(' '))
   }
   for (let tick = 0; tick < 12 && !(await isTold()); tick += 1) {
     await window.skip(15_000)
@@ -196,6 +195,6 @@ export async function version(window: InspectWindow): Promise<Finding[] | undefi
   const found = (await window.call('measure', 'layout'))
     .filter((finding) => ['накрыто', 'закреплённое закрыло'].includes(finding.rule) && !covered.has(idOf(finding)))
     .map((finding) => ({ ...finding, rule: 'уведомление закрыло кнопку' }))
-  const band = await window.call('toastBand', VERSION_WORDS)
+  const band = await window.call('toastBand', words)
   return band === undefined ? found : [...found, band]
 }

@@ -5,7 +5,7 @@ import * as act from './act.ts'
 import type { Finding, PageApi } from './api.ts'
 import { axeFindings } from './axe.ts'
 import { findingOn, isForeign, keepingScroll, sceneOf } from './boxes.ts'
-import { CONTENT, hasLanguages, LOADED, nuxtApp } from './content.ts'
+import { CONTENT, language, LOADED, nuxtApp } from './content.ts'
 import { captionTorn, LAYOUT, type Rule } from './layout.ts'
 import * as planting from './plants.ts'
 
@@ -21,7 +21,7 @@ const api: PageApi = {
   ...planting,
   axe: axeFindings,
 
-  hasLanguages,
+  language,
 
   measure(what, unmarked) {
     const found: Finding[] = []

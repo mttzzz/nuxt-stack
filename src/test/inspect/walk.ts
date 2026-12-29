@@ -129,7 +129,7 @@ export async function walk<Who>(
     /* Nuxt's own page names the address; in a portal with languages English is no fault by itself. */
     const isNuxts = /page not found: |not found: \//iu.test(text)
     const isForeign = !/[а-яё]{4}/iu.test(text) || /page not found|not found:/iu.test(text)
-    if ((await window.call('hasLanguages')) ? isNuxts : isForeign) {
+    if ((await window.call('language')) !== undefined ? isNuxts : isForeign) {
       note('адрес, которого нет', 'раз на портал', [
         ofPage('страница «не найдено» не по-русски', '', text.slice(0, 80)),
       ])

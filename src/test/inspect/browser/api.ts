@@ -65,7 +65,8 @@ export interface PageApi {
    * `data.code`, looked for on a page with languages.
    */
   measure: (what: 'test' | 'open' | 'layout' | 'widths', unmarked?: readonly string[]) => Finding[]
-  hasLanguages: () => boolean
+  /** The language of a page with `@nuxtjs/i18n`; `undefined`: a portal without the module, in Russian. */
+  language: () => string | undefined
   /** Contrast and names, axe; `inside`: only the last opened dialog matching this selector. */
   axe: (inside?: string) => Promise<Finding[]>
   /** The height of a window in which nothing on the page has to be scrolled. */
