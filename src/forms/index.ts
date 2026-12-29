@@ -2,7 +2,7 @@
    the cache refetches it, and the form itself opens before the response to the previous save has arrived. So only what the user changed is
    sent, and new data is merged with what has been typed. */
 
-import { computed, type ComputedRef, reactive, type Ref, shallowRef, watch } from 'vue'
+import { computed, type ComputedRef, nextTick, reactive, type Ref, shallowRef, watch } from 'vue'
 
 import { describeFailure } from '../errors/index.ts'
 import { say } from '../words/forms/index.ts'
@@ -132,6 +132,28 @@ function defaultId(row: object): unknown {
 const isOlder = (left: Version, right: Version): boolean =>
   Boolean(left && right) && new Date(left!).getTime() < new Date(right!).getTime()
 
+/* The number field a person types in: `UInputNumber` gives the number to its model only when he leaves it, and a new value of the model would
+   take the place of what he has typed. */
+const numberField = shallowRef<HTMLInputElement>()
+let isHeeding = false
+
+function heedNumbers(): void {
+  if (isHeeding || typeof document === 'undefined') return
+  isHeeding = true
+  document.addEventListener(
+    'input',
+    (event) => {
+      const [field] = event.composedPath()
+      if (!(field instanceof HTMLInputElement) || field.role !== 'spinbutton' || !field.matches(':focus')) return
+      if (field === numberField.value) return
+      numberField.value = field
+      /* After the handler of the field itself; a model without a value gets the number a tick later. */
+      field.addEventListener('blur', () => void nextTick(() => (numberField.value = undefined)), { once: true })
+    },
+    { capture: true },
+  )
+}
+
 /**
  * Edit form:
  *
@@ -222,6 +244,23 @@ export function useEditForm<Row extends object, Fields extends object>({
 
   const isChangedField = (key: keyof Fields): boolean => !isSame(state[key], saved.value[key])
 
+  /* Which field a number is being typed for is not known, so what others have changed in those the person has not touched waits until he has
+     left it, and then goes by the usual rule. */
+  let isHeld = false
+  function holdBack(next: Fields, isOwn: (key: keyof Fields) => boolean): void {
+    if (numberField.value?.isConnected !== true) return
+    for (const key of keysOf(next)) {
+      if (isOwn(key) || isSame(next[key], saved.value[key])) continue
+      next[key] = saved.value[key]
+      isHeld = true
+    }
+  }
+  function catchUp(): void {
+    if (!isHeld || row === undefined) return
+    isHeld = false
+    merge(row)
+  }
+
   const isBackTo = (key: keyof Fields, value: unknown): boolean => {
     const dispute = disputed.value.get(key)
     return dispute !== undefined && isSame(dispute.seen, value)
@@ -256,6 +295,7 @@ export function useEditForm<Row extends object, Fields extends object>({
     if (isBehind(next)) return
     const after = read(next)
     const typed = new Set(keysOf(after).filter(isChangedField))
+    holdBack(after, (key) => typed.has(key))
     const isKept = (key: keyof Fields): boolean => typed.has(key) && !isWarned && !isBackTo(key, after[key])
     const seen = Object.fromEntries(
       keysOf(after).map((key) => [key, isKept(key) ? known[key] : after[key]]),
@@ -272,6 +312,14 @@ export function useEditForm<Row extends object, Fields extends object>({
   watch(record, (next) => {
     if (next) merge(next)
   })
+  heedNumbers()
+  watch(
+    numberField,
+    (field) => {
+      if (field === undefined) catchUp()
+    },
+    { flush: 'sync' },
+  )
   if (open !== undefined) {
     watch(open, (isOpen) => {
       if (isOpen) refill(record() ?? undefined)
@@ -322,6 +370,7 @@ export function useEditForm<Row extends object, Fields extends object>({
     const isLate = next !== undefined && isBehind(next)
     const base = isLate ? saved.value : answered
     const typed = new Set(keysOf(base).filter((key) => !isSame(state[key], shown[key])))
+    holdBack(base, (key) => typed.has(key) || wasSent(key))
     known = Object.fromEntries(
       keysOf(base).map((key) => [key, !typed.has(key) ? base[key] : wasSent(key) ? answered[key] : known[key]]),
       /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- built from the field names */
@@ -339,6 +388,8 @@ export function useEditForm<Row extends object, Fields extends object>({
   async function submitOver<Answer extends SavedAnswer<Row>>(
     send: (changes: Changes<Fields>, updatedAt: Version) => Promise<Answer>,
   ): Promise<Answer> {
+    /* By Enter: the field has given its number away, and the person is still in it. */
+    catchUp()
     if (isDisputed()) refuse(disputeError(isShown()))
     const [target, filling, version] = [row, fillings, versionOf(row)]
     try {

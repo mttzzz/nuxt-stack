@@ -30,11 +30,15 @@ afterAll(async () => {
   await removeFixture(dir)
 })
 
-const colleague = (page: Page, changes: object): Promise<void> =>
-  page.evaluate((next) => {
-    const change: unknown = Reflect.get(globalThis, 'colleague')
-    if (typeof change === 'function') change(next)
-  }, changes)
+const call = (page: Page, name: string, changes: object = {}): Promise<void> =>
+  page.evaluate(
+    ([own, next]) => {
+      const change: unknown = Reflect.get(globalThis, own)
+      if (typeof change === 'function') change(next)
+    },
+    [name, changes] as const,
+  )
+const colleague = (page: Page, changes: object): Promise<void> => call(page, 'colleague', changes)
 
 describe.each(engines)('$name', ({ launch }) => {
   let browser: Browser
@@ -140,5 +144,91 @@ describe.each(engines)('$name', ({ launch }) => {
     expect(button.y).toBeGreaterThanOrEqual(text.y + text.height)
     /* One word per line, no more: «Новый», «вариант:», «300». */
     expect(text.height).toBeLessThan(80)
+  })
+
+  describe('a number is given to the form only when the person leaves its field', () => {
+    const type = async (label: string, text: string) => {
+      const field = page.getByRole('spinbutton', { name: label })
+      await field.selectText()
+      await field.pressSequentially(text)
+      return field
+    }
+    const LINE = [expect.stringMatching(/^Новый вариант: 300\s+Взять$/u)]
+
+    test('what is being typed stays, and once left the field is disputed like any other', async () => {
+      await open()
+      const price = await type('Цена', '2')
+      await colleague(page, { price: 300, note: 'чужая' })
+      await page.waitForTimeout(100)
+      await price.pressSequentially('5')
+      expect(await price.inputValue()).toBe('25')
+      expect(await lines().count()).toBe(0)
+
+      await price.press('Tab')
+      await lines().first().waitFor()
+      expect(await lines().allInnerTexts()).toEqual(LINE)
+      expect(await price.inputValue()).toBe('25')
+      expect(await page.getByLabel('Заметка').inputValue()).toBe('чужая')
+      await page.getByRole('button', { name: 'Взять' }).click()
+      expect(await price.inputValue()).toBe('300')
+      await page.getByRole('button', { name: 'Вернуть мой' }).click()
+      expect(await price.inputValue()).toBe('25')
+    })
+
+    test('the same in a field that had no number', async () => {
+      await open()
+      const discount = await type('Скидка', '25')
+      await colleague(page, { discount: 300 })
+      await page.waitForTimeout(100)
+      /* By a script, as a window that closes does: nothing runs between the handlers of the event. */
+      await discount.evaluate((field) => field.blur())
+      await lines().first().waitFor()
+      expect(await lines().allInnerTexts()).toEqual(LINE)
+      expect(await discount.inputValue()).toBe('25')
+    })
+
+    test('a cursor in the field holds nothing back, and a number typed and taken back gives way to the new one', async () => {
+      await open()
+      const price = page.getByRole('spinbutton', { name: 'Цена' })
+      await price.click()
+      await colleague(page, { price: 200 })
+      await page.waitForTimeout(100)
+      expect(await price.inputValue()).toBe('200')
+      await type('Цена', '200')
+      await colleague(page, { price: 300 })
+      await page.waitForTimeout(100)
+      expect(await price.inputValue()).toBe('200')
+      await price.press('Tab')
+      await page.waitForTimeout(100)
+      expect(await price.inputValue()).toBe('300')
+      expect(await lines().count()).toBe(0)
+    })
+
+    test('saved by Enter, without leaving the field: the dispute is not passed over', async () => {
+      await open()
+      const price = await type('Цена', '25')
+      await colleague(page, { price: 300 })
+      await page.waitForTimeout(100)
+      await price.press('Enter')
+      await page.getByRole('button', { name: 'Сохранить' }).dispatchEvent('click')
+      await page.getByText('показан под полем').waitFor()
+      expect(await lines().allInnerTexts()).toEqual(LINE)
+      expect(await price.inputValue()).toBe('25')
+    })
+
+    test('the answer to a save brings a change of others while the next number is being typed', async () => {
+      await open()
+      await page.getByLabel('Заметка').fill('моё')
+      await call(page, 'wait')
+      await page.getByRole('button', { name: 'Сохранить' }).click()
+      const price = await type('Цена', '25')
+      await call(page, 'answer', { price: 300 })
+      await page.getByText('Сохранено').waitFor()
+      expect(await price.inputValue()).toBe('25')
+      await price.press('Tab')
+      await lines().first().waitFor()
+      expect(await lines().allInnerTexts()).toEqual(LINE)
+      expect(await price.inputValue()).toBe('25')
+    })
   })
 })
