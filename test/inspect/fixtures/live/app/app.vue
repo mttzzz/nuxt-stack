@@ -30,6 +30,8 @@ const pages = [
   '/offices/south',
   '/offices/west',
   '/offices/wrong',
+  '/remarks/north',
+  '/remarks/wrong',
   '/days/december',
   '/days/march',
   '/days/mixed',

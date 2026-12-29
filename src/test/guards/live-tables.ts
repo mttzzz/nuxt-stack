@@ -1,18 +1,32 @@
 import { at, type Checkout } from './checkout.ts'
 import { defineGuard, type Exceptions, staleExceptions } from './guard.ts'
 import { rewritesOf } from './rewrites.ts'
-import { closing, findCalls, lineOf, readSource, valueEnd } from './source.ts'
+import { closing, findCalls, lineOf, readSource, type Source, valueEnd } from './source.ts'
 
 /* `export const claims = pgTable(…)`, `snakeCase.table(…)`, `schema.table(…)`. */
 const TABLE = /\bconst\s+(?<name>[\w$]+)\s*=\s*(?:pgTable|[\w$]+\.table)\s*\(/gu
 
 interface Entry {
   place: string
-  /** The table inside `watch(…)`; without it there is a sentence. */
+  /** The table inside `watch(…)` or `watchOf(…)`; without it there is a sentence. */
   watched: string | undefined
   /** The code of the entry: `watch(…)`, or the sentence without its quotes. */
   value: string
 }
+
+const WATCH = /\bwatch(?:Of)?\s*\(/gu
+
+/** `item` for `const item = watch(…)` above the list: what a child row is told by may serve its owner too. */
+function writtenOut({ bare, code }: Source, value: string): string {
+  if (!/^[\w$]+$/u.test(value)) return value
+  const found = new RegExp(String.raw`\bconst\s+${RegExp.escape(value)}\s*=\s*(?=watch(?:Of)?\s*\()`, 'u').exec(bare)
+  if (!found) return value
+  const start = found.index + found[0].length
+  return code.slice(start, closing(bare, bare.indexOf('(', start)) + 1)
+}
+
+/** Of `watch(table, columns, circlesOf, options)` and of `watchOf(table, key, owner, options)`: not those of the owner inside. */
+const optionsOf = ({ value }: Entry): string | undefined => findCalls(readSource(value), WATCH)[0]?.args[3]
 
 /* Entries of `defineTables({ … })`, by name. What is not written out, `...others`, has no name and is not found. */
 function entriesOf(project: Checkout): Map<string, Entry> | undefined {
@@ -27,12 +41,10 @@ function entriesOf(project: Checkout): Map<string, Entry> | undefined {
         const text = source.code.slice(start, end)
         const { quote = '', name } = /^\s*(?<quote>["']?)(?<name>[\w$-]+)\k<quote>\s*:/u.exec(text)?.groups ?? {}
         if (name !== undefined) {
-          const watched = /:\s*watch\s*\(\s*(?<table>[\w$.]+)/u.exec(text)?.groups?.table
           const offset = start + text.indexOf(`${quote}${name}`)
-          const value = text
-            .slice(text.indexOf(':') + 1)
-            .trim()
-            .replace(/^(?<quote>["'`])(?<said>.*)\k<quote>$/su, '$<said>')
+          const written = writtenOut(source, text.slice(text.indexOf(':') + 1).trim())
+          const watched = /^watch(?:Of)?\s*\(\s*(?<table>[\w$.]+)/u.exec(written)?.groups?.table
+          const value = written.replace(/^(?<quote>["'`])(?<said>.*)\k<quote>$/su, '$<said>')
           entries.set(name, { place: `${file}:${String(lineOf(source.code, offset))}`, watched, value })
         }
         start = end + 1
@@ -53,10 +65,9 @@ export function declaredTables(project: Checkout): Map<string, 'watched' | 'name
 /** Watched tables whose `watch` surely names no day: options that are made elsewhere may. */
 export function tablesWithoutDays(project: Checkout): Set<string> {
   return new Set(
-    [...(entriesOf(project) ?? [])].flatMap(([name, { watched, value }]) => {
-      const [call] = watched === undefined ? [] : findCalls(readSource(value), /\bwatch\s*\(/gu)
-      const options = call?.args[3] ?? '{}'
-      const isKnown = call !== undefined && options.startsWith('{') && !options.includes('...')
+    [...(entriesOf(project) ?? [])].flatMap(([name, entry]) => {
+      const options = optionsOf(entry) ?? '{}'
+      const isKnown = entry.watched !== undefined && options.startsWith('{') && !options.includes('...')
       return isKnown && !/\bdays\b/u.test(options) ? [name] : []
     }),
   )
@@ -104,7 +115,8 @@ const stampsOf = ({ text }: Table): string[] =>
     return STAMP.test(name) || STAMP.test(snake(key)) ? [key] : []
   })
 
-const noiseOf = ({ value }: Entry): string => /\bnoise\s*:\s*\[(?<list>[^\]]*)\]/u.exec(value)?.groups?.list ?? ''
+const noiseOf = (entry: Entry): string =>
+  /\bnoise\s*:\s*\[(?<list>[^\]]*)\]/u.exec(optionsOf(entry) ?? '')?.groups?.list ?? ''
 
 /** Stamps of the watched tables that are not named as noise, `orders.syncedAt`, with the place of the entry. */
 function loudStamps(project: Checkout): Map<string, string> {

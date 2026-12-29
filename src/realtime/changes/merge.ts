@@ -2,7 +2,7 @@ import { type Days, daysOfRow, united } from '../days.ts'
 import { type Circle, type Frame, isCircle, isOpenItems, MESSAGE_BYTES_MAX, type RowsChanged } from '../protocol.ts'
 import { circlesWithoutId, openItemsOf } from './bulk.ts'
 import { IDS_MAX as ROWS_MAX, VALUES_MAX } from './schema.ts'
-import { idOf, isWatched, type Tables, type Watched } from './tables.ts'
+import { idOf, isChild, isWatched, OWNER, type Tables, type Watched } from './tables.ts'
 
 /* WHAT ONE PASS SAYS: the rows of the log, merged by table and circle. */
 
@@ -26,9 +26,9 @@ export type LogRow = readonly [
   age?: number,
 ]
 
-/** Why a table is told to everybody. `any`: a truncate, or a trigger that has failed; `circles`: `circlesOf` has; `column`: a trigger of
+/** Why a table is told to everybody. `owner`: a row of `watchOf` has none, or he is gone; `any`: a truncate, or a trigger that has failed; `circles`: `circlesOf` has; `column`: a trigger of
  *  another version, or of a table this one does not know; `many`: over the bound; `full`: the gate had no room, or has refused. */
-export type Reason = 'any' | 'circles' | 'column' | 'many' | 'full'
+export type Reason = 'any' | 'circles' | 'column' | 'many' | 'full' | 'owner'
 export type Everybody = (table: string, reason: Reason, error?: unknown) => void
 
 /** More ids than this are not named: a page reads again anyway. */
@@ -56,6 +56,13 @@ interface Heard {
   days: Days[] | undefined
 }
 
+type Row = Readonly<Record<string, unknown>>
+
+/** The named columns; null: of an owner who is not known, `undefined`: not said. */
+const columnsOf = (watched: Watched, row: Row): Row | null | undefined =>
+  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- written by the function of the table, see `triggers.ts` */
+  isChild(watched) ? (row[OWNER] as Row | null | undefined) : row
+
 /** What each circle hears of, or why anybody may be concerned. */
 function circlesOf(
   watched: Watched,
@@ -64,26 +71,30 @@ function circlesOf(
 ): Map<Circle, Heard> | Reason {
   const id = idOf(watched)
   const others = watched.columns.filter((column) => column !== id)
-  const rows: Readonly<Record<string, unknown>>[] = []
+  const rows: Row[] = []
   if (lines.some(([, own]) => own === null)) return 'any'
   if (lines.some(([, own]) => own?.length === 0)) return 'many'
   for (const [, own] of lines) for (const row of own ?? []) rows.push(row)
   /* A function of the former or of the next version wrote it, before or after a column was named. */
-  if (rows.some((row) => others.some((column) => !(column in row)))) return 'column'
+  const isOther = (named: Row | null | undefined): boolean =>
+    named === undefined || (named !== null && others.some((column) => !(column in named)))
+  if (rows.some((row) => isOther(columnsOf(watched, row)))) return 'column'
   /* Many small statements come to the same as one big. */
   const isBulk = id !== undefined && new Set(rows.map((row) => row[id])).size > ROWS_MAX
   const circles = new Map<Circle, Heard>()
   for (const row of rows) {
     const days = daysOfRow(row)
     const isKnown = id !== undefined && id in row
+    const named = columnsOf(watched, row)
     let circlesOfRow: readonly Circle[] | undefined
-    if (id === undefined || isKnown) {
+    if (!named) circlesOfRow = EVERYBODY
+    else if (id === undefined || isKnown || watched.of) {
       /* Nobody can be in a circle the gate refuses, `group/two words`: a name somebody has typed must not have everybody read. */
-      circlesOfRow = watched.circlesOf(row).filter((circle) => {
+      circlesOfRow = watched.circlesOf(named).filter((circle) => {
         if (!isCircle(circle)) wrong(circle)
         return isCircle(circle)
       })
-      if (isBulk) circlesOfRow = openItemsOf(circlesOfRow, row[id])
+      if (isBulk && !watched.of) circlesOfRow = openItemsOf(circlesOfRow, row[id])
     } else circlesOfRow = circlesWithoutId(watched, id, row)
     if (circlesOfRow === undefined) return 'many'
     for (const circle of circlesOfRow) {
@@ -142,6 +153,8 @@ export function mergeChanges(
     if (entry === undefined || !isWatched(entry)) return [{ name, circles: 'column', size: 1 }]
     try {
       const circles = circlesOf(entry, own, (circle) => wrong(name, circle))
+      const isLost = own.some(([, rows]) => rows?.some((row) => columnsOf(entry, row) === null) === true)
+      if (typeof circles !== 'string' && isLost) everybody(name, 'owner')
       return [{ name, circles, size: typeof circles === 'string' ? 1 : circles.size }]
     } catch (error) {
       return [{ name, circles: 'circles', size: 1, error }]
