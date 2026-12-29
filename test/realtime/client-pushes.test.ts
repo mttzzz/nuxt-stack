@@ -7,7 +7,8 @@ import { createKept, type Kept } from '../../src/realtime/client/kept.ts'
 import { createPushes, type Pushes, type PushesOptions } from '../../src/realtime/client/pushes.ts'
 import { createRereads, type Rereads } from '../../src/realtime/client/rereads.ts'
 import { type Difference, differenceOf, printOf, stateOf } from '../../src/realtime/difference.ts'
-import { CHANNEL_HEADER, JOIN_HEADER, PUSH, type Push, STATE_HEADER } from '../../src/realtime/protocol.ts'
+import { STATE_HEADER } from '../../src/realtime/headers.ts'
+import { CHANNEL_HEADER, JOIN_HEADER, PUSH, type Push } from '../../src/realtime/protocol.ts'
 import { startPage } from './client-page.ts'
 
 /* A tab with one list against a server of three lines: what it asks for and what it shows. */

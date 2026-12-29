@@ -53,7 +53,11 @@ describe.each(engines)('$name', ({ launch }) => {
   })
   afterEach(() => context?.close())
 
-  async function open({ isOn = true, hold }: { isOn?: boolean; hold?: (route: Route) => Promise<void> } = {}) {
+  async function open({
+    isOn = true,
+    hold,
+    prepare,
+  }: { isOn?: boolean; hold?: (route: Route) => Promise<void>; prepare?: (page: Page) => Promise<void> } = {}) {
     const asked: { params: URLSearchParams; isCaused: boolean }[] = []
     const tab = await stand.openTab(browser, {
       path: '/list?seeded',
@@ -64,6 +68,7 @@ describe.each(engines)('$name', ({ launch }) => {
           if (pathname !== '/api/claims') return
           asked.push({ params: searchParams, isCaused: request.headers()['x-realtime-read'] === '1' })
         })
+        await prepare?.(page)
         if (hold) await page.route('**/api/claims*', hold)
       },
     })
@@ -182,6 +187,34 @@ describe.each(engines)('$name', ({ launch }) => {
     } finally {
       stand.network.passStatus = undefined
     }
+  })
+
+  test('read before the machinery is there: an own write reads it, and the connection brings what is changed later', async () => {
+    const { promise, resolve } = Promise.withResolvers<void>()
+    const file = await stand.machinery()
+    const { page, asked, row } = await open({
+      isOn: false,
+      async prepare(own) {
+        await own.route(`**/${file}`, async (route) => {
+          await promise
+          await route.continue()
+        })
+      },
+    })
+    await row('claim 400').waitFor()
+    await still()
+    await page.evaluate(() => Reflect.get(window, 'probe').mutate(10))
+    await still()
+    expect(asked).toHaveLength(2)
+
+    resolve()
+    await page.waitForFunction(() => Reflect.get(window, 'probe')?.phase() === 'live')
+    await still()
+    expect(asked).toHaveLength(2)
+    await run(`update claims set title = 'changed' where id = 395`)
+    await row('changed').waitFor()
+    await still()
+    expect(asked).toHaveLength(3)
   })
 
   test('kept alive out of sight it reads nothing, and shown again it reads what has changed, or nothing', async () => {

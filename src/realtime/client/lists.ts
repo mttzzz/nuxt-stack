@@ -1,15 +1,22 @@
 /* THE LISTS OF `/tables` ARE NO QUERIES, so each has one that stands for it: it is being read while the list reads its rows, whoever has asked
    for them, and reading it reads them. All that holds for a live query holds for the list by that. */
 
-import { type QueryClient, type QueryKey, QueryObserver } from '@tanstack/vue-query'
+import { type Query, type QueryClient, type QueryKey, QueryObserver } from '@tanstack/vue-query'
 import { watch } from 'vue'
 
-import { type LiveList, liveLists } from '../../tables/live-lists.ts'
+import { type ListFailure, type LiveList, liveLists, sends } from '../../tables/live-lists.ts'
+import { early, type EarlyRead } from './early.ts'
 import { type Rereads, Unread } from './rereads.ts'
+import { LIST } from './rest.ts'
 
 let number = 0
 
-function follow(client: QueryClient, { goesOn }: Pick<Rereads, 'goesOn'>, list: LiveList) {
+const answerOf = (failure: ListFailure | undefined): unknown =>
+  failure === undefined ? true : new Unread(failure.error, failure.hasRows)
+
+type Following = Pick<Rereads, 'goesOn'> & { takeOver: (query: Query, read: EarlyRead) => unknown }
+
+function follow(client: QueryClient, { goesOn, takeOver }: Following, list: LiveList) {
   /* Two lists of one address are two queries. */
   const hash = `nuxt-stack:list:${String((number += 1))}`
   let observer: QueryObserver | undefined
@@ -27,15 +34,16 @@ function follow(client: QueryClient, { goesOn }: Pick<Rereads, 'goesOn'>, list: 
     }
   }
 
-  function observe(): QueryObserver {
-    const queryKey: QueryKey = ['useList', list.url()]
+  /** `readAt`: it has been read before anybody followed it, and is not read again for that. */
+  function observe(readAt?: number): QueryObserver {
+    const queryKey: QueryKey = [LIST, list.url()]
     return new QueryObserver(client, {
       queryKey,
       queryKeyHashFn: () => hash,
       async queryFn(): Promise<unknown> {
-        const failure = await list.read()
-        return failure === undefined ? true : new Unread(failure.error, failure.hasRows)
+        return answerOf(await list.read())
       },
+      ...(readAt !== undefined && { initialData: answerOf(list.failure()), initialDataUpdatedAt: readAt }),
       meta: {
         ownFailure: true,
         ...(list.every !== undefined && { every: list.every }),
@@ -55,22 +63,27 @@ function follow(client: QueryClient, { goesOn }: Pick<Rereads, 'goesOn'>, list: 
     })
   }
 
-  list.onSend((isAsked) => {
-    /* Not before the first request: a list nobody has asked for yet would pass for a page that waits for an answer. */
-    if (observer === undefined) {
-      observer = observe()
-      show(isShown)
-    }
-    /* Without a promise nothing is being read, whatever the state says: the cache may have been cleared meanwhile. */
-    const query = observer.getCurrentQuery()
-    if (query.promise === undefined) void observer.refetch({ cancelRefetch: false })
-    else goesOn(query, isAsked)
-  })
+  function start(readAt?: number): QueryObserver {
+    observer = observe(readAt)
+    show(isShown)
+    return observer
+  }
+
+  /* Its first request has left already. One that is under way is waited for by `read`. */
+  const former = early.get(list)
+  if (former) takeOver(start(list.underWay() ? undefined : former.startedAt).getCurrentQuery(), former)
 
   return {
     show,
+    sends(isAsked: boolean) {
+      /* Not before the first request: a list nobody has asked for yet would pass for a page that waits for an answer. */
+      observer ??= start()
+      /* Without a promise nothing is being read, whatever the state says: the cache may have been cleared meanwhile. */
+      const query = observer.getCurrentQuery()
+      if (query.promise === undefined) void observer.refetch({ cancelRefetch: false })
+      else goesOn(query, isAsked)
+    },
     leave() {
-      list.onSend(undefined)
       show(false)
       if (observer) client.getQueryCache().remove(observer.getCurrentQuery())
     },
@@ -78,8 +91,9 @@ function follow(client: QueryClient, { goesOn }: Pick<Rereads, 'goesOn'>, list: 
 }
 
 /** Every list of the page, now and later. Returns how to stop. */
-export function followLists(client: QueryClient, rereads: Pick<Rereads, 'goesOn'>): () => void {
+export function followLists(client: QueryClient, rereads: Following): () => void {
   const followed = new Map<LiveList, ReturnType<typeof follow>>()
+  sends.tell = (list, isAsked) => followed.get(list)?.sends(isAsked)
   const stop = watch(
     () => new Map(liveLists),
     (lists) => {
@@ -98,6 +112,7 @@ export function followLists(client: QueryClient, rereads: Pick<Rereads, 'goesOn'
   )
   return () => {
     stop()
+    sends.tell = undefined
     for (const own of followed.values()) own.leave()
     followed.clear()
   }

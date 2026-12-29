@@ -173,12 +173,6 @@ export const REREAD_HEADER = 'x-realtime-read'
 /** What a tab has counted since the last time (`textOf` in `sums.ts`), beside its question for a pass. */
 export const REPORT_HEADER = 'x-realtime-report'
 
-/** On a read of a live query: the state of the answer the tab has, `none` when it has none. On the answer: what has come, `same`,
- *  `difference` or `whole`, and the state it leads to. */
-export const STATE_HEADER = 'x-realtime-state'
-/** The tab has no state yet and will come again. */
-export const NO_STATE = 'none'
-
 /** On an answer: the channel where the changes of this query are pushed, and the tables they are of: `~query/group/7/… claims,partners`. */
 export const CHANNEL_HEADER = 'x-realtime-channel'
 /** On a read: the channel the tab wants to join, or to stay in. On the answer: the pass for it. */

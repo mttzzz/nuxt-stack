@@ -21,7 +21,8 @@ import { type Asking, watchDirectRead } from '../errors/direct-reads.ts'
 import { describeFailure, type Failure } from '../errors/index.ts'
 import type { Live } from '../realtime/types.ts'
 import { dropPage, readPage, writePage } from './cache.ts'
-import { type LiveList, offerList } from './live-lists.ts'
+import { type ListFailure, type LiveList, sends } from './live-lists.ts'
+import { offerList } from './offer-list.ts'
 import { fetchRead, type ReadRequest, withDeadline } from './read.ts'
 
 export interface ListPage<Row, Extra = unknown> {
@@ -175,12 +176,22 @@ export function useInfiniteRows<Row, Extra = unknown>(
   /* Grows with every first-page turn, and what the last one has failed with. */
   let turnsOfHead = 0
   let unread: { error: unknown } | undefined
+  let isAnswered = false
   let hasLeft = false
-  let tellOfSending: ((isAsked: boolean) => void) | undefined
   const waiting: (() => void)[] = []
   const flights = new Set<AbortController>()
   /* Those of them waiting for a retry: they do not occupy the database, but they do hold the first-page slot. */
   const paused = new Set<AbortController>()
+
+  const live: LiveList = {
+    url: () => toValue(options.url),
+    live: () => toValue(options.live),
+    every: options.every,
+    read: readLive,
+    underWay: () => (busy ? drained() : undefined),
+    isAnswered: () => (turnsOfHead > 0 ? isAnswered : undefined),
+    failure: failureOfHead,
+  }
 
   const current = () => ({ url: toValue(options.url), query: options.query?.() ?? {} })
 
@@ -222,7 +233,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
     asking.value = asked
     const isNextPage = cursor !== null && !isQuiet
     const tell = (): void => {
-      if (!isNextPage) tellOfSending?.(isAsked)
+      if (!isNextPage) sends.tell?.(live, isAsked)
     }
     if (options.request) tell()
     const read =
@@ -461,6 +472,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
           // oxlint-disable-next-line no-await-in-loop -- same
           await runHead(toTop)
         }
+        isAnswered ||= unread === undefined
       }
     } finally {
       busy = false
@@ -468,9 +480,13 @@ export function useInfiniteRows<Row, Extra = unknown>(
     }
   }
 
+  function drained(): Promise<void> {
+    return new Promise((resolve) => waiting.push(resolve))
+  }
+
   /* The promise resolves when the first-page queue is empty. */
   function queue(): Promise<void> {
-    const done = new Promise<void>((resolve) => waiting.push(resolve))
+    const done = drained()
     if (!busy) void drain()
     return done
   }
@@ -557,6 +573,10 @@ export function useInfiniteRows<Row, Extra = unknown>(
      check: nobody discarded those. */
   const refreshHead = (): Promise<void> => (Date.now() < droppedUntil ? Promise.resolve() : readHead())
 
+  function failureOfHead(): ListFailure | undefined {
+    return unread && { ...unread, hasRows: shown.value !== undefined }
+  }
+
   /* Unlike `refreshHead` it does not end before the rows are read, or it would be taken for done. */
   async function readLive(): ReturnType<LiveList['read']> {
     const known = turnsOfHead
@@ -572,7 +592,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
     }
     /* A request that has left meanwhile brings the change too. */
     await (busy || turnsOfHead !== known ? queue() : head(false))
-    return unread && { ...unread, hasRows: shown.value !== undefined }
+    return failureOfHead()
   }
 
   function updateRow(predicate: (row: Row) => boolean, updater: Partial<Row> | ((row: Row) => Row)): void {
@@ -654,15 +674,7 @@ export function useInfiniteRows<Row, Extra = unknown>(
   function onVisible(): void {
     if (missed && !isHidden()) void readHead()
   }
-  offerList({
-    url: () => toValue(options.url),
-    live: () => toValue(options.live),
-    every: options.every,
-    read: readLive,
-    onSend(tell) {
-      tellOfSending = tell
-    },
-  })
+  offerList(live)
   /* On the server the component scope is not closed: a listener would pile up with every request. */
   watchDirectRead({
     error: () => (ownFailure ? undefined : unanswered.value?.error),

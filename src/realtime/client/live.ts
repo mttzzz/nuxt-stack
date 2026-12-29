@@ -1,7 +1,8 @@
-import type { Query, QueryMeta } from '@tanstack/vue-query'
+import type { Query } from '@tanstack/vue-query'
 
 import { isConcernedBy, isNarrow, tableOf, type Way } from '../through.ts'
 import type { Live, LivePart } from '../types.ts'
+import { isLiveQuery, metasOf } from './is-live.ts'
 
 declare module '@tanstack/vue-query' {
   interface Register {
@@ -24,16 +25,6 @@ declare module '@tanstack/vue-query' {
     }
   }
 }
-
-/* `query.meta` is of whoever came last, and a component may have named its own `ownFailure` over the shared options. */
-const metasOf = (query: Query): (QueryMeta | undefined)[] => [
-  query.meta,
-  ...query.observers.map(({ options }) => options.meta),
-]
-
-export const isLive = (meta: QueryMeta | undefined): boolean => Array.isArray(meta?.live)
-
-export const isLiveQuery = (query: Query): boolean => metasOf(query).some(isLive)
 
 const partsOf = (query: Query): LivePart[] =>
   metasOf(query).flatMap((meta) => (typeof meta?.live === 'object' ? meta.live : []))
