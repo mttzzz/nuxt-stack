@@ -5,15 +5,9 @@
 import { computed, type ComputedRef, reactive, type Ref, shallowRef, watch } from 'vue'
 
 import { describeFailure } from '../errors/index.ts'
+import { say } from '../words/forms/index.ts'
 
 type Version = Date | string | null | undefined
-
-/* The server asks to refresh the data, but the form has already refreshed it: the user only has to decide whose version to keep. */
-const DISPUTED_SHOWN =
-  'Пока вы правили, кто-то изменил те же поля. Новый вариант показан под полем: возьмите его или сохраните ещё раз, чтобы оставить свой.'
-/* The same, when the project has nowhere to show the new version: there is no `forms/dispute.vue` under the field. */
-const DISPUTED =
-  'Пока вы правили, кто-то изменил те же поля. Сохраните ещё раз, чтобы оставить свой вариант, или откройте форму заново, чтобы увидеть новый.'
 
 /**
  * The endpoint returns the record or part of it. `updatedAt` arrives as a string, even if in the record
@@ -85,7 +79,7 @@ export interface EditForm<Row extends object, Fields extends object> {
 }
 
 const disputeError = (isShown: boolean, cause?: unknown): Error =>
-  Object.assign(new Error(isShown ? DISPUTED_SHOWN : DISPUTED, { cause }), {
+  Object.assign(new Error(isShown ? say.disputedShown : say.disputed, { cause }), {
     statusCode: 409,
     data: { code: 'STALE_RECORD' },
   })

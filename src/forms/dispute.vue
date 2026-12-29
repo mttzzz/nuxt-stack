@@ -6,6 +6,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, useTemplateRef } from '
 
 import { UAlert } from '#components'
 
+import { say } from '../words/forms/index.ts'
 import type { EditForm } from './index.ts'
 
 /* What each prop means is in dispute.d.vue.ts; the real types are there too: here it can be any field. */
@@ -20,18 +21,18 @@ const shown = computed(() => {
   if (dispute.value === undefined || !text) return undefined
   const value: unknown = dispute.value.theirs
   const words = text === true ? String(value ?? '') : text(value)
-  return words === '' ? 'пусто' : words
+  return words === '' ? say.blank : words
 })
 
 const words = computed(() => {
-  if (dispute.value?.isTaken) return 'Подставлен новый вариант'
-  return shown.value === undefined ? 'Это поле изменили, пока вы правили' : `Новый вариант: ${shown.value}`
+  if (dispute.value?.isTaken) return say.isTaken
+  return shown.value === undefined ? say.changed : say.theirs(shown.value)
 })
 const actions = computed(() => {
   const isTaken = dispute.value?.isTaken
   return [
     {
-      label: isTaken ? 'Вернуть мой' : shown.value === undefined ? 'Показать новый' : 'Взять',
+      label: isTaken ? say.restore : shown.value === undefined ? say.show : say.take,
       color: 'neutral' as const,
       variant: 'outline' as const,
       onClick: () => (isTaken ? form.restore(name) : form.take(name)),
