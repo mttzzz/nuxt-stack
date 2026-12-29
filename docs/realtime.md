@@ -283,6 +283,9 @@ other rights than the tab. When something in its `user` has changed (`updatedAt`
 no request. So a tab that signs out or enters as somebody learns of the new person before it has left: a watch of your own on `user.id` that reloads the page has to keep
 silent while the tab itself changes the person.
 
+A right changed while a tab is connecting is not lost either: the server reads the rights again when they have just changed, and a tab that finds a message to the person between its pass and
+its joining takes a new pass. This needs a gate of this version; with a former one the tab does without it.
+
 [Pushes](#pushed-rows-pushedon) bring rows too, and after a right is lost they are heard for:
 
 | What has happened                                                   | Rows still heard for                                   |

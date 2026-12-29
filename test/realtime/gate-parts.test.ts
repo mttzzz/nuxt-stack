@@ -114,6 +114,23 @@ describe('what Valkey has to keep', () => {
   })
 })
 
+test('a pass waits for a Centrifugo that is silent no longer than a moment, and is as good as before', async () => {
+  using centrifugo = Bun.serve({ port: 0, idleTimeout: 0, fetch: () => new Promise<Response>(() => {}) })
+  const error = spyOn(console, 'error').mockImplementation(() => {})
+  const gate = createGate(readSettings({ ...env, GATE_CENTRIFUGO_URL: centrifugo.url.href }))
+  const startedAt = performance.now()
+  const answer = await gate.answer(
+    new Request('http://gate/v1/token', {
+      method: 'POST',
+      headers: { authorization: 'Bearer one' },
+      body: JSON.stringify({ user: '1', circles: ['user/1'], seconds: 60, readMs: 5 }),
+    }),
+  )
+  expect(performance.now() - startedAt).toBeLessThan(300)
+  expect(await answer.json()).toEqual({ token: expect.any(String) })
+  error.mockRestore()
+})
+
 test('a move that was not carried out whole ends in a disconnection', async () => {
   const commands: Record<string, object>[] = []
   using centrifugo = Bun.serve({
@@ -137,11 +154,12 @@ test('a move that was not carried out whole ends in a disconnection', async () =
   )
   error.mockRestore()
   expect(answer.status).toBe(200)
-  /* The new before the old, and at the end back with a new pass. The questions between them are for the open queries of the circle. */
+  /* The word first: whoever joins by the former pass after it sees that it is there, whoever has joined before is moved. The new before the old,
+     and at the end back with a new pass. The questions between them are for the open queries of the circle. */
   const done = commands
     .flatMap((command) => Object.keys(command))
     .filter((name) => !['info', 'channels'].includes(name))
-  expect(done).toEqual(['subscribe', 'unsubscribe', 'broadcast', 'broadcast', 'disconnect'])
+  expect(done).toEqual(['broadcast', 'subscribe', 'unsubscribe', 'broadcast', 'disconnect'])
 })
 
 test('a disconnection whose word for the tabs that are away was not kept is none: the portal says it again', async () => {

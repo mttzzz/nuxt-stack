@@ -116,6 +116,16 @@ test('a circle joined on the way was in no positions: read again once', async ()
   expect(lost).toBe(1)
 })
 
+test('a break before it was known where the page stands: what was before the first joining is not proven by it', async () => {
+  proof.joined('all', joined(at(5)))
+  await page.pass(500)
+  proof.joined('all', back(at(5), true))
+  reads!.resolve()
+  await page.pass(10_000)
+  expect(lost).toBe(1)
+  expect(proof.provenFrom()).toBeGreaterThan(0)
+})
+
 test('after a break: recovered is trusted, not recovered is lost, whether the history is the same or a new one', async () => {
   proof.seed({ all: at(5) })
   proof.joined('all', joined(at(5)))

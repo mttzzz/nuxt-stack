@@ -988,6 +988,125 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect([tab.asked(), reads]).toEqual([1, []])
     })
 
+    describe('changed while the tab connects', () => {
+      const change = {
+        end: (user: string) => stand.call('disconnect', { user }),
+        move: (user: string) => stand.call('move', { user, join: [`group/new-${user}`], leave: [`group/old-${user}`] }),
+      }
+      /** A person with a circle of his own, which the change takes away. */
+      async function person() {
+        const user = `race-${crypto.randomUUID().slice(0, 8)}`
+        await stand.set({ circles: { [user]: [`old-${user}`] }, delays: {} })
+        const { promise, resolve } = Promise.withResolvers<void>()
+        const from = stand.network.asked.length
+        const asked = (path: string): number => stand.network.asked.slice(from).filter((one) => one === path).length
+        return {
+          user,
+          holdSockets: () => {
+            stand.network.hold = promise
+          },
+          letGo: () => {
+            resolve()
+            stand.network.hold = undefined
+          },
+          passes: () => asked('/api/realtime/token'),
+          sockets: () => asked('/connection/websocket'),
+          commit: () => stand.set({ circles: { [user]: [`new-${user}`] }, rights: { [user]: ['view'] } }),
+          isMoved: () =>
+            until(async () => {
+              const { counts } = await stand.call('listeners', {
+                circles: [`group/old-${user}`, `group/new-${user}`, `user/${user}`],
+              })
+              return counts.join() === '0,1,1'
+            }, 'только новый круг'),
+        }
+      }
+
+      test.each(['end', 'move'] as const)('%s after its pass was given and before it has joined', async (how) => {
+        const own = await person()
+        own.holdSockets()
+        const tab = await watched({ user: own.user, isOn: false })
+        await until(() => own.sockets() === 1, 'пропуск есть, соединения нет')
+        await own.commit()
+        await change[how](own.user)
+        await tab.forget()
+        own.letGo()
+        await tab.knows()
+        await own.isMoved()
+        await until(async () => new Set(names(await tab.reads())).size === LIVE.length, 'всё живое')
+        await Bun.sleep(1000)
+        expect([tab.asked(), own.passes(), await tab.phase()]).toEqual([1, 2, 'live'])
+      })
+
+      test.each(['end', 'move'] as const)(
+        '%s after its rights were read and before the pass was given',
+        async (how) => {
+          const own = await person()
+          await stand.set({ delays: { circles: 1000 } })
+          const tab = await watched({ user: own.user, isOn: false })
+          await until(() => own.passes() === 1, 'пропуск спрошен')
+          await Bun.sleep(300)
+          await own.commit()
+          await change[how](own.user)
+          await stand.set({ delays: {} })
+          await tab.knows()
+          await own.isMoved()
+          await Bun.sleep(1000)
+          /* The server has seen it by itself. */
+          expect([tab.asked(), own.passes()]).toEqual([1, 1])
+        },
+      )
+
+      test('and once more while it comes back from the first time', async () => {
+        const own = await person()
+        const tab = await watched({ user: own.user })
+        /* The connection is not young any more: it is the server that closes it, and the tab forgets its positions. */
+        await Bun.sleep(500)
+        own.holdSockets()
+        const from = own.sockets()
+        await change.end(own.user)
+        await until(() => own.sockets() > from, 'новый пропуск есть, соединения нет')
+        await own.commit()
+        await change.end(own.user)
+        own.letGo()
+        await tab.knows()
+        await own.isMoved()
+      })
+
+      test('a word he hears before the server has taken him out of his circles', async () => {
+        const own = await person()
+        own.holdSockets()
+        const tab = await watched({ user: own.user, isOn: false })
+        await until(() => own.sockets() === 1, 'пропуск есть, соединения нет')
+        await own.commit()
+        own.letGo()
+        await until(async () => (await tab.phase()) === 'live', 'соединение')
+        await stand.publish(tab.circle, { t: '@pass' })
+        await tab.knows()
+        await own.isMoved()
+      })
+
+      test('another message to the person costs a pass, and no question about the session', async () => {
+        const own = await person()
+        own.holdSockets()
+        const tab = await watched({ user: own.user, isOn: false })
+        await until(() => own.sockets() === 1, 'пропуск есть, соединения нет')
+        await stand.publish(tab.circle, { t: 'unheard-of' })
+        own.letGo()
+        await until(() => own.passes() === 2, 'второй пропуск')
+        await tab.turns('live')
+        await Bun.sleep(1000)
+        expect([tab.asked(), own.passes(), own.sockets()]).toEqual([0, 2, 2])
+      })
+
+      test('nothing has happened: one pass and one connection', async () => {
+        const own = await person()
+        const tab = await watched({ user: own.user, path: '/' })
+        await Bun.sleep(1000)
+        expect([tab.asked(), own.passes(), own.sockets()]).toEqual([0, 1, 1])
+      })
+    })
+
     test('a break whose history is lost, with the pass of before', async () => {
       const tab = await watched()
       stand.network.blocked = new Set(['websocket', 'http_stream', 'sse'])
