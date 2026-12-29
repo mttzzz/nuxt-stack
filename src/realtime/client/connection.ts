@@ -43,6 +43,9 @@ const USABLE = 0.95
 /* Circles taken away during a break are told by the history of the person's own circle, five minutes of it (`../gate/centrifugo.json`). A pass
    from before a longer break could lead back into them. Less by a ping and a slow handshake. */
 const TOLD_MS = 4.5 * 60_000
+/* A word of changed rights that comes right behind the connection: it was opened with the former pass, and the server may have moved the person
+   before he was in all his circles. */
+const YOUNG_MS = 250
 /* No first frame within 5 s of the handshake: the page was put to sleep in between. A time-out of ours, not a decision of the server. */
 const STALE = 3502
 const OURS: number = disconnectedCodes.disconnectCalled
@@ -187,7 +190,11 @@ export function createConnection(
   /* THE PASS. The SDK learns that its pass has expired only from a refusal, and its timer of renewal stands still while the computer
      sleeps, so before EVERY attempt (`getData` is asked then) the pass is looked at by the wall clock. It is never taken from the SDK
      by `setToken('')`: an attempt under way would go out without any pass, and the refusal to that is for good (3501). */
-  let pass = { token: '', askedAt: 0, spentAt: 0 }
+  let pass: { token: string; askedAt: number; spentAt: number; positions?: RealtimePass['positions'] } = {
+    token: '',
+    askedAt: 0,
+    spentAt: 0,
+  }
   let asked = 0
   let ahead: number | undefined
   const reporting = createReport()
@@ -200,14 +207,14 @@ export function createConnection(
       reporting.putBack(report)
       throw error
     })
-    const { token, seconds, who } = answer
+    const { token, seconds, who, positions } = answer
     if (who !== undefined) events.passed(who)
     if (answer.now !== undefined && answer.took !== undefined) {
       const way = now() - askedAt - answer.took
       ahead = way >= 0 && way < COMPARED_MS ? answer.now + way / 2 - now() : undefined
     }
     /* An answer that has been overtaken, or was given before the pass was dropped. */
-    if (own === asked) pass = { token, askedAt, spentAt: now() + seconds * 1000 * USABLE }
+    if (own === asked) pass = { token, askedAt, spentAt: now() + seconds * 1000 * USABLE, positions }
     return token
   }
   function dropPass(): void {
@@ -250,6 +257,15 @@ export function createConnection(
     client.connect()
   }
 
+  /** The person was told something after his rights were read for the pass, and the tab will not hear it: perhaps that they have changed. The
+   *  new pass says who he is, and what comes after this joining is heard. Another history is told of by `lost`, to all tabs at one moment. */
+  function isUnheard(circle: Circle, { streamPosition, wasRecovering, recovered }: SubscribedContext): boolean {
+    const stood = pass.positions?.[circle]
+    if (stood === undefined || streamPosition === undefined || recovered) return false
+    if (stood.epoch !== streamPosition.epoch) return !wasRecovering
+    return stood.offset !== streamPosition.offset
+  }
+
   let closedBy = 0
   client.on(
     'connecting',
@@ -277,6 +293,7 @@ export function createConnection(
   /* While the answer to a connection is taken apart: its circles and what was missed come in one task. Later the server itself moves the
      connection between circles. */
   let isArriving = false
+  let arrivedAt = Number.NEGATIVE_INFINITY
   client.on(
     'connected',
     guarded(({ transport }) => {
@@ -284,7 +301,8 @@ export function createConnection(
       queueMicrotask(() => {
         isArriving = false
       })
-      connectMs = now() - triedAt
+      arrivedAt = now()
+      connectMs = arrivedAt - triedAt
       events.turned('on', transport)
     }),
   )
@@ -340,6 +358,10 @@ export function createConnection(
       const circle = circleOf(context.channel)
       if (circle === undefined) return
       if (!isArriving) dropPass()
+      else if (isUnheard(circle, context)) {
+        dropPass()
+        queueMicrotask(restart)
+      }
       events.joined(circle, howJoined(context))
       if (circle !== 'all' || portal !== undefined) return
       portal = context.channel.slice('all:'.length)
@@ -363,7 +385,7 @@ export function createConnection(
       if (data?.t === '@pass') {
         dropPass()
         /* Among what was missed: the server has moved the connection the tab had, and this one was opened with the former pass. */
-        if (isArriving) queueMicrotask(restart)
+        if (isArriving || now() - arrivedAt < YOUNG_MS) queueMicrotask(restart)
       }
       events.message(circle, data, offset, isArriving)
     }),

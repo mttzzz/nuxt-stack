@@ -4,7 +4,7 @@
 import { timingSafeEqual } from 'node:crypto'
 
 import { EXPIRED, withDeadline } from '../../server/deadline.ts'
-import { ATTEMPT_MS, GATE_MS } from '../patience.ts'
+import { ATTEMPT_MS, GATE_MS, WAIT_MS } from '../patience.ts'
 import {
   channelOf,
   CIRCLES_MAX,
@@ -46,6 +46,10 @@ const OPEN_MS = GATE_MS / 2
 
 /* Beside `user:` in a pass of an "enter as" visit: the visitor hears all, and `present` can take him off. */
 const VISIT = 'visit'
+
+/* A word of changed rights this long before they were read is still doubted: the call was on its way, perhaps twice, and another gate has a
+   clock of its own. It costs the portal one more reading, just after rights have changed. */
+const DOUBTED_MS = 5_000
 
 /* The SDK comes back after it, drops its pass and its positions and asks for new ones. */
 const COME_BACK = { code: 3014, reason: 'new pass' }
@@ -146,6 +150,9 @@ async function bodyOf(request: Request): Promise<Fields> {
 /* A circle without history has no epoch: written, and nowhere to go back to. */
 const positionOf = ({ offset = 0, epoch = '' }: Partial<Position> = {}): Position => ({ offset, epoch })
 
+const isPosition = (value: unknown): value is Position =>
+  isFields(value) && typeof value.offset === 'number' && typeof value.epoch === 'string'
+
 const isAddress = (value: unknown): boolean => isCircle(value) || isOpenItems(value)
 
 const hasHistory = (circle: string): boolean => !/^item[/:]/u.test(circle)
@@ -158,7 +165,7 @@ export type Gate = ReturnType<typeof createGate>
 /** The pass in the hands of a tab is of the former circles. It stays in the history: a tab that was away comes back with it and finds the
  *  word there. */
 const dropPass = (person: string) => ({
-  broadcast: { channels: [`user:${person}`], data: { t: '@pass' } satisfies Frame },
+  broadcast: { channels: [`user:${person}`], data: { t: '@pass', at: Date.now() } satisfies Frame },
 })
 
 export function createGate(settings: Settings) {
@@ -363,6 +370,21 @@ export function createGate(settings: Settings) {
     }
   }
 
+  /** Where the person stands, and whether his rights may have changed since they were read; nothing while Centrifugo is silent. */
+  async function standOf(person: string, { readMs, since }: { readMs: number; since: Position | undefined }) {
+    const asking = centrifugo
+      .batch([{ history: { channel: `user:${person}`, limit: -1 } }], { deadline: performance.now() + ATTEMPT_MS })
+      .catch(() => undefined)
+    const replies = await withDeadline(asking, WAIT_MS)
+    const history = replies === EXPIRED ? undefined : replies?.[0]?.history
+    if (history === undefined) return {}
+    const at = positionOf(history)
+    const word = history.publications?.findLast(({ data }) => data.t === '@pass')
+    const isDoubted = word !== undefined && !(Date.now() - Number(word.data.at) > readMs + DOUBTED_MS)
+    const isStale = since ? since.epoch !== at.epoch || (word?.offset ?? 0) > since.offset : isDoubted
+    return { at, ...(isStale && { isStale }) }
+  }
+
   function mayStamp(portal: string): boolean {
     const now = performance.now()
     if (now - (stamped.get(portal) ?? -Infinity) < STAMP_MS) return false
@@ -372,15 +394,20 @@ export function createGate(settings: Settings) {
 
   const calls: { [Name in Call]: (portal: string, body: Fields) => Promise<GateCalls[Name]['answer']> } = {
     publish,
-    async token(portal, { user, circles, seconds, isVisit = false }) {
+    async token(portal, { user, circles, seconds, isVisit = false, readMs, since }) {
       take(portal, 'people', LIGHT)
       if (typeof isVisit !== 'boolean') throw malformed('isVisit: нужно true или false')
+      if (readMs !== undefined && (typeof readMs !== 'number' || !(readMs >= 0)))
+        throw malformed('readMs: нужны миллисекунды')
+      if (since !== undefined && !isPosition(since)) throw malformed('since: нужно место в круге, { offset, epoch }')
       const joined = circlesOf(circles, 'circles', JOINED_MAX)
       if (joined.some((circle) => circle.startsWith('item/'))) throw malformed('circles: в «item» входит сама вкладка')
       const channels = joined.map((circle) => channelOf(portal, circle))
       if (isVisit) channels.push(`${VISIT}:${personOf(portal, user)}`)
       passes.add(portal, 1)
-      return { token: sign(portal, user, seconds, { channels }) }
+      const token = sign(portal, user, seconds, { channels })
+      if (readMs === undefined && since === undefined) return { token }
+      return { token, ...(await standOf(personOf(portal, user), { readMs: readMs ?? 0, since })) }
     },
     async itemToken(portal, { user, circle, seconds, joinSeconds }) {
       take(portal, 'people', LIGHT)
@@ -438,9 +465,10 @@ export function createGate(settings: Settings) {
       const replies = await centrifugo
         .batch(
           [
+            /* First: whoever joins by the former pass after it sees that it is there, whoever has joined before is moved. */
+            dropPass(person),
             ...joined.map((circle) => ({ subscribe: { user: person, channel: channelOf(portal, circle) } })),
             ...left.map((circle) => ({ unsubscribe: { user: person, channel: channelOf(portal, circle) } })),
-            dropPass(person),
           ],
           { isOrdered: true },
         )

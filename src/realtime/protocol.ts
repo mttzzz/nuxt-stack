@@ -69,8 +69,9 @@ export type Frame =
        *  renewed since then has all of it. */
       within?: number
     }
-  /** The circles of the person have changed: the pass in the hands of the tab is of the former ones and is not to be used again. */
-  | { t: '@pass' }
+  /** The circles of the person have changed: the pass in the hands of the tab is of the former ones and is not to be used again. `at`:
+   *  `Date.now()` of the gate as it said so. */
+  | { t: '@pass'; at?: number }
 
 /** Rows of a table have changed: `t` is the name of the table. Without `ids` there are too many to be named. */
 export interface RowsChanged {
@@ -132,9 +133,19 @@ export interface GateCalls {
   }
   /** A pass for a connection: the circles are joined by the server. */
   token: {
-    /** `isVisit`: an "enter as" visit, which `present` does not count. */
-    body: { user: string; circles: readonly Circle[]; seconds: number; isVisit?: boolean }
-    answer: { token: string }
+    /** `isVisit`: an "enter as" visit, which `present` does not count. When the rights of the person were read: `readMs`, how long ago that
+     *  was begun, or `since`, after his own circle was seen to stand there. */
+    body: {
+      user: string
+      circles: readonly Circle[]
+      seconds: number
+      isVisit?: boolean
+      readMs?: number
+      since?: Position | undefined
+    }
+    /** With either of them: `at`, where his own circle stands, and `isStale` when his rights may have changed since they were read. Neither
+     *  while Centrifugo is silent, nor from a gate that does not know the question yet. */
+    answer: { token: string; at?: Position; isStale?: boolean }
   }
   /** A pass for one `item`, joined by the tab. */
   itemToken: {
@@ -183,6 +194,9 @@ export interface RealtimePass {
   took?: number
   /** The person as the server has just read him, by `nameOfPerson`: a tab that knows another one asks for its session. */
   who?: string
+  /** Where the person's own circle stood, with no word of changed rights since these were read. A tab that joins it elsewhere has not heard
+   *  something, and this pass may be of the former ones. */
+  positions?: Partial<Record<Circle, Position>>
 }
 
 /** `POST /api/realtime/item` of a portal with `{ item: 'claim/17' }`; 403 when the person may not see the record. */

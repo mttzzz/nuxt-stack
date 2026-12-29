@@ -185,6 +185,10 @@ curl "$GATE/v1/disconnect" -H "Authorization: Bearer $KEY" -d '{"user":"17"}'
 # {"ok":true}
 ```
 
+`token` takes `readMs` too, how many ms ago the reading of the person's rights was begun, and then answers with `at`, where the circle `user/<id>` stands, and with
+`isStale: true` when the rights may have changed since: read them again and ask once more with `since`, the `at` of the former answer. A socket that joins `user/<id>` elsewhere
+than at `at` has missed a message, perhaps that one: take a new pass.
+
 Also `itemToken` (`{ user, circle: "item/claims/17", seconds }` → `{ token, channel }`, a pass to join one record), `positions` (`{ circles }` → where each
 stands) and `move` (`{ user, join, leave }` → `{ ok: true }`). `publish` takes `item/claims/*` too, every record of the kind that somebody has open, for a mark
 without `d`.
