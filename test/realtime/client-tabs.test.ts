@@ -153,7 +153,16 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   }
 
   const phase = (tab: Tab) => probe(tab.page, ({ phase: now }) => now())
-  const lives = (tab: Tab) => until(async () => (await phase(tab)) === 'live', 'вкладка на связи')
+  const lives = async (tab: Tab): Promise<void> => {
+    try {
+      await until(async () => (await phase(tab)) === 'live', 'вкладка на связи')
+    } catch (error) {
+      const steps = await tab.page.evaluate(() => Reflect.get(window, 'probe').steps() as unknown)
+      throw new Error(JSON.stringify({ steps, problems: tab.problems, asked: stand.network.asked.slice(-20) }), {
+        cause: error,
+      })
+    }
+  }
   const rang = async (tabs: Tab[]) =>
     (await Promise.all(tabs.map((tab) => probe(tab.page, ({ rang: all }) => all)))).flat()
 

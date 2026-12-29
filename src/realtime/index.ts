@@ -45,7 +45,7 @@ export type RealtimeOptions<Topics extends object, ToAll extends keyof Topics & 
   | { tables?: undefined; db?: undefined }
   | {
       /** Every table of the project, `defineTables`: changed rows tell of themselves. Its names are topics too, so no topic repeats one. */
-      tables: Tables & { readonly [Topic in keyof Topics]?: never }
+      tables: Tables & { readonly [Topic in keyof NoInfer<Topics>]?: never }
       /** The project's drizzle instance. */
       db: ChangesDatabase
     }
@@ -118,7 +118,7 @@ const CAUGHT_UP_MS = 1_000
  *       toAll: { settings: 'the menu of everybody depends on it' },
  *     })
  */
-export function defineRealtime<Topics extends object, ToAll extends MarkOf<Topics> = never>(
+export function defineRealtime<Topics extends object = object, ToAll extends MarkOf<Topics> = never>(
   options: RealtimeOptions<Topics, ToAll>,
 ): Realtime<Topics, ToAll> {
   const { circles, items = {}, toAll = {}, tables, db } = options
