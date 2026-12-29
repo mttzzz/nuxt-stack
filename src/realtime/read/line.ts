@@ -7,8 +7,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { createAppError } from '../../errors/server.ts'
 import { EXPIRED, withDeadline } from '../../server/deadline.ts'
 import { isShuttingDown } from '../../server/shutdown.ts'
-import { outside } from '../outside.ts'
 import { say } from '../../words/errors/index.ts'
+import { outside } from '../outside.ts'
 import type { Slots } from '../slots.ts'
 
 export const RUN_MS = 30_000

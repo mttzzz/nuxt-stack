@@ -147,7 +147,7 @@ function parsed<Query>(event: H3Event, parser: QueryParser<Query> | undefined): 
     return parser === undefined ? ({} as Query) : parser.parse(raw)
   } catch (error) {
     if (!(error instanceof Error) || !('issues' in error)) throw error
-    throw badRequestAppError('Некорректные параметры запроса', { details: { issues: error.issues } })
+    throw badRequestAppError(say.badRequest, { details: { issues: error.issues } })
   }
 }
 

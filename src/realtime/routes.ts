@@ -89,7 +89,7 @@ export function createRoutes(
       const item = isFields(body) && typeof body.item === 'string' ? body.item : ''
       const circle = `item/${item}`
       const { kind = '', id = '' } = /^(?<kind>[^/]+)\/(?<id>.+)$/u.exec(item)?.groups ?? {}
-      if (!isCircle(circle) || id === '') throw badRequestAppError('Не указана запись')
+      if (!isCircle(circle) || id === '') throw badRequestAppError(say.noRecord)
       const rule = Object.hasOwn(items, kind) ? items[kind] : undefined
       if ((await rule?.(user, id)) !== true) throw forbiddenAppError()
       const gate = gateFromEnv()
