@@ -9,7 +9,16 @@ import { measureFirstScreen } from '../../src/test/e2e/first-screen.ts'
 import type { SendBody, VoiceMessage, VoiceSummary } from '../../src/voice/types.ts'
 import { engines } from '../errors/helpers/browsers.ts'
 import { messageOf, NEWS, summaryOf } from './menu.samples.ts'
-import { type Api, apiOf, type Fault, type MenuFixture, NOW, serveApi, startMenuFixture } from './menu.stand.ts'
+import {
+  type Api,
+  apiOf,
+  type Fault,
+  type MenuFixture,
+  keyboard,
+  NOW,
+  serveApi,
+  startMenuFixture,
+} from './menu.stand.ts'
 
 /* The two lines of voice, the card and the panel in a production build of a portal, the API answered from typed samples. */
 setDefaultTimeout(120_000)
@@ -923,9 +932,14 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await row('m6').waitFor()
     await still()
     await until(() => inSight('m6'), true)
+    /* The bubble is higher than what the keyboard leaves of the feed: its end is what has to be seen. */
+    const endInSight = async (): Promise<boolean> => {
+      const [own, view] = await Promise.all([box(row('m6')), box(scroller())])
+      return own.bottom > view.top && own.bottom <= view.bottom + 1
+    }
     const above = async (): Promise<boolean> => (await box(row('m6'))).bottom <= (await box(field())).top
-    await page.evaluate(() => document.documentElement.style.setProperty('--view-h', '430px'))
-    await until(() => inSight('m6'), true)
+    await keyboard(page, '430px')
+    await until(endInSight, true)
     await until(above, true)
     const one = (await box(field())).height
     /* Typed line by line, as a person writes: the field is measured anew at every letter. */
@@ -934,10 +948,10 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await until(above, true)
     await field().pressSequentially(' строка')
     await page.waitForTimeout(300)
-    await until(() => inSight('m6'), true)
+    await until(endInSight, true)
     expect(await down().count()).toBe(0)
     await field().fill('')
-    await page.evaluate(() => document.documentElement.style.removeProperty('--view-h'))
+    await keyboard(page)
     await until(() => inSight('m6'), true)
   })
 
@@ -953,8 +967,6 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await row('m6').waitFor()
     await still()
     await until(() => inSight('m6'), true)
-    const keyboard = (height: string) =>
-      page.evaluate((value) => document.documentElement.style.setProperty('--view-h', value), height)
     const atEnd = () =>
       scroller().evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop)
     for (const [width, height, shown] of [
@@ -963,7 +975,7 @@ describe.each(engines)('$name', ({ name, launch }) => {
       [844, 390, '130px'],
       [390, 844, '430px'],
     ] as const) {
-      await keyboard(shown)
+      await keyboard(page, shown)
       await page.setViewportSize({ width, height })
       await page.waitForTimeout(300)
       expect(await atEnd()).toBeLessThan(2)

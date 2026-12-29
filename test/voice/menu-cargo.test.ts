@@ -17,7 +17,16 @@ import { createChunkGuard } from '../../src/deploy-guard/runtime/chunk-guard.ts'
 import type { VoiceFile, VoiceMessage } from '../../src/voice/types.ts'
 import { engines } from '../errors/helpers/browsers.ts'
 import { MESSAGES, RECORDING, summaryOf, TRANSCRIPT } from './menu.samples.ts'
-import { type Api, apiOf, type Fault, type MenuFixture, NOW, serveApi, startMenuFixture } from './menu.stand.ts'
+import {
+  type Api,
+  apiOf,
+  type Fault,
+  type MenuFixture,
+  keyboard,
+  NOW,
+  serveApi,
+  startMenuFixture,
+} from './menu.stand.ts'
 
 /* Many files and a voice in «Чат с поддержкой»: in the field, in a sent message, and what must not lose them. */
 setDefaultTimeout(120_000)
@@ -880,27 +889,21 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await field().waitFor()
     await still()
     expect(await page.evaluate(() => document.activeElement?.matches('input, textarea'))).toBe(false)
-    const keyboard = (height: string) =>
-      page.evaluate((value) => document.documentElement.style.setProperty('--view-h', value), height)
     const bottom = async (locator: Locator): Promise<number> => {
       const box = (await locator.boundingBox())!
       return box.y + box.height
     }
-    /* A late event of the browser's own writes the height of the whole screen back. */
-    await until(async () => {
-      await keyboard('163px')
-      return (await bottom(field())) <= 163
-    }, true)
-    expect(await bottom(field())).toBeLessThanOrEqual(163)
+    await keyboard(page, '163px')
+    await until(async () => (await bottom(field())) <= 163, true)
     expect(await bottom(button(records ? 'Голосом' : 'Отправить'))).toBeLessThanOrEqual(163)
     /* The feed keeps a strip above them. */
     expect((await panel().locator('[data-voice-scroller]').boundingBox())!.height).toBeGreaterThan(30)
     if (records) {
       /* The press is made with the keyboard away: a window that moves under a headless pointer loses the click. */
-      await keyboard('100dvh')
+      await keyboard(page, '100dvh')
       await button('Голосом').click()
       await button('Удалить запись').waitFor()
-      await keyboard('163px')
+      await keyboard(page, '163px')
       expect(await bottom(button('Отправить'))).toBeLessThanOrEqual(163)
     }
   })
