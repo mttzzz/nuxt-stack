@@ -307,6 +307,9 @@ silent while the tab itself changes the person.
 - **Name every table the endpoint reads**: joins, relations of `db.query`, permission checks, the tables of a view. What is not named stays old on the screen:
   while the connection is on and nothing was missed, a live query is read for no other reason. Only data older than ten minutes are asked for anew on return to the
   tab or when the page is opened again. Its `staleTime` and `refetchOnReturn` hold without a connection; `refetchOnMount: 'always'` and `staleTime: 'static'` stay.
+- **A query with a sentence is not trusted and not kept from anything:** with the connection on too it is read by the project's own `staleTime` and `refetchOnReturn`,
+  on a return to the tab as well. Whoever leaves `staleTime: Infinity` for the advised values looks through these queries: a feed whose older pages a person has loaded,
+  the row under an open form. One that must stay as it is says so: `staleTime: Infinity`, and `refetchOnWindowFocus: ({ state }) => state.status === 'error'`.
 - **A window that must read at every opening asks for it itself.** With `enabled: isOpen` and `staleTime: 0` it did; a live query is trusted, so it shows what it
   has. Where somebody decides by it for good (who gets the clients of a person who leaves), call `refetch({ cancelRefetch: false })` on opening and wait for the answer.
 - `meta` written over shared options (`useQuery({ ...historyQuery, meta: { ownFailure: true } })`) takes `live` away in silence: spread the former one,
