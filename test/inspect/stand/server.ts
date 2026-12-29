@@ -1,6 +1,6 @@
 /* TEST STAND WITH DELIBERATE DEFECTS: a single server without Nuxt. The pages are given a stand-in router:
    the inspection learns the addresses from it. */
-import { ACTED, ACTED_CORRECT } from './act.ts'
+import { ACTED, ACTED_CORRECT, LATE_WRITES } from './act.ts'
 import { installKit } from './kit.ts'
 import { CORRECT, DEFECTS, PHONE_ONLY } from './look.ts'
 import { PHONE_PASS } from './phone.ts'
@@ -17,6 +17,7 @@ const PAGES: Record<string, StandPage> = {
   ...Object.fromEntries(Object.entries(CORRECT).map(([path, html]) => [path, { html }])),
   ...ACTED,
   ...ACTED_CORRECT,
+  ...LATE_WRITES,
   ...PORTAL,
   ...PHONE_PASS,
 }

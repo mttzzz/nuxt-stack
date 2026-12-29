@@ -2,6 +2,7 @@
 
 import type { Ability, SessionUser } from '../access/index.ts'
 import { quietFor } from '../postgres/quiet.ts'
+import type { LivePart } from '../realtime/types.ts'
 import { createLogger } from '../sentry/runtime/logger.ts'
 import type { Storage } from '../storage/index.ts'
 import type { UploadsDatabase } from '../uploads/index.ts'
@@ -53,6 +54,11 @@ export interface VoiceOptions<Db extends VoiceDatabase = VoiceDatabase> {
   tell?: (tx: TransactionOf<Db>, notice: VoiceNotice) => unknown
   /** The project's live signal; those who answer are named by `'team'`. */
   changed?: (personIds: string[]) => unknown
+  /**
+   * The tables `people` and `audiences` ask, as in `meta.live`: with `stack.realtime` the menu and the inbox are read again when a row of them
+   * changes. Those of the messages are named by the package.
+   */
+  live?: readonly LivePart[]
   /** Messages and replies of a person an hour, 60 by default. */
   limit?: number
 }

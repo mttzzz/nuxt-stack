@@ -78,7 +78,7 @@ export function defineVoice<Db extends VoiceDatabase>(given: VoiceOptions<Db>): 
     /* Told twice, a tab would read twice. */
     changed: (personIds) => (isTold ? undefined : given.changed?.(personIds)),
   }
-  const { db, team, answers, audiences, storage } = options
+  const { db, team, answers, audiences, storage, live } = options
   const uploads =
     storage &&
     createUploads({
@@ -121,6 +121,7 @@ export function defineVoice<Db extends VoiceDatabase>(given: VoiceOptions<Db>): 
         team,
         person,
         ...(isTold && { isTold }),
+        ...(live && { live }),
         isVisit: typeof session.impersonatedBy === 'string',
       }
     })

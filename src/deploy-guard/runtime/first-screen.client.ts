@@ -15,6 +15,12 @@ const shown = new Promise<void>((resolve) => {
   show = resolve
 })
 
+let draw: () => void
+/** The page has been drawn for the first time, with or without its data. */
+export const firstDrawn = new Promise<void>((resolve) => {
+  draw = resolve
+})
+
 /** `undefined`: nothing to wait for. */
 export const firstScreen = (): Promise<void> | undefined => (isAwaited && !isShown ? shown : undefined)
 
@@ -30,6 +36,7 @@ export default defineNuxtPlugin({
     isAwaited = true
     nuxtApp.hook('link:prefetch', firstScreen)
     nuxtApp.hook('app:mounted', () => {
+      draw()
       setTimeout(() => {
         /* Safari does not tell when a tab is idle. */
         if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: IDLE_WAIT_MS })

@@ -41,6 +41,9 @@ export default defineNuxtConfig({
 | `REALTIME_GATE_KEY` | the key of this portal. An address without a key, or an address that is not one, stops the server from starting                        |
 | (ingress)           | the portal's host leads `/connection/` to Centrifugo ([what the cluster gives](realtime-gate.md#what-a-portal-needs-from-the-cluster)) |
 
+**The pod of the migrator needs both variables too,** and it often has a list of its own. In a deployment `realtimeSchema` stops without them, before the first migration: else the
+rollout would be green and no page live. To roll out before the gate exists give both the address and the key it will have: the pages work as with a gate that is down.
+
 ### 2. `server/realtime.ts`
 
 Without this file the build fails. The topics, what a portal tells beside changed rows, are listed once, in a type both sides import:
@@ -242,7 +245,8 @@ the drizzle table, the key in `defineTables` and the name in `meta.live`.
     ([one for a database](#not-promised)).
 - A table given up stays in the list with a sentence (or `drop function nuxt_stack_realtime."claims" cascade`); the whole part goes by `drop schema … cascade`.
 - **The package's own parts.** `/voice` and `/telegram/link` are live once the portal has `stack.realtime` and the migrator has the step: not in `defineTables` or
-  `circles`, and their `changed` is not needed. `/avatars` says nothing by itself: ``changed: (owner) => realtime.tell(`user/${owner}`, 'profile')``, with
+  `circles`, and their `changed` is not needed. What `people` and `audiences` of `defineVoice` ask is the portal's: name those tables in its `live`, as in
+  `meta.live`. `/avatars` says nothing by itself: ``changed: (owner) => realtime.tell(`user/${owner}`, 'profile')``, with
   `profile: Changed` in `Topics`. A portal that watches no table of its own calls `realtimeSchema()` without `tables` and leaves `tables` and `db` out.
 
 ## When rights change
@@ -255,6 +259,10 @@ screens show, not who hears them. So the code that changes a right or ends a ses
 - **Anything else:** `realtime.end(id)` closes the person's connections; they come back with a new pass if there is a session, read past Better Auth's `cookieCache`.
 - **Where sessions end, call `end`:** `onEnded: ({ userId, sessions }) => realtime.end([userId, ...sessions.map((one) => one.userId)])` of `createSessions`, and
   Better Auth's `databaseHooks.session.delete.after`.
+
+**The session of the tab is read again too,** without a word of the portal: after `move` and `end`, when messages were lost, and when the pass says that the server knows another person or
+other rights than the tab. When something in its `user` has changed (`updatedAt` does not count), everything live on the screen is read once more. On a page where nothing has happened it costs
+no request.
 
 [Pushes](#pushed-rows-pushedon) bring rows too, and after a right is lost they are heard for:
 
@@ -286,6 +294,8 @@ screens show, not who hears them. So the code that changes a right or ends a ses
   - What goes to `all`, an open record and a loss concern it as ever. A circle the person is not in (a mistake, a right just taken away) counts as the plain name,
     and the log of the browser says so once.
   - Not worth it where the person is in one or two circles, or the page shows what comes through all of his: the plain name cannot be wrong.
+- **A page over all circles wants an `every`:** a month of everybody's tasks hears of every task of the portal, and nine of ten changes are not on it. Those reads
+  bring nothing (204) but are still made: with `every: 5` half as many as without, and a person does not see the difference in a month's overview.
 - Copy a row into a form when it opens (`useEditForm`), never `v-model` on query data: the next read replaces it.
 
 **When it is read again:** at once after a quiet time. Under a stream of changes a query rests between two reads as long as the pod says with each answer
@@ -308,7 +318,8 @@ or the whole. `queryFn` gets the whole answer as ever. This saves traffic, not t
 - Sent whole: a `Response`, a file, a stream, a status other than 200, an endpoint that sets `ETag`, `Last-Modified` or `Content-*` itself, an answer of over a
   million characters or one the pod has no hashes of: it keeps them, never rows, for an hour, and another pod has none.
 
-**The first read.** A page read before the connection was there is read once more after it, unless the first read brings the positions of the circles: answer with
+**The first read.** A page read before the connection was there is read once more after it, at once when nothing is being read, unless the first read brings the positions of the
+circles: answer with
 `positions: await realtime.positions(event.context)`, asked **before** the data are read, and give them to `seedRealtime(data.positions)` in the tab.
 
 ## One run for all who wait: `defineLiveRead`
@@ -517,7 +528,8 @@ names the row, `['claims', id]`, is read again on joining, since the circle keep
 
 ## The connection
 
-- The SDK (`centrifuge`) comes after the first screen, only for a signed-in person. A WebSocket, or `http_stream` or `sse` where the network lets no socket through.
+- The SDK (`centrifuge`) comes when the page has the answers it has asked for and the tab is idle, three seconds after the first screen at the latest, and only for a
+  signed-in person: usually half a second after the opening, and no weight of the first screen. A WebSocket, or `http_stream` or `sse` where the network lets no socket through.
   It pings every 15 s; 20 s of silence, or a return after a sleep or to another network, is checked, and what was missed comes by itself. A connection closed for
   good goes to Sentry once and is tried again when the person comes back, five minutes later at the earliest. Also: `useRealtimeClient()`, `reviveRealtime()`
   (never `setToken('')`), `realtimeSteps()`, and `provideRealtime(handlers, { url })` for a page of another host.
@@ -543,6 +555,9 @@ names the row, `['claims', id]`, is read again on joining, since the circle keep
 - **`await settled(db)` after a test has made its people and rights** (`/test/realtime`; `db`: a drizzle instance on the database of the stand). The server tells 800
   circles a second and counts 200 for a message to everybody, so without it the change under test may be told ten seconds later. With it the log is told at once, and it
   resolves when the gate has taken everything committed before the call. For tests alone.
+- **A test that waits for a change right after the page has opened may see the read the page makes once connected, not a message:** two changes one after another, each
+  waited for, prove both.
+- **Tests with live messages belong outside the parallel crowd,** also with `settled(db)`: run them on their own (`--grep @serial`).
 - **A re-read may answer 204 or a difference.** A test that takes the body of such a request (`waitForResponse`, `route.fetch`) looks at `x-realtime-state` first,
   or at the page.
 - Guards: `liveQueries`, `liveTables`, `liveReads`. One change costs one read for each query that names the table: count the requests with `x-realtime-read`.

@@ -27,6 +27,7 @@ export default defineVoice({
   storage, // optional: without it no files
   tell: async (tx, { person, title, text, path }) => {}, // optional: hand a letter or Telegram over in the same transaction
   changed: (personIds) => {}, // optional: the project's live signal; those who answer are named by 'team'
+  live: ['users', 'roles'], // optional, with stack.realtime: the tables `people` and `audiences` ask, as in `meta.live`
   limit: 60, // messages and replies of a person an hour: in a chat a thought goes in several
 })
 ```

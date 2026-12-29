@@ -178,6 +178,8 @@ export interface RealtimePass {
   /** `Date.now()` of the server as it answered, and how many ms it had worked on it: the clock of a tab may be wrong by minutes. */
   now?: number
   took?: number
+  /** The person as the server has just read him, by `nameOfPerson`: a tab that knows another one asks for its session. */
+  who?: string
 }
 
 /** `POST /api/realtime/item` of a portal with `{ item: 'claim/17' }`; 403 when the person may not see the record. */

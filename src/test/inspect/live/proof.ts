@@ -522,7 +522,8 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
           /* As a person goes from page to page: the connection stays. */
           let isCalm: boolean
           if (await isThere()) {
-            await window.call('push', path)
+            /* Turned away by the gate of the page: nothing to prove here, as on a page one is led away from. */
+            if (!(await window.call('push', path))) return undefined
             isCalm = await window.ready()
           } else {
             await window.page.context().addCookies(cookies)

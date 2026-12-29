@@ -28,6 +28,7 @@ interface Probe {
   revive: () => void
   queries: QueryClient
   readSession: () => Promise<void>
+  rights: () => string[] | undefined
   mutate: (ms: number) => Promise<unknown>
 }
 const probe = <Result>(page: Page, read: (probe: Probe) => Result): Promise<Result> =>
@@ -809,6 +810,92 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
   })
 
+  describe('who the person is and what he may', () => {
+    /** The session asked for past the cookie that keeps it. */
+    async function watched(options: Parameters<typeof open>[0] = {}) {
+      let asked = 0
+      const tab = await open({
+        ...options,
+        async prepare(page) {
+          page.on('request', (request) => {
+            if (request.url().endsWith('get-session?disableCookieCache=true')) asked += 1
+          })
+        },
+      })
+      return {
+        ...tab,
+        asked: () => asked,
+        grant: () => stand.set({ rights: { [tab.user]: ['view'] } }),
+        /** The tab has his new rights. */
+        knows: () => until(async () => (await probe(tab.page, ({ rights }) => rights()))?.join() === 'view', 'права'),
+      }
+    }
+
+    test('an ordinary page asks no more than its queries: neither at the opening nor after a change nor a short break', async () => {
+      const tab = await watched({ path: '/' })
+      await stand.publish('group/team', { t: 'claims' })
+      stand.cut()
+      await tab.turns('dialing')
+      await tab.turns('live')
+      await Bun.sleep(500)
+      expect(tab.asked()).toBe(0)
+    })
+
+    test('changed between the opening and the connection: the pass says so, and all that is live is read again', async () => {
+      stand.network.passStatus = 503
+      const tab = await watched({ isOn: false })
+      await until(async () => (await tab.reads()).length >= 5, 'первые чтения')
+      await tab.grant()
+      await Bun.sleep(300)
+      await tab.forget()
+      stand.network.passStatus = undefined
+      await tab.turns('live')
+      await tab.knows()
+      await until(async () => new Set(names(await tab.reads())).size === LIVE.length, 'всё живое')
+      await Bun.sleep(1000)
+      expect(tab.asked()).toBe(1)
+    })
+
+    test.each([
+      [
+        'his rights are others, his circles the same',
+        (user: string) => stand.call('move', { user, join: [], leave: [] }),
+      ],
+      ['his connections are closed', (user: string) => stand.call('disconnect', { user })],
+      ['something was lost', () => stand.publish('all', { t: '@resync' })],
+    ])('%s: the session is asked for once, and what is live is read with the new rights', async (_name, tell) => {
+      const tab = await watched()
+      await tab.grant()
+      await tell(tab.user)
+      await tab.knows()
+      await until(async () => new Set(names(await tab.reads())).size === LIVE.length, 'всё живое')
+      await Bun.sleep(1000)
+      expect(tab.asked()).toBe(1)
+    })
+
+    test('nothing in it has changed: nothing is read for it', async () => {
+      const tab = await watched()
+      const reads = await readsAfter(tab, () => stand.call('move', { user: tab.user, join: [], leave: [] }))
+      expect([tab.asked(), reads]).toEqual([1, []])
+    })
+
+    test('a break whose history is lost, with the pass of before', async () => {
+      const tab = await watched()
+      stand.network.blocked = new Set(['websocket', 'http_stream', 'sse'])
+      stand.cut()
+      await tab.turns('dialing')
+      await tab.grant()
+      /* The history of a circle has a hundred. */
+      const messages = Array.from({ length: 60 }, () => ({ to: [tab.circle], frame: { t: 'unheard-of' } }))
+      await stand.call('publish', { messages })
+      await stand.call('publish', { messages })
+      stand.network.blocked.clear()
+      await until(async () => (await tab.phase()) === 'live', 'соединение', 40_000)
+      await tab.knows()
+      expect(tab.asked()).toBe(1)
+    })
+  })
+
   describe('is the screen up to date', () => {
     const states = (tab: Awaited<ReturnType<typeof open>>) => probe(tab.page, ({ states: all }) => all)
 
@@ -1172,16 +1259,62 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await tab.turns('live')
     })
 
-    test('the SDK waits for the end of the first screen', async () => {
+    /** The tab is idle when the test says so. */
+    const heldIdle = (page: Page) =>
+      page.addInitScript(() => {
+        const waiting: (() => void)[] = []
+        Object.assign(window, {
+          requestIdleCallback: (work: () => void) => waiting.push(work),
+          rest: () => {
+            for (const work of waiting.splice(0)) work()
+          },
+        })
+      })
+
+    test('the SDK takes nothing from the first screen: it comes when the page has its answers and the tab is idle', async () => {
       const from = stand.network.asked.length
-      const tab = await open({ isEager: false, isOn: false })
-      await tab.page.getByTestId('version').waitFor()
-      await Bun.sleep(2000)
-      const early = stand.network.asked.slice(from)
-      expect(early).not.toContain('/api/realtime/token')
+      await stand.set({ delays: { claims: 1000 } })
+      const tab = await open({ isEager: false, isOn: false, prepare: heldIdle })
+      const rest = () => tab.page.evaluate(() => (Reflect.get(window, 'rest') as () => void)())
+      await until(async () => names(await tab.reads()).includes('shifts'), 'первые чтения')
+      await Bun.sleep(300)
+      await rest()
+      await Bun.sleep(200)
+      /* Idle, and one of the answers is not here yet. */
+      await tab.page.getByTestId('version').filter({ hasText: /\d/u }).waitFor()
+      await Bun.sleep(300)
+      expect(stand.network.asked.slice(from)).not.toContain('/api/realtime/token')
+      await rest()
       await tab.turns('live')
-      const late = stand.network.asked.slice(from + early.length)
-      expect(late.filter((path) => path.startsWith('/_nuxt/')).length).toBeGreaterThan(0)
+    })
+
+    test('a read that drags on keeps the connection no longer than the first screen', async () => {
+      await stand.set({ delays: { claims: 9000 } })
+      const from = performance.now()
+      const tab = await open({ isEager: false, isOn: false })
+      await tab.turns('live')
+      expect(performance.now() - from).toBeWithin(3000, 7000)
+    })
+
+    test('a change right after the opening is on the screen in a moment, and the opening costs what it did', async () => {
+      const tab = await open({ isEager: false, isOn: false, path: '/' })
+      await tab.page.getByTestId('version').filter({ hasText: /\d/u }).waitFor()
+      const { reads } = await stand.set()
+      const startedAt = performance.now()
+      await stand.publish('group/team', { t: 'claims' })
+      await tab.page.waitForFunction(
+        (version) => Number(document.querySelector('[data-testid=version]')?.textContent) > version,
+        reads.length,
+      )
+      expect(performance.now() - startedAt).toBeLessThan(2000)
+      await Bun.sleep(4000)
+      /* Once more after the connection, and `claims` for the change if it was heard. */
+      const all = names(await tab.reads())
+      expect(all.filter((name) => name !== 'claims')).toEqual([
+        'countries',
+        ...['notices', 'shifts', 'user'].flatMap((name) => [name, name]),
+      ])
+      expect(all.filter((name) => name === 'claims').length).toBeWithin(2, 4)
     })
   }
 })

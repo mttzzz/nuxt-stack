@@ -24,6 +24,15 @@ Live data after the first portal has tried them.
   that has gone elsewhere is opened again, and no other tab opens a page meanwhile. A table that could not be judged is named with the reason, the rest of the page is proven. New
   findings are possible on pages that could not be inspected before.
 - `/test/realtime`: `await settled(db)` in a test of the portal, after its people and rights are made: the changes are told at once, without the pace of the reader (`docs/realtime.md`, «Tests and `nuxt dev`»).
+- **A deployed migrator stops without the gate:** with `stack.realtime` the step `realtimeSchema` asks for `REALTIME_GATE_URL` and `REALTIME_GATE_KEY` before the first migration and names what is missing: else the
+  rollout is green and no page is live. **The pod of the migrator needs both variables, as the server does.** To roll out before the gate exists give the address and the key it will have.
+- **A change in the first seconds of a page is seen at once,** not after six seconds: the connection comes when the page has its answers and the tab is idle, and nothing is waited for when nothing is being
+  read. A page opens with as many requests as before, and the first screen weighs the same.
+- **The session of the tab is renewed with what it has missed:** after `realtime.move` and `end`, when messages were lost, and when a new pass says that the server knows other rights than the tab. When something in its
+  `user` has changed, everything live on the screen is read again. A page where nothing has happened asks no more than before. A portal that made its session a live query for this may take that away.
+- `defineVoice({ live: ['users', 'roles'] })`: the tables its `people` and `audiences` ask. The menu and the inbox are then read again when they change, and the inspection no longer finds them unnamed.
+- `nuxt-stack inspect` could sign itself out: a button that sent its write more than half a second after the click got it to the stand between two buttons or two steps. What is pressed is now refused writes until the page is left, and a window it has opened is closed with it.
+- `nuxt-stack inspect`: a page that `definePageMeta({ ability })` refuses a role is passed by, not reported as «не осмотрено».
 
 ## 3.25.0
 

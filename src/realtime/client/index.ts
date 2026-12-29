@@ -16,9 +16,10 @@ import {
 } from 'vue'
 
 import { currentAccess, isReadFailure, isSignedIn, type SessionStore, userOf } from '../../access/client/store.ts'
-import { firstScreen } from '../../deploy-guard/runtime/first-screen.client.ts'
+import { firstDrawn, firstScreen } from '../../deploy-guard/runtime/first-screen.client.ts'
 import { isFields } from '../../errors/fields.ts'
 import { createLogger } from '../../sentry/runtime/client-logger.ts'
+import { nameOfPerson } from '../person.ts'
 import { type Circle, REREAD_HEADER, STATE_HEADER } from '../protocol.ts'
 import type { LabelsOf } from '../sums.ts'
 import type { Way } from '../through.ts'
@@ -73,6 +74,10 @@ const SEEN_MAX = 200
 const LONG_MS = 60_000
 const WRONG_MS = 1000
 const LONGEST_S = 3600
+/* The session is read by an ordinary request, which waits in no line: a portal whose tabs have all lost something asks for 200 a second. */
+const EACH_ASKS_MS = 5
+const ASKED_MAX_MS = 10_000
+const LOST_TOGETHER_MS = 3000
 const STEPS_MAX = 100
 /* So Centrifugo closes a connection (3010) whose circles it finds to lack something: after its engine was away, say. */
 const LACKING = 'insufficient state'
@@ -181,6 +186,26 @@ function ageOf(at: unknown): number | undefined {
   return age > -WRONG_MS && age < LONG_MS ? Math.max(0, age) : undefined
 }
 
+/* Safari does not tell when a tab is idle. */
+const IDLE_MS = 200
+const idle = (): Promise<unknown> =>
+  new Promise<unknown>((resolve) => {
+    if ('requestIdleCallback' in window) requestIdleCallback(resolve)
+    else setTimeout(resolve, IDLE_MS)
+  })
+
+/** The page has all it has asked for, and the tab has nothing to do: what comes now takes nothing from the first screen. */
+async function isAtRest(reading: Rereads): Promise<void> {
+  await firstDrawn
+  await reading.firstRead()
+  do {
+    /* oxlint-disable-next-line no-await-in-loop -- an answer may lead to the next question */
+    await reading.underWay()
+    /* oxlint-disable-next-line no-await-in-loop */
+    await idle()
+  } while (reading.underWay() !== undefined)
+}
+
 /** The SDK comes with it. `undefined`: not needed any more. */
 async function loadConnection(isWanted: () => boolean): Promise<typeof createConnection | undefined> {
   while (isWanted()) {
@@ -247,6 +272,10 @@ export function provideRealtime<Topics extends object = object>(
   })
 
   let visitor: string | undefined
+  /** Who he is and what he may, in a word. */
+  let person: string | undefined
+  /** When a pass has said it last. */
+  let saidAt = 0
   let life: Life | undefined
   let phase: Phase | undefined
   let patience: ReturnType<typeof setTimeout> | undefined
@@ -336,6 +365,23 @@ export function provideRealtime<Topics extends object = object>(
     queueMicrotask(judgeScreen)
   }
 
+  /** Everything live on the screen. `isAtOnce`: no query rests. */
+  function readAll(isAtOnce = false): void {
+    pushes?.clear()
+    reading.mark(isLiveQuery, { isLoss: true, isAtOnce })
+    judgeScreen()
+  }
+
+  /* The session is no query and names no table: whatever was missed may have been of the person himself. Asked for past the cookie of Better
+     Auth, which keeps it as it was minutes ago. `amongMs`: many tabs have come to it at one moment, and ask within so long. */
+  let asking: ReturnType<typeof setTimeout> | undefined
+  function askWho(amongMs = 0): void {
+    asking ??= setTimeout(() => {
+      asking = undefined
+      void session.value.refetch({ query: { disableCookieCache: true } })
+    }, Math.random() * amongMs)
+  }
+
   const strange = new Set<Circle>()
   /** The circles of a connection are joined one after another, and what was missed comes in between: only later it is known where the tab is
    *  not. */
@@ -360,7 +406,10 @@ export function provideRealtime<Topics extends object = object>(
     if (!isFields(frame) || typeof frame.t !== 'string') return
     const { t: topic, d: data, i: id } = frame
     proof?.heard(circle, offset)
-    if (topic === '@pass') pushes?.clear()
+    if (topic === '@pass') {
+      pushes?.clear()
+      askWho()
+    }
     const way = wayOf(circle, isMissed)
     const age = isMissed ? undefined : ageOf(frame.s)
     if (age !== undefined) sums.observe('fresh', age / 1000, 'heard')
@@ -371,6 +420,7 @@ export function provideRealtime<Topics extends object = object>(
       pushes?.clear()
       reading.mark((query) => isLostWith(query, way), { isLoss: true })
       judgeScreen()
+      askWho(typeof frame.n === 'number' ? Math.min(frame.n * EACH_ASKS_MS, ASKED_MAX_MS) : 0)
       return
     }
     const ids = idsOf(data)
@@ -421,8 +471,8 @@ export function provideRealtime<Topics extends object = object>(
     life?.stop()
     connection?.close()
     proof?.stop()
-    for (const timer of [patience, grace]) clearTimeout(timer)
-    life = connection = proof = client.value = patience = grace = phase = behindSince = undefined
+    for (const timer of [patience, grace, asking]) clearTimeout(timer)
+    life = connection = proof = client.value = patience = grace = asking = phase = behindSince = undefined
     wasLive = false
     state.value = { is: 'off' }
     reading.clear()
@@ -439,19 +489,21 @@ export function provideRealtime<Topics extends object = object>(
         document.addEventListener('prerenderingchange', resolve, { once: true })
       })
     }
-    await firstScreen()
+    /* A page whose reads drag on does not keep it longer than any other thing that waits for the first screen. */
+    await Promise.race([firstScreen(), isAtRest(reading)])
     /* A page that cannot read has no use for messages about what to read. */
     await reading.firstRead()
     const connect = await loadConnection(isWanted)
     if (connect === undefined || !isWanted()) return
     const proving = (proof = createProof(
       {
-        lost(isLeft) {
-          pushes?.clear()
-          reading.mark(isLiveQuery, { isLoss: true, isAtOnce: isLeft })
-          judgeScreen()
+        lost(what) {
+          readAll(what === 'left')
+          /* A pass says who the person is, and a circle is taken away with a word of its own. */
+          if (what === 'history' && saidAt < connection!.triedAt()) askWho(LOST_TOGETHER_MS)
         },
         judged: judgeScreen,
+        underWay: () => reading.underWay(),
       },
       CLOCK,
     ))
@@ -472,6 +524,11 @@ export function provideRealtime<Topics extends object = object>(
     connection = connect(
       {
         turned: living.turned,
+        passed(who) {
+          saidAt = CLOCK.now()
+          const user = userOf(session.value)
+          if (user && nameOfPerson(user) !== who) askWho()
+        },
         heard: living.heard,
         joined: proving.joined,
         left: proving.left,
@@ -494,7 +551,14 @@ export function provideRealtime<Topics extends object = object>(
       /* Neither is an answer: nobody has signed out because of them. */
       if (store.isPending || isReadFailure(store)) return
       const next = visitorOf(store)
-      if (next === visitor) return
+      const user = userOf(store)
+      const former = person
+      person = next !== undefined && user ? nameOfPerson(user) : undefined
+      if (next === visitor) {
+        /* His rights stand behind every answer, and no query can name them. */
+        if (person !== former) readAll()
+        return
+      }
       if (visitor !== undefined) {
         close()
         seeds = undefined

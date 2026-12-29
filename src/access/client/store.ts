@@ -17,7 +17,7 @@ export interface SessionStore {
   readonly isPending: boolean
   /** A read is in progress, and `data` holds the previous response. */
   readonly isRefetching: boolean
-  readonly refetch: () => Promise<unknown>
+  readonly refetch: (options?: { query?: { disableCookieCache?: boolean } }) => Promise<unknown>
 }
 
 type SessionRef = Readonly<Ref<SessionStore>>

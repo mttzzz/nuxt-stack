@@ -21,8 +21,8 @@ const TICK_MS = 100
 /** `refuse` is a 500 response, `drop` a broken connection, `hang` silence. */
 export type Fault = 'refuse' | 'drop' | 'hang'
 
-/** What the server answers instead of its own response. From the first click writes are refused
- * even without `writes`: stand data stays intact whatever you click. */
+/** What the server answers instead of its own response. A step sets and drops these as it likes: what was pressed stays refused by
+ * `hold`, whatever is here. */
 export interface Faults {
   /** Reads other than the session; `path`: only this one. */
   reads?: { how: Fault; path?: string }
@@ -83,6 +83,11 @@ export interface InspectWindow {
   caused: { url: string; at: number }[]
   /** The connection to the live messages is there. */
   isConnected: () => boolean
+  /**
+   * From now on writes are refused, even without `faults.writes`, until the next `open`: a button may write long after it was pressed.
+   * `click`, `press` and `type` call it; whoever presses something in another way calls it first.
+   */
+  hold: () => void
   /** As `ready`; with `isReady: false` it waits for nothing and answers `false`. */
   open: (path: string, options?: { isReady?: boolean }) => Promise<boolean>
   /** Waits until the page settles; `false`: it has not in the time a page is given. */
@@ -240,6 +245,7 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
   page.on('requestfinished', (request) => void waiting.delete(request))
   page.on('requestfailed', (request) => void waiting.delete(request))
 
+  let isHeld = false
   async function answer(route: Route, faults: Faults): Promise<void> {
     const request = route.request()
     const { pathname, search } = new URL(request.url())
@@ -249,7 +255,7 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     /* Not a read of the page: nobody waits for it, and a portal without a gate answers so. */
     if (pathname === PASS) return isLive ? route.continue() : route.fulfill({ status: 204 })
     asked.push(`${method} ${pathname}${search}`)
-    if (!isRead(method) && faults.writes) {
+    if (!isRead(method) && (faults.writes || isHeld)) {
       if (faults.writes === 'drop') return route.abort('internetdisconnected')
       if (faults.writes === 'slow') await delay(1_500)
       return route.fulfill(REFUSAL)
@@ -298,6 +304,9 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     caused,
     isConnected: () => connected !== undefined,
     ready,
+    hold: () => {
+      isHeld = true
+    },
     isQuiet: () => waiting.size === 0,
     async moved(from) {
       const deadline = Date.now() + READY_MS
@@ -309,7 +318,11 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
       return false
     },
     async open(path, { isReady = true } = {}) {
+      /* A window the page has opened would go on writing after it. */
+      for (const other of context.pages()) if (other !== page) await other.close()
       await page.goto('about:blank')
+      /* What was pressed is gone with its timers. The next page writes until something on it is pressed. */
+      isHeld = false
       connected = undefined
       waiting.clear()
       asked.length = 0
@@ -350,15 +363,15 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
       return found
     },
     click({ x, y }) {
-      window.faults.writes ??= 'refuse'
+      window.hold()
       return page.mouse.click(x, y)
     },
     press(key) {
-      window.faults.writes ??= 'refuse'
+      window.hold()
       return page.keyboard.press(key)
     },
     type(text) {
-      window.faults.writes ??= 'refuse'
+      window.hold()
       return page.keyboard.type(text)
     },
     skip: (ms) => page.clock.fastForward(ms),

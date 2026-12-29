@@ -7,8 +7,10 @@ import { type Browser, chromium } from '@playwright/test'
 import postgres from 'postgres'
 
 import type { Report } from '../../src/test/inspect/findings.ts'
+import { WINDOWS } from '../../src/test/inspect/visit.ts'
 import { until } from '../../src/test/inspect/wait.ts'
 import { type InspectOptions, walk } from '../../src/test/inspect/walk.ts'
+import { openWindow } from '../../src/test/inspect/window.ts'
 import { stackAddress } from '../../src/test/stack/address.ts'
 import { isGate, RELAY_KEY, startGate } from '../../src/test/stack/gate.ts'
 import type { TestStack } from '../../src/test/stack/index.ts'
@@ -169,6 +171,21 @@ describe('живые данные', () => {
       '/rights, живые данные: ["rights"], таблица tasks: /api/rights ответил 500 — не проверено',
     ])
     expect(linesOf(report)).toEqual(['страница не узнаёт об изменении | * | members ← ["rights"]: админ'])
+  })
+
+  test('a push that the gate of the page refuses is no error, one refused from elsewhere is', async () => {
+    const window = await openWindow(browser, { origin: stack.host, foreign: /(?!)/u, ...WINDOWS.компьютер })
+    try {
+      await window.page
+        .context()
+        .addCookies(['user', 'turned'].map((name) => ({ name, value: 'manager', url: stack.host })))
+      await window.open('/')
+      expect(await window.call('push', '/wages')).toBe(false)
+      await window.open('/')
+      await expect(window.call('push', '/desk')).rejects.toThrow('Нет доступа')
+    } finally {
+      await window.close()
+    }
   })
 
   test('a portal that listens to nobody is told so', async () => {

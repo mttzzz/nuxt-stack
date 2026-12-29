@@ -1,7 +1,7 @@
 /* The built fixture of the menu part and its API: the answers come from the samples through `page.route`. */
 import { join } from 'node:path'
 
-import type { BrowserContext, Route } from 'playwright-core'
+import type { BrowserContext, Page, Route } from 'playwright-core'
 
 import { isFields } from '../../src/errors/fields.ts'
 import type { FileFacts } from '../../src/uploads/rules.ts'
@@ -204,3 +204,12 @@ export async function serveApi(context: BrowserContext, api: Api, origin: string
   })
   await context.route(/\/storage\/\d+$/u, (route) => route.fulfill({ status: 200, body: '' }))
 }
+
+/** What a raised keyboard leaves of the screen; without a height it is away. A rule and not the attribute: a late event of the browser's
+ *  own writes the height of the whole screen there. */
+export const keyboard = (page: Page, height?: string): Promise<void> =>
+  page.evaluate((value) => {
+    const sheet = new CSSStyleSheet()
+    if (value !== undefined) sheet.replaceSync(`:root { --view-h: ${value} !important }`)
+    document.adoptedStyleSheets = [sheet]
+  }, height)

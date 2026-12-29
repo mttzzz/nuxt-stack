@@ -26,12 +26,13 @@ const PLAIN = 'td:visible:not(:has(button,a,input,[role="checkbox"]))'
 
 /**
  * Clicks through the first rows of a table towards a card behind one of them: the cells, the last button of a row and the item of its
- * menu that opens it. `links` — where those menus lead. A button in a row may delete without asking, so writes have to be refused by now.
+ * menu that opens it. `links` — where those menus lead. A button in a row may delete without asking: writes are refused from here on.
  */
 export async function openRow(
   window: InspectWindow,
   rows: Locator,
 ): Promise<{ isOpened: boolean; links: [route: string, path: string][] }> {
+  window.hold()
   const start = window.path()
   const links: [route: string, path: string][] = []
   const opened = { isOpened: true, links }
@@ -65,11 +66,9 @@ export async function openRow(
 
 /** Where the page's links, its table row and that row's menu lead. */
 async function linksFrom(window: InspectWindow, path: string): Promise<[route: string, path: string][]> {
-  window.faults = {}
   await window.open(path)
   const links = await window.call('links')
 
-  window.faults = { writes: 'refuse' }
   const { isOpened, links: behind } = await openRow(window, window.page.locator('tbody tr'))
   links.push(...behind)
   if (isOpened) links.push([await window.call('route'), window.path()])

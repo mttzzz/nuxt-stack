@@ -73,6 +73,8 @@ export interface Rereads {
   isBehind: () => boolean
   /** The page has got its first answer, or asks for nothing. */
   firstRead: () => Promise<void>
+  /** Ends with the reads that are under way now, whatever becomes of them; `undefined`: nothing is being read. */
+  underWay: () => Promise<unknown> | undefined
   /** The person looks at the page again. */
   back: () => void
   /** Old from now on, but not read before somebody shows them again. */
@@ -388,6 +390,12 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
           resolve()
         })
       }),
+    underWay() {
+      const own = cache
+        .getAll()
+        .flatMap(({ state, promise }) => (state.fetchStatus === 'fetching' && promise ? [promise] : []))
+      return own.length === 0 ? undefined : Promise.allSettled(own)
+    },
     back() {
       backAt = now()
       for (const one of waiting.values()) one.dueAt = Math.min(one.dueAt, backAt)

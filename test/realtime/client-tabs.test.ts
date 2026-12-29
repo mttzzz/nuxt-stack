@@ -30,7 +30,29 @@ beforeAll(async () => {
 }, 180_000)
 afterAll(() => stand?.stop())
 
-/** The processes WebKit runs its pages in. */
+/** The parent of a process; `0`: it is gone. */
+function parentOf(pid: number): number {
+  try {
+    /* The name in brackets may hold anything. */
+    return Number(
+      readFileSync(`/proc/${String(pid)}/stat`, 'utf8')
+        .split(') ')
+        .at(-1)!
+        .split(' ')[1],
+    )
+  } catch {
+    return 0
+  }
+}
+
+/** Other files run their browsers beside this one. */
+function isOurs(pid: number): boolean {
+  let at = pid
+  while (at > 1 && at !== process.pid) at = parentOf(at)
+  return at === process.pid
+}
+
+/** The processes WebKit runs our pages in. */
 const webProcesses = (): number[] =>
   readdirSync('/proc')
     .filter((name) => /^\d+$/u.test(name))
@@ -43,6 +65,7 @@ const webProcesses = (): number[] =>
       }
     })
     .map(Number)
+    .filter(isOurs)
 
 type Tab = Awaited<ReturnType<Stand['openTab']>> & { reads: () => Promise<string[]> }
 
