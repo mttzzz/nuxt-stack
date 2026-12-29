@@ -1464,6 +1464,21 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await tab.turns('live')
     })
 
+    test('a write that leaves in the task of a read carries nothing of it', async () => {
+      const tab = await slowed()
+      await opened(tab)
+      const sent: Record<string, string | undefined> = {}
+      tab.page.on('request', (request) => (sent[request.method()] = request.headers()['x-realtime-state']))
+      await probe(tab.page, ({ queries }) => {
+        const queryFn = async (): Promise<unknown> => (await fetch('/api/rows')).json()
+        void queries.prefetchQuery({ queryKey: ['early'], queryFn, meta: { live: ['claims'] } })
+        void fetch('/api/stand', { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } })
+      })
+      await until(() => 'GET' in sent && 'POST' in sent, 'чтение и запись')
+      expect(sent).toEqual({ GET: 'none', POST: undefined })
+      tab.come(true)
+    })
+
     test('a read under way when it comes: the next one brings only what has changed', async () => {
       await stand.set({
         rows: Array.from({ length: 20 }, (_, id) => ({ id, title: `row ${String(id)}`, note: 'x'.repeat(50) })),
