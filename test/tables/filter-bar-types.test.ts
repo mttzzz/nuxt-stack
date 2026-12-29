@@ -9,5 +9,10 @@ test('пропсы объявления — те же, что у компоне�
     return [...block.matchAll(/^ {2}(?<name>\w+\??):/gmu)].map(({ groups }) => groups!.name!)
   }
   expect(await names('filter-bar.vue', 'defineProps<{')).toEqual(['filters', 'presetAs?', 'zone?', 'canAdd?'])
-  expect(await names('filter-bar.d.vue.ts', 'interface FilterBarProps')).toEqual(['filters', 'presetAs?', 'zone?', 'canAdd?'])
+  expect(await names('filter-bar.d.vue.ts', 'interface FilterBarProps')).toEqual([
+    'filters',
+    'presetAs?',
+    'zone?',
+    'canAdd?',
+  ])
 })
