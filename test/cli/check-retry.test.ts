@@ -80,15 +80,18 @@ describe('--retry', () => {
     expect(code).toBe(1)
   })
 
-  it('red the second time too: red, with the counts of the first', async () => {
+  it('red the second time too: only what has not passed either time is named as red', async () => {
     const project = createProject({
       scripts: UNIT,
-      files: { 'test/unit/a.test.ts': bunTest('a', GREEN), 'test/unit/b.test.ts': bunTest('b', `${LUCKY}${RED}`) },
+      files: { 'test/unit/b.test.ts': bunTest('b', `${GREEN}${LUCKY}`), 'test/unit/c.test.ts': bunTest('c', RED) },
     })
-    const { code, last } = await run(project, ['check', '--retry'])
-    expect(ranOf(project)).toEqual(['a', 'b', 'b'])
-    expect(project.result().steps).toMatchObject([{ step: 'test:unit', code: 1, passed: 1, failed: 2 }])
-    expect(project.result().steps[0]).not.toHaveProperty('flaky')
+    const { code, output, last } = await run(project, ['check', '--retry'])
+    const lucky = 'test/unit/b.test.ts › cart > is lucky'
+    expect(project.result()).toMatchObject({
+      outcome: 'red',
+      steps: [{ passed: 2, failed: 1, skipped: 0, fails: ['test/unit/c.test.ts › is red'], flaky: [lucky] }],
+    })
+    expect(output).toContain(`прошёл со второго раза: ${lucky}`)
     expect(last).toStartWith('КРАСНО: test:unit — ')
     expect(code).toBe(1)
   })
@@ -263,6 +266,22 @@ describe('--retry, Playwright', () => {
     expect([...new Bun.Glob('.tmp/results/*/trace.txt').scanSync({ cwd: project.root, dot: true })]).toHaveLength(1)
     expect(existsSync(join(project.root, '.tmp/check/test-e2e-retry.log'))).toBe(true)
     expect(code).toBe(0)
+  })
+
+  it('red, and the second time left out behind another red one of its group: it has not passed', async () => {
+    const project = portal('', {
+      'e2e/a.spec.ts': spec(
+        'a',
+        "test.describe.configure({ mode: 'serial' })\n" +
+          "test('one', () => { if (second('one')) throw new Error('later') })\n" +
+          "test('two', () => { throw new Error('always') })\n",
+      ),
+    })
+    const { code } = await run(project, ['check', '--full', '--retry'])
+
+    expect(project.result().steps[1]).toMatchObject({ passed: 0, failed: 2, skipped: 0, skips: [], flaky: [] })
+    expect(project.result().steps[1]?.fails?.toSorted()).toEqual(['e2e/a.spec.ts › one', 'e2e/a.spec.ts › two'])
+    expect(code).toBe(1)
   })
 
   it('a test written by a helper: the file that called it runs again', async () => {

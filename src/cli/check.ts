@@ -156,26 +156,29 @@ function isRetryable({ step, failed = 0, fails = [] }: StepResult): boolean {
   return isNamed && failed <= MAX_RETRIED && !/^ *\d+ (?:errors?|not run)$/mu.test(readFileSync(logOf(step), 'utf8'))
 }
 
-/** The green second try in place of the red first one. */
-function mended(first: StepResult, again: StepResult): StepResult {
+/** Both tries together: red is what the second one has not seen pass. */
+function joined(first: StepResult, again: StepResult): StepResult {
   const { passed = 0, failed = 0, skipped = 0, skips = [], fails = [], flaky = [] } = first
   const files = new Set(fails.map(fileOf))
-  /* After a failed test the rest of its file may have been left out, and the second time it ran. */
+  /* The rest of a serial group is left out after its red test: that is no pass. A reason may follow the name of a skipped one. */
+  const leftOut = fails.filter((name) => again.skips?.some((skip) => skip.startsWith(name)))
+  const red = [...new Set([...(again.fails ?? []), ...leftOut])]
+  /* For the same reason the rest of its file may have been left out the first time, and the second time it ran. */
   const left = [
     ...skips.filter((name) => !files.has(fileOf(name))),
-    ...(again.skips ?? []).filter((name) => files.has(fileOf(name))),
+    ...(again.skips ?? []).filter((name) => files.has(fileOf(name)) && !leftOut.some((own) => name.startsWith(own))),
   ]
   const made = skips.length - left.length
   return {
     step: first.step,
-    code: 0,
+    code: again.code,
     seconds: first.seconds + again.seconds,
-    passed: passed + failed + made,
-    failed: 0,
+    passed: passed + failed + made - red.length,
+    failed: red.length,
     skipped: skipped - made,
     skips: left,
-    fails: [],
-    flaky: [...new Set([...flaky, ...fails])],
+    fails: red,
+    flaky: [...new Set([...flaky, ...fails.filter((name) => !red.includes(name))])],
   }
 }
 
@@ -206,13 +209,12 @@ async function retry(first: StepResult, commands: readonly ScriptCommand[]): Pro
   if (text === undefined || runner === undefined) return first
   const files = onlyFiles(runner, new Set(fails.map(fileOf)))
   const again = await runCommands(`${step}:retry`, [[text, ...files.map(quoted)].join(' ')])
-  if (again.code !== 0 || (again.passed ?? 0) < failed) {
-    if ((again.passed ?? 0) + (again.failed ?? 0) === 0)
-      console.log('    второй раз эти тесты не нашлись: их файлы набор не берёт')
-    return first
-  }
-  const result = mended(first, again)
-  console.log(fails.map((name) => `    прошёл со второго раза: ${name}`).join('\n'))
+  const ran = (again.passed ?? 0) + (again.failed ?? 0)
+  if (ran === 0) console.log('    второй раз эти тесты не нашлись: их файлы набор не берёт')
+  if (ran < failed || (again.code !== 0 && !isRetryable(again))) return first
+  const result = joined(first, again)
+  for (const name of result.flaky ?? []) console.log(`    прошёл со второго раза: ${name}`)
+  if (result.code !== 0) return result
   const rest = commands.slice(at + 1).map((command) => command.text)
   if (rest.length === 0) return result
   goneOn.set(step, at + 1)

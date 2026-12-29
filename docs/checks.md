@@ -38,7 +38,7 @@ one for both suites.
 - **Skipped tests are counted and named.** For Playwright — with the reason from `test.skip(условие, 'причина')`; for `bun test` write the reason in the test name. With
   `--only-failures` Bun prints no names, only the number remains.
 - **`--retry` is for a program that rolls versions out:** up to three failed tests of a suite (`test:unit`, `test:component`, `test:integration`, `test:e2e`) get a second try, their files whole
-  and alone, after the other steps. Green the second time — the step is green, and the tests are named under `flaky`: they are to be mended, not forgotten. No second try when anything else is
+  and alone, after the other steps. Green the second time — the step is green, and the tests are named under `flaky`: they are to be mended, not forgotten. Still red — `fails` names only those that have not passed the second time either, `flaky` the others. No second try when anything else is
   red, when the failure is not a named test (a crash, an error outside the tests) or when the suite stopped early. The log of the second try is `.tmp/check/<step>-retry.log`, the first one stays.
   In a script of several commands (`… && …`) the second try begins with the one that failed, and those after it run for the first time.
   In your own hook leave the flag out: a test that depends on luck must be seen.
