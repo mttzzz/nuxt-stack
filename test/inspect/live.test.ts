@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { readdirSync } from 'node:fs'
 import { mkdir, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -7,8 +7,9 @@ import { type Browser, chromium } from '@playwright/test'
 import postgres from 'postgres'
 
 import type { Report } from '../../src/test/inspect/findings.ts'
+import { type LiveReport, openProof } from '../../src/test/inspect/live/proof.ts'
 import { WINDOWS } from '../../src/test/inspect/visit.ts'
-import { until } from '../../src/test/inspect/wait.ts'
+import { limits, until } from '../../src/test/inspect/wait.ts'
 import { type InspectOptions, walk } from '../../src/test/inspect/walk.ts'
 import { openWindow } from '../../src/test/inspect/window.ts'
 import { stackAddress } from '../../src/test/stack/address.ts'
@@ -225,6 +226,91 @@ describe('живые данные', () => {
     const report = await inspect({ only: '/partners' }, 'deaf=1')
     expect(report.failures).toEqual([])
     expect(linesOf(report)).toEqual(['вкладка не слушает живые сообщения | * | provideRealtime: админ'])
+  })
+})
+
+describe('deadlines of the proof', () => {
+  const usual = { ...limits }
+  afterEach(() => void Object.assign(limits, usual))
+  const locks = () =>
+    sql<Array<{ granted: boolean }>>`select granted from pg_locks where locktype = 'advisory' and classid = 1853057390
+      and database = (select oid from pg_database where datname = current_database())`
+
+  /** The proof of live data alone, one tab, page after page. `held`: the locks of the inspection left when the walk has ended; `atOpen`: how
+   *  many were held when each tab was opened. */
+  async function prove(
+    paths: readonly string[],
+    { cookie = '', walkMs = 120_000 } = {},
+  ): Promise<{ report: LiveReport; held: readonly { granted: boolean }[]; atOpen: readonly number[] }> {
+    const proof = (await openProof(stack))!
+    const atOpen: number[] = []
+    try {
+      await proof.walk({
+        role: '',
+        addresses: paths.map((path) => ({ page: path, path })),
+        async open() {
+          atOpen.push((await locks()).length)
+          const window = await openWindow(browser, {
+            origin: stack.host,
+            foreign: /(?!)/u,
+            ...WINDOWS.компьютер,
+            isLive: true,
+          })
+          await window.page.context().addCookies(
+            ['user=admin', cookie].filter(Boolean).map((pair) => {
+              const [name = '', value = ''] = pair.split('=')
+              return { name, value, url: stack.host }
+            }),
+          )
+          return window
+        },
+        pool: 1,
+        deadline: Date.now() + walkMs,
+      })
+      return { report: proof.report, held: [...(await locks())], atOpen }
+    } finally {
+      await proof.close()
+    }
+  }
+
+  test('what a page waits for its turn is not its own time', async () => {
+    limits.stepMs = 15_000
+    /* The turn of `live/rows.ts`, as another inspection of the stand would hold it. */
+    await sql`select pg_advisory_lock(1853057390, 1)`
+    const proven = prove(['/tasks'])
+    expect(await until(async () => (await locks()).some(({ granted }) => !granted), 30_000)).toBe(true)
+    /* The real clock: what is checked is a deadline, with a browser and a database on the other side of it. */
+    await Bun.sleep(limits.stepMs + 2_000)
+    await sql`select pg_advisory_unlock(1853057390, 1)`
+
+    expect([...(await proven).report.troubles]).toEqual([])
+  })
+
+  test('a turn that never comes is said so, and is not waited for any more', async () => {
+    await sql`select pg_advisory_lock(1853057390, 1)`
+    try {
+      const { report, held } = await prove(['/tasks'], { walkMs: 15_000 })
+      expect([...report.troubles]).toEqual([
+        '/tasks, живые данные: очередь на строки стенда так и не подошла до конца срока обхода',
+      ])
+      /* Its own alone. */
+      expect(held).toEqual([{ granted: true }])
+    } finally {
+      await sql`select pg_advisory_unlock(1853057390, 1)`
+    }
+  })
+
+  test('a proof that has timed out stops: the next page is proven, nothing is held and no row stays changed', async () => {
+    limits.stepMs = 15_000
+    const before = await data()
+    /* The server is slow to answer while a row of `/partners` stands changed. */
+    const { report, held, atOpen } = await prove(['/partners', '/tasks'], { cookie: 'stuck=1' })
+
+    expect([...report.troubles]).toEqual(['/partners, живые данные: не кончилось за 15 с'])
+    /* The next page has a tab of its own, and gets it once the former one holds nothing. */
+    expect(atOpen).toEqual([0, 0])
+    expect(held).toEqual([])
+    expect(await data()).toEqual(before)
   })
 })
 

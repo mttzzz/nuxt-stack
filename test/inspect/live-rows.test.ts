@@ -8,7 +8,7 @@ import { defineTables, watch } from '../../src/realtime/changes/index.ts'
 import { realtimeSchema } from '../../src/realtime/changes/migrate.ts'
 import { createRows, type Rows } from '../../src/test/inspect/live/rows.ts'
 import type { Table } from '../../src/test/inspect/live/tables.ts'
-import { until } from '../../src/test/inspect/wait.ts'
+import { type Allowance, allowance, until } from '../../src/test/inspect/wait.ts'
 import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
 
 /* The rows the inspection changes for a moment, over a real Postgres: whatever happens to it, they are what they were. */
@@ -236,6 +236,59 @@ describe('a changed row', () => {
     } finally {
       await client.unsafe(`alter database "${pathname.slice(1)}" reset statement_timeout`)
     }
+  })
+
+  test('is not touched once the time of the turn is up', async () => {
+    const rows = worker()
+    const stop = new AbortController()
+    let looks = 0
+    await rows.inTurn(
+      async () => {
+        const { rows: found } = await rows.find(NOTES, SHOWN)
+        const shown = rows.show(found[0]!, SHOWN, async () => {
+          looks += 1
+          stop.abort(new Error('time is up'))
+          return false
+        })
+        await expect(shown).rejects.toThrow('time is up')
+        await expect(rows.touch([found])).rejects.toThrow('time is up')
+      },
+      { signal: stop.signal, turn: async (wait) => wait },
+    )
+
+    /* The next way of changing the row is not tried. */
+    expect(looks).toBe(1)
+  })
+
+  test.each<[string, (other: Rows, rows: Rows) => Rows['inPeace'], (rows: Rows, time: Allowance) => Promise<string>]>([
+    [
+      'another tab of the walk has its turn',
+      (_, rows) => (work) => rows.inTurn(work),
+      (rows, time) => rows.inTurn(async () => 'done', time),
+    ],
+    [
+      'another worker opens a page',
+      (other) => other.inPeace,
+      (rows, time) => rows.inTurn(() => rows.alone(async () => 'done'), time),
+    ],
+  ])('waiting while %s is not the time of a page', async (_, holderOf, take) => {
+    const rows = worker()
+    const isHeld = Promise.withResolvers<void>()
+    const gate = Promise.withResolvers<void>()
+    const occupy = holderOf(worker(), rows)
+    const held = occupy(async () => {
+      isHeld.resolve()
+      await gate.promise
+    })
+    await isHeld.promise
+    const time = allowance(2_000, Date.now() + 30_000)
+    const taken = time.within(take(rows, time))
+    /* The real clock: the deadline is a timer, and what it waits for is a database. */
+    await Bun.sleep(3_000)
+    gate.resolve()
+
+    expect(await taken).toBe('done')
+    await held
   })
 
   test('is not made where it could not be undone', async () => {
