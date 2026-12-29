@@ -166,7 +166,8 @@ export function watchLife(
   function putAside(why: string): void {
     isAside = true
     place?.leave()
-    park(why)
+    /* An attempt under way ends with the page, or goes on with it: closed in the middle of the handshake it is an error in the console. */
+    if (phase !== 'dialing') park(why)
   }
 
   function takeUp(why: string): void {

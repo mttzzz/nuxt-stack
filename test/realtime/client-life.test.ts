@@ -188,6 +188,22 @@ test('frozen or in the cache of the browser: parked, whatever comes meanwhile, a
   expect(phases).toEqual(['live', 'parked', 'dialing'])
 })
 
+test.each(['freeze', 'pagehide'])(
+  '%s in the middle of an attempt: it is not cut off, and made anew if it is old by the return',
+  async (event) => {
+    const [away, back] = event === 'freeze' ? [page.document, 'resume'] : ([page.window, 'pageshow'] as const)
+    life.turned('connecting', 'transport closed')
+    page.emit(away, event)
+    page.emit(away, back)
+    expect(calls).toEqual([])
+
+    page.emit(away, event)
+    page.sleep(HOUR)
+    page.emit(away, back)
+    expect(calls).toEqual(['restart'])
+  },
+)
+
 test('closed for good: tried again when somebody comes, not more often than every five minutes', async () => {
   life.turned('off', '3503 force disconnect')
   await live(4 * 60_000)

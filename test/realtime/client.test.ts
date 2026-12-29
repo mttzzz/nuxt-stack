@@ -604,6 +604,22 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(stand.network.asked.slice(from).filter((path) => path === '/api/realtime/token')).toHaveLength(1)
     })
 
+    test.each(['closed', 'left for another'])(
+      'the page is %s in the middle of a handshake: nothing in its console',
+      async (how) => {
+        const release = Promise.withResolvers<void>()
+        stand.network.hold = release.promise
+        const from = stand.network.asked.length
+        const tab = await open({ isOn: false })
+        await until(() => stand.network.asked.slice(from).includes('/connection/websocket'), 'рукопожатие начато')
+        await Bun.sleep(100)
+        await (how === 'closed' ? tab.page.close({ runBeforeUnload: true }) : tab.page.goto('about:blank'))
+        await Bun.sleep(300)
+        release.resolve()
+        expect(tab.problems).toEqual([])
+      },
+    )
+
     test('dropped in the middle of an attempt: no attempt goes without one, and the connection is with the new', async () => {
       const release = Promise.withResolvers<void>()
       stand.network.hold = release.promise
