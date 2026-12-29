@@ -1,5 +1,15 @@
 # Changes
 
+## 3.31.0
+
+Роботу: можно
+
+- `/realtime/changes`: `watchOf(files, { claimId: claim, draftId: draft }, options)` for a row that belongs to one of several owners: the first key that is set decides, and a row handed from one to the other tells both. `watchOf` with one key is as before, and no function in a database is written again. While the pods of a rollout differ in their list, the changes of such a table are told to everybody.
+- A tab closed or left while its live connection is still being made writes no «WebSocket is closed before the connection is established» into the console any more. A person lost nothing; a browser test that reads the console went red now and then.
+- `nuxt-stack inspect`: the proof of live data of a page no longer spends the page's three minutes waiting for its turn at the rows of the stand's database (other tabs, another inspection); a portal with many pages or a busy machine could end with «не кончилось за 180 с» though nothing was wrong. The wait ends with the walk's deadline, and says so. A page that has run out of time is stopped: its tab is closed, it touches no more rows and holds no turn while the next ones are proven.
+- `accessTable`: when what it has written cannot be taken back out of the stand's database, the failure says so and how to make the database anew; before, only the database's own error was shown, and every next run was red with errors about rows left behind.
+- `nuxt-stack check --retry`: where the second try is red too, `fails` names only the tests that have not passed the second time either, and `flaky` the others. It used to keep the list of the first try, so a program that knows one of the reds took a lucky test beside it for another trouble.
+
 ## 3.30.0
 
 Роботу: можно
