@@ -52,22 +52,21 @@ export function inOneTrip<Client extends Pick<postgres.Sql, 'unsafe' | 'options'
     const { values, oids } = query.build()
     if (!Array.isArray(values) || !Array.isArray(oids)) return
     const types = typesOf.get(text)
-    if (types !== undefined && values.every((value, index) => oids[index] !== 0 || isPlain(value, types[index]!))) {
-      for (let index = 0; index < oids.length; index += 1) oids[index] ||= UNKNOWN
-      const { reject } = query
-      query.reject = (error) => {
-        /* It may be the type that has changed. */
-        typesOf.delete(text)
-        reject.call(query, error)
-      }
-      return
-    }
-    const { resolve } = query
+    const { resolve, reject } = query
+    /* Every answer names the types, also of a statement that has not asked: a column may have changed since, and the statement still have gone well. */
     query.resolve = (result) => {
-      const asked = result?.statement?.types
-      if (Array.isArray(asked) && asked.length === values.length) typesOf.set(text, asked)
+      const told = result?.statement?.types
+      if (Array.isArray(told) && told.length === values.length) typesOf.set(text, told)
       if (typesOf.size > MAX_TEXTS) typesOf.delete(typesOf.keys().next().value!)
       resolve.call(query, result)
+    }
+    if (types === undefined || !values.every((value, index) => oids[index] !== 0 || isPlain(value, types[index]!)))
+      return
+    for (let index = 0; index < oids.length; index += 1) oids[index] ||= UNKNOWN
+    query.reject = (error) => {
+      /* It may be the type that has changed. */
+      typesOf.delete(text)
+      reject.call(query, error)
     }
   }
 

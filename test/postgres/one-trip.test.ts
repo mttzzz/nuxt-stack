@@ -461,6 +461,22 @@ describe('a migration while the process lives', () => {
       [['a\\134b'], ['\\x41'], ['эмодзи 😀']],
     ],
     [
+      'int → date',
+      'int',
+      'type date using null',
+      'update t set x = $1 returning x::text',
+      [7],
+      [[20_260_102], ['2026-01-02']],
+    ],
+    [
+      'int → timestamptz',
+      'int',
+      'type timestamptz using null',
+      'update t set x = $1 returning x::text',
+      [7],
+      [[20_260_102], [1_767_323_045_000]],
+    ],
+    [
       'jsonb → text',
       'jsonb',
       'type text',
