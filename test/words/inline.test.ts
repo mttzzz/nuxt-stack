@@ -133,7 +133,8 @@ describe('the code of the package', () => {
       const inlined = await inlineWords(code, join(SRC, 'words'))
       for (const [found] of inlined.matchAll(/\bsay\.\w+/gu)) left.push(`${file}: ${found}`)
     }
-    expect(left).toEqual([])
+    /* By a name known only at run time; the part has nothing but these words. */
+    expect(left).toEqual(['uploads/rules.ts: say.refusals'])
     expect(seen).toBeGreaterThan(18)
   })
 

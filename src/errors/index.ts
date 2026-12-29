@@ -217,7 +217,7 @@ export function describeFailure(error: unknown): Failure {
   const text = HAS_LANGUAGES
     ? saidRefusal({
         code,
-        details,
+        said: payload?.said,
         text: typeof words?.message === 'string' ? words.message : '',
         isMarked: typeof asFields(words?.data)?.code === 'string',
       })

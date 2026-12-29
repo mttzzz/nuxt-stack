@@ -12,16 +12,16 @@ import type { PgAsyncDatabase, PgInsertValue, PgQueryResultHKT } from 'drizzle-o
 import { defineAuthenticatedEventHandler } from '../access/server/index.ts'
 import { isFields } from '../errors/fields.ts'
 import { describeFailure } from '../errors/index.ts'
-import { badRequestAppError, conflictAppError, createAppError, validationAppError } from '../errors/server.ts'
+import { createOwnError } from '../errors/own.ts'
+import { badRequestAppError, conflictAppError, createAppError } from '../errors/server.ts'
 import { KEY_HEADER } from '../operations/headers.ts'
 import { createOperations, type OperationEvent, type OperationsDatabase } from '../operations/index.ts'
 import { createLogger } from '../sentry/runtime/logger.ts'
 import { type Storage, StorageError } from '../storage/index.ts'
 import { settlePooled } from '../storage/pooled.ts'
-import { say as errors } from '../words/errors/index.ts'
-import { say } from '../words/uploads/index.ts'
+import { say } from '../words/errors/index.ts'
 import { formatOf, readStart } from './content.ts'
-import { type FileFacts, type FileRule, fileTypeOf, mimeOf, type UploadTicket } from './rules.ts'
+import { type FileFacts, faultOf, type FileRule, fileTypeOf, mimeOf, type UploadTicket, wordsOf } from './rules.ts'
 import { tickets } from './schema.ts'
 
 export type { UploadTicket } from './rules.ts'
@@ -105,21 +105,21 @@ export interface WriteOptions<Tx, Body extends UploadsBody, Prepared, Saved> {
 
 /* A ticket that is foreign, expired or spent; with a name, a file that has not arrived. */
 const lost = (name?: string) =>
-  createAppError({
+  createOwnError({
     statusCode: 422,
     code: 'UPLOAD_NOT_FOUND',
-    message: errors.refusals.UPLOAD_NOT_FOUND({ name }),
-    ...(name !== undefined && { details: { name } }),
+    message: say.refusals.UPLOAD_NOT_FOUND({ name }),
+    said: { word: 'UPLOAD_NOT_FOUND', values: { name } },
   })
 
 const unavailable = (cause: unknown) =>
-  createAppError({ statusCode: 502, code: 'STORAGE_UNAVAILABLE', message: errors.refusals.STORAGE_UNAVAILABLE, cause })
+  createAppError({ statusCode: 502, code: 'STORAGE_UNAVAILABLE', message: say.refusals.STORAGE_UNAVAILABLE, cause })
 
 /* The body of a ticket request as it came: nobody has checked it. */
 function factsOf(file: unknown): FileFacts {
   const { name, size, type } = isFields(file) ? file : {}
   if (typeof name !== 'string' || typeof type !== 'string' || !Number.isSafeInteger(size) || Number(size) < 0) {
-    throw badRequestAppError(say.noFacts)
+    throw badRequestAppError(say.noFileFacts)
   }
   const known = fileTypeOf({ name, type })
   return { name, size: Number(size), type: CARRIED_TYPE.test(known) ? known : 'application/octet-stream' }
@@ -179,7 +179,7 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
         throw createAppError({
           statusCode: 429,
           code: 'UPLOADS_LIMIT',
-          message: errors.refusals.UPLOADS_LIMIT,
+          message: say.refusals.UPLOADS_LIMIT,
         })
       }
       await tx.insert(tickets).values(row)
@@ -195,7 +195,12 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
     const { folder, rule, storage: own, isPrivate, unwritten } = placeOf(purpose, target)
     const { name, size, type } = factsOf(file)
     const problem = rule.check({ name, size, type })
-    if (problem !== undefined) throw validationAppError(problem)
+    if (problem !== undefined) {
+      const fault = faultOf({ name, size, type }, rule)
+      /* A project may have put a check of its own into the rule. */
+      const said = fault && wordsOf(fault) === problem ? fault : undefined
+      throw createOwnError({ statusCode: 422, code: 'VALIDATION_ERROR', message: problem, said })
+    }
 
     /* HEIC gets no extension: it is re-encoded under the same key. */
     const extension = type === mimeOf('HEIC') ? '' : (EXTENSION.exec(name)?.[0] ?? '')
@@ -219,12 +224,12 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
     if (rule.formats === undefined) return { key, name, type, size: stored.size }
     const format = formatOf(stored.start, rule.formats)
     if (format === undefined) {
-      const details = { name, formats: rule.formats }
-      throw createAppError({
+      const values = { name, formats: rule.formats }
+      throw createOwnError({
         statusCode: 422,
         code: 'UPLOAD_DAMAGED',
-        message: errors.refusals.UPLOAD_DAMAGED(details),
-        details,
+        message: say.refusals.UPLOAD_DAMAGED(values),
+        said: { word: 'UPLOAD_DAMAGED', values },
       })
     }
     return { key, name, type: mimeOf(format), size: stored.size }
@@ -289,7 +294,7 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
       )
     } catch (error) {
       if (describeFailure(error).code !== 'OPERATION_KEY_REUSED') throw error
-      throw conflictAppError(say.alreadySaved, { cause: error })
+      throw conflictAppError(say.filesSaved, { cause: error })
     }
   }
 
@@ -406,7 +411,7 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
     if (ticket === undefined || !known.has(ticket.purpose)) throw lost()
     const { purpose, size, type } = ticket
     if (event.req.headers.get('content-length') !== String(size)) {
-      throw badRequestAppError(say.wrongSize)
+      throw badRequestAppError(say.wrongFileSize)
     }
     const { storage: own, isPrivate } = purposeOf(purpose)
     const { headers, uploadUrl } = own.presignUpload({ key, contentType: type, size, ...(isPrivate && PRIVATE) })
@@ -419,7 +424,7 @@ export function createUploads<Db extends UploadsDatabase, Purpose extends string
       })
       if (!response.ok) throw new StorageError(response.status, await response.text(), 'PutObject')
     } catch (error) {
-      throw event.req.signal.aborted ? badRequestAppError(say.interrupted) : unavailable(error)
+      throw event.req.signal.aborted ? badRequestAppError(say.uploadInterrupted) : unavailable(error)
     }
     return { key }
   })

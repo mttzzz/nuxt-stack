@@ -2,6 +2,7 @@
 
 import { describeFailure, type Failure, type FailureKind } from '../errors/index.ts'
 import { countWrite } from '../version/state.ts'
+import { keptSaid, nowSaid } from '../words/index.ts'
 import { say } from '../words/uploads/index.ts'
 import type { FileFacts, UploadTicket } from './rules.ts'
 
@@ -15,7 +16,11 @@ const unreachable = new Set<string>()
 const uploads = new WeakMap<File, Promise<string>>()
 
 /* A failure the way `/errors` reads it: `createFailureText` shows `text`. */
-function failureOf(file: File, kind: FailureKind, text = `${say.file(file.name)} ${say.failed}`): Error & Failure {
+function failureOf({ name }: File, kind: FailureKind, answer?: string): Error & Failure {
+  const { refusals } = say
+  const text = keptSaid(() =>
+    answer === undefined ? refusals.FILE_FAILED({ name }) : refusals.FILE_ANSWER({ name, text: nowSaid(answer) }),
+  )
   return Object.assign(new Error(text), {
     kind,
     text,
@@ -59,7 +64,7 @@ function put(file: File, url: string, { headers, onSent, signal, silenceMs }: Pu
       else if (status === 0) reject(failureOf(file, signal?.aborted ? 'aborted' : 'network'))
       else {
         const { kind, text } = describeFailure({ status, data })
-        reject(failureOf(file, kind, text && `${say.file(file.name)}: ${text}`))
+        reject(failureOf(file, kind, text))
       }
     })
     xhr.open('PUT', url)

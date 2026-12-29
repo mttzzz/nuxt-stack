@@ -1,6 +1,7 @@
+import { either } from '../either.ts'
 import type ru from './ru.ts'
 
-const either = (formats: readonly string[]) => new Intl.ListFormat('es', { type: 'disjunction' }).format(formats)
+const oneOf = either('es')
 
 export default {
   kinds: {
@@ -21,6 +22,11 @@ export default {
   badRequest: 'Los parámetros de la solicitud no son válidos',
   noRecord: 'No se indicó el registro',
 
+  noFileFacts: 'Falta el nombre, el tamaño o el tipo del archivo',
+  filesSaved: 'Estos archivos ya se guardaron. Actualice la página para ver dónde',
+  wrongFileSize: 'El tamaño del archivo no es el que se anunció',
+  uploadInterrupted: 'La carga se interrumpió',
+
   refusals: {
     ACCOUNT_BANNED: 'Su cuenta está bloqueada',
     SESSION_UNAVAILABLE: 'El servicio no está disponible por el momento. Inténtelo de nuevo en un minuto',
@@ -39,13 +45,13 @@ export default {
     RIGHTS_CHANGING: 'Los permisos se están modificando en este momento. Inténtelo de nuevo',
     READ_TOO_SLOW: 'Los datos tardan demasiado en cargarse. Inténtelo de nuevo',
     STORAGE_UNAVAILABLE: 'El almacenamiento de archivos no está disponible por el momento. Inténtelo de nuevo',
-    INVALID_QUERY: () => 'Hay un error en esta búsqueda. Borre la búsqueda y los filtros.',
+    INVALID_QUERY: 'Hay un error en esta búsqueda. Borre la búsqueda y los filtros.',
     TOO_DEEP: 'La lista no continúa. Use una búsqueda o un filtro más específico',
     UPLOAD_NOT_FOUND: ({ name }) =>
       name === undefined
         ? 'El archivo ya se guardó o esperó más de un día. Actualice la página y, si no está, súbalo otra vez'
         : `El archivo «${name}» no llegó al almacenamiento. Súbalo otra vez`,
-    UPLOAD_DAMAGED: ({ name, formats }) => `El archivo «${name}» está dañado o no es ${either(formats)}`,
+    UPLOAD_DAMAGED: ({ name, formats }) => `El archivo «${name}» está dañado o no es ${oneOf(formats)}`,
     UPLOADS_LIMIT: 'Hoy subió demasiados archivos sin enviarlos. Inténtelo de nuevo mañana',
   },
 } satisfies typeof ru

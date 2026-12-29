@@ -9,6 +9,8 @@ import { and, type AnyRelations, eq, sql } from 'drizzle-orm'
 import type { PgAsyncDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core'
 import { HTTPError } from 'nitro/h3'
 
+import { isFields } from '../errors/fields.ts'
+import { createOwnError } from '../errors/own.ts'
 import { createAppError } from '../errors/server.ts'
 import { isLockTimeout } from '../postgres/sql-state.ts'
 import { createLogger } from '../sentry/runtime/logger.ts'
@@ -120,15 +122,22 @@ const outcomeUnknown = () => conflict('OPERATION_UNKNOWN')
 function refusalOf(error: unknown): Refusal {
   if (HTTPError.isError(error) && !error.unhandled) {
     const { data } = error
-    const code = typeof data === 'object' && data !== null && 'code' in data ? data.code : undefined
-    return { status: error.status, message: error.message, ...(typeof code === 'string' && { code }) }
+    const { code, said } = isFields(data) ? data : {}
+    return {
+      status: error.status,
+      message: error.message,
+      ...(typeof code === 'string' && { code }),
+      ...(isFields(said) && {
+        said: { word: String(said.word), ...(isFields(said.values) && { values: said.values }) },
+      }),
+    }
   }
   /* A failure of the code or of a foreign API: its text is not meant for people and is not written to the database. */
   return { status: 500, code: 'INTERNAL_ERROR', message: say.internal }
 }
 
-const replayed = ({ status, message, code }: Refusal) =>
-  createAppError({ statusCode: status, message, ...(code !== undefined && { code }) })
+const replayed = ({ status, message, code, said }: Refusal) =>
+  createOwnError({ statusCode: status, message, ...(code !== undefined && { code }), said })
 
 interface Row {
   userId: string

@@ -1,3 +1,4 @@
+import { createOwnError } from '../errors/own.ts'
 import { createAppError } from '../errors/server.ts'
 import { say } from '../words/access/index.ts'
 import { say as errors } from '../words/errors/index.ts'
@@ -6,7 +7,7 @@ import { say as errors } from '../words/errors/index.ts'
 
 /** A malformed query is 400, not 500: a scanner or a stale tab must not create an event in Sentry. */
 export function refuseQuery(message: string, details?: Record<string, unknown>): never {
-  throw createAppError({ statusCode: 400, message, code: 'INVALID_QUERY', details })
+  throw createOwnError({ statusCode: 400, message, code: 'INVALID_QUERY', details, said: { word: 'INVALID_QUERY' } })
 }
 
 export function refuseDepth(maxDepth: number): never {

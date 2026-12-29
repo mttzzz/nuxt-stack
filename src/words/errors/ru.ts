@@ -1,4 +1,6 @@
-const either = (formats: readonly string[]) => new Intl.ListFormat('ru', { type: 'disjunction' }).format(formats)
+import { either } from '../either.ts'
+
+const oneOf = either('ru')
 
 export default {
   kinds: {
@@ -20,7 +22,12 @@ export default {
   badRequest: 'Некорректные параметры запроса',
   noRecord: 'Не указана запись',
 
-  /* By `data.code`. A word with values is said whatever the server has written; a plain one gives way to a text the project has marked. */
+  /* The names are those of the codes, but a word is said by `said` or by its text, never by a code: projects use the codes too. */
+  noFileFacts: 'Не названы имя, размер или тип файла',
+  filesSaved: 'Эти файлы уже сохранены. Обновите страницу, чтобы увидеть, с чем',
+  wrongFileSize: 'Размер файла не тот, на который выдан билет',
+  uploadInterrupted: 'Загрузка прервана',
+
   refusals: {
     ACCOUNT_BANNED: 'Ваш аккаунт заблокирован',
     /* No mention of the session or the database: the person needs to know one thing, to retry later. */
@@ -38,8 +45,8 @@ export default {
     RIGHTS_CHANGING: 'Права меняются прямо сейчас, попробуйте ещё раз',
     READ_TOO_SLOW: 'Данные собираются слишком долго, попробуйте ещё раз',
     STORAGE_UNAVAILABLE: 'Хранилище временно недоступно, попробуйте ещё раз',
-    /* The server names the parameter; to a person it says nothing. */
-    INVALID_QUERY: () => 'Список запрошен с неверными параметрами. Сбросьте поиск и фильтры.',
+    /* The server names the parameter in its text; to a person it says nothing. */
+    INVALID_QUERY: 'Список запрошен с неверными параметрами. Сбросьте поиск и фильтры.',
     TOO_DEEP: 'Дальше список не листается: уточните поиск или фильтр',
     /* The same words for a foreign, an expired and a spent ticket: the database keeps no trace, and a stranger needs no hint. */
     UPLOAD_NOT_FOUND: ({ name }: { name?: string }) =>
@@ -47,7 +54,7 @@ export default {
         ? 'Файл уже сохранён или ждал дольше суток. Обновите страницу и, если его там нет, загрузите ещё раз'
         : `Файл «${name}» не дошёл до хранилища, загрузите его ещё раз`,
     UPLOAD_DAMAGED: ({ name, formats }: { name: string; formats: readonly string[] }) =>
-      `Файл «${name}» повреждён или это не ${either(formats)}`,
+      `Файл «${name}» повреждён или это не ${oneOf(formats)}`,
     UPLOADS_LIMIT: 'За сутки загружено слишком много файлов, которые так и не отправлены: попробуйте завтра',
   },
 }

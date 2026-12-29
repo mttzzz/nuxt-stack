@@ -1,6 +1,7 @@
+import { either } from '../either.ts'
 import type ru from './ru.ts'
 
-const either = (formats: readonly string[]) => new Intl.ListFormat('en', { type: 'disjunction' }).format(formats)
+const oneOf = either('en')
 
 export default {
   kinds: {
@@ -21,6 +22,11 @@ export default {
   badRequest: 'The request parameters are not valid',
   noRecord: 'No record is given',
 
+  noFileFacts: 'The name, size or type of the file is missing',
+  filesSaved: 'These files are already saved. Reload the page to see where',
+  wrongFileSize: 'The file is not the size it was announced with',
+  uploadInterrupted: 'The upload was interrupted',
+
   refusals: {
     ACCOUNT_BANNED: 'Your account is blocked',
     SESSION_UNAVAILABLE: 'The service is temporarily unavailable. Try again in a minute',
@@ -39,13 +45,13 @@ export default {
     RIGHTS_CHANGING: 'Access rights are being changed right now. Try again',
     READ_TOO_SLOW: 'The data is taking too long to load. Try again',
     STORAGE_UNAVAILABLE: 'File storage is temporarily unavailable. Try again',
-    INVALID_QUERY: () => 'Something is wrong with this search. Clear the search and filters.',
+    INVALID_QUERY: 'Something is wrong with this search. Clear the search and filters.',
     TOO_DEEP: 'The list doesn’t go any further. Narrow it with a search or a filter',
     UPLOAD_NOT_FOUND: ({ name }) =>
       name === undefined
         ? 'This file is already saved or waited more than a day. Reload the page, and if it is not there, upload it again'
         : `The file “${name}” didn’t reach the storage. Upload it again`,
-    UPLOAD_DAMAGED: ({ name, formats }) => `The file “${name}” is damaged or is not ${either(formats)}`,
+    UPLOAD_DAMAGED: ({ name, formats }) => `The file “${name}” is damaged or is not ${oneOf(formats)}`,
     UPLOADS_LIMIT: 'You have uploaded too many files today without sending them. Try again tomorrow',
   },
 } satisfies typeof ru

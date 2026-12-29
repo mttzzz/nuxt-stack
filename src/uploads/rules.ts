@@ -1,6 +1,7 @@
 /* THE RULE OF A FILE, one for the form and the server: the form checks a file before the upload, the server when it issues the ticket. No
    dependencies: it goes to the browser. */
 
+import { keptSaid } from '../words/index.ts'
 import { say } from '../words/uploads/index.ts'
 
 /** A file as the browser knows it: a `File` fits as it is. */
@@ -52,10 +53,6 @@ export function fileTypeOf({ name, type }: Pick<FileFacts, 'name' | 'type'>): st
   return Object.values<readonly string[]>(FORMATS).find((marks) => marks.includes(extension))?.[0] ?? UNKNOWN_TYPE
 }
 
-/** The list in words: «JPG, PNG или PDF». */
-export const formatList = (formats: readonly FileFormat[]): string =>
-  new Intl.ListFormat(say.language, { type: 'disjunction' }).format(formats)
-
 export interface FileRule {
   readonly maxMb: number
   /** Absent: any file, and the content is not checked. */
@@ -66,20 +63,31 @@ export interface FileRule {
   readonly check: (file: FileFacts) => string | undefined
 }
 
+type FileFault = 'FILE_EMPTY' | 'FILE_FORMAT' | 'FILE_TOO_LARGE'
+
+/** What is wrong with a file, before it is put into words. */
+export function faultOf(
+  { name, size, type }: FileFacts,
+  { maxMb, formats }: Pick<FileRule, 'formats' | 'maxMb'>,
+): { word: FileFault; values: { name: string; formats: readonly FileFormat[]; maxMb: number } } | undefined {
+  const values = { name, formats: formats ?? [], maxMb }
+  const isKnown = formats?.some((format) => FORMATS[format].some((mark) => mark === fileTypeOf({ name, type })))
+  if (isKnown === false) return { word: 'FILE_FORMAT', values }
+  if (size === 0) return { word: 'FILE_EMPTY', values }
+  return size > maxMb * MEGABYTE ? { word: 'FILE_TOO_LARGE', values } : undefined
+}
+
+export const wordsOf = ({ word, values }: NonNullable<ReturnType<typeof faultOf>>): string => say.refusals[word](values)
+
 /** `export const FILE_RULES = { avatar: fileRule({ maxMb: 5, formats: IMAGE_FORMATS }), contract: fileRule({ maxMb: 25, formats: ['PDF'] }) }` */
 export function fileRule({ maxMb, formats }: { maxMb: number; formats?: readonly FileFormat[] }): FileRule {
-  const accepted = formats?.flatMap((format): readonly string[] => FORMATS[format])
+  const rule = { maxMb, formats }
   return {
-    maxMb,
-    formats,
-    accept: accepted?.join(',') ?? '',
+    ...rule,
+    accept: formats?.flatMap((format): readonly string[] => FORMATS[format]).join(',') ?? '',
     check(file) {
-      const named = say.file(file.name)
-      if (formats && accepted?.includes(fileTypeOf(file)) !== true) {
-        return `${named} ${say.needs(formatList(formats))}`
-      }
-      if (file.size === 0) return `${named} ${say.isEmpty}`
-      return file.size > maxMb * MEGABYTE ? `${named} ${say.isTooLarge(maxMb)}` : undefined
+      const fault = faultOf(file, rule)
+      return fault && keptSaid(() => wordsOf(fault))
     },
   }
 }

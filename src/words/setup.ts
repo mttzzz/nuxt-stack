@@ -17,7 +17,7 @@ const PACKAGE = dirname(HERE)
 const list = (entries: readonly string[]): string => `{ ${entries.join(', ')} }`
 
 /** The file `<part>/index.ts` of a portal with languages; without a part, `./index.ts`. In a page the words follow its language, a server says all in
- *  the default one: whoever reads its answer in a tab gets our words by the code. */
+ *  the default one: a tab that reads its answer says our words anew. */
 export async function spokenFile(
   part: string | undefined,
   { each, first }: Languages,
@@ -29,8 +29,8 @@ export async function spokenFile(
       'export const HAS_LANGUAGES = true',
       `export const language = ${JSON.stringify(tag)}`,
       isPage
-        ? `export { nowSaid, saidRefusal } from './spoken.ts'`
-        : 'export const nowSaid = (text) => text\nexport const saidRefusal = () => undefined',
+        ? `export { keptSaid, nowSaid, saidRefusal } from './spoken.ts'`
+        : 'export const nowSaid = (text) => text\nexport const saidRefusal = () => undefined\nexport const keptSaid = (say) => say()',
     ].join('\n')
   }
   if (!isPage) return `export { default as say } from './${own}.ts'`

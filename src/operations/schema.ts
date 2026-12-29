@@ -3,6 +3,8 @@
 
 import { bigint, integer, jsonb, pgSchema, text, timestamp } from 'drizzle-orm/pg-core'
 
+import type { Said } from '../words/index.ts'
+
 export const SCHEMA_NAME = 'nuxt_stack_operations'
 export const TABLE_NAME = 'operations'
 
@@ -11,6 +13,8 @@ export interface Refusal {
   status: number
   message: string
   code?: string
+  /** The word of the package in it: a repeat may come from a tab in another language. */
+  said?: Said
 }
 
 export const operations = pgSchema(SCHEMA_NAME).table(TABLE_NAME, {

@@ -76,20 +76,25 @@ export function nowSaid<Text extends string | undefined>(text: Text): Text {
   return text === undefined ? text : ((texts.get(text)?.() ?? text) as Text)
 }
 
-/* A text of ours comes first, marked or not, then a word of ours that takes the values of `details`: its text in the language of the server is not
-   recognised. Any other marked text is the project's own, whatever its code. */
-export function saidRefusal({ code, details, text, isMarked }: Refusal): string | undefined {
+export function keptSaid(say: () => string): string {
+  const said = say()
+  /* On a server nothing is kept, and what one person was told must not stay there. */
+  if (import.meta.client) texts.set(said, say)
+  return said
+}
+
+/* A text of ours is known by itself, one with values in it by `said`. Any other is the project's own, whatever its code. */
+export function saidRefusal({ code, said, text, isMarked }: Refusal): string | undefined {
   const own = texts.get(text)?.()
   if (typeof own === 'string') return own
-  const get = refusals.get(String(code))
-  const word = get?.()
-  if (typeof word === 'function') {
-    const say = (): string => String(Reflect.apply(Object(get?.()), undefined, [details ?? {}]))
-    const said = say()
-    /* A list keeps the refusal it has shown: after a switch it is found by this text. A server has nothing to keep. */
-    if (import.meta.client) texts.set(said, say)
-    return said
+  const { word, values = {} } = isFields(said) ? said : {}
+  const get = refusals.get(String(word))
+  if (get !== undefined) {
+    return keptSaid(() => {
+      const now = get()
+      return typeof now === 'function' ? String(Reflect.apply(now, undefined, [values])) : String(now)
+    })
   }
-  if (isMarked && text !== '') return text
-  return typeof word === 'string' ? word : undefined
+  /* A refusal of Better Auth has its code outside of `data`: under one of ours a hook of the project has written it. */
+  return text !== '' && (isMarked || refusals.has(String(code))) ? text : undefined
 }

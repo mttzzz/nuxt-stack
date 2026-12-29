@@ -1,15 +1,14 @@
+import { either } from '../either.ts'
 import type ru from './ru.ts'
 
-export default {
-  language: 'es-US',
+const oneOf = either('es')
 
-  file: (name) => `El archivo «${name}»`,
-  needs: (formats) => `no sirve aquí. Se permite: ${formats}`,
-  isEmpty: 'está vacío',
-  isTooLarge: (maxMb) => `pesa más de ${maxMb} MB`,
-  failed: 'no se subió. Inténtelo de nuevo',
-  noFacts: 'Falta el nombre, el tamaño o el tipo del archivo',
-  alreadySaved: 'Estos archivos ya se guardaron. Actualice la página para ver dónde',
-  wrongSize: 'El tamaño del archivo no es el que se anunció',
-  interrupted: 'La carga se interrumpió',
+export default {
+  refusals: {
+    FILE_FORMAT: ({ name, formats }) => `El archivo «${name}» no sirve aquí. Se permite: ${oneOf(formats)}`,
+    FILE_EMPTY: ({ name }) => `El archivo «${name}» está vacío`,
+    FILE_TOO_LARGE: ({ name, maxMb }) => `El archivo «${name}» pesa más de ${maxMb} MB`,
+    FILE_FAILED: ({ name }) => `El archivo «${name}» no se subió. Inténtelo de nuevo`,
+    FILE_ANSWER: ({ name, text }) => `El archivo «${name}»: ${text}`,
+  },
 } satisfies typeof ru

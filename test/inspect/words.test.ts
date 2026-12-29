@@ -11,7 +11,7 @@ const SAID = {
   query: ['failed', 'partial', 'again', 'offline'],
   errors: ['kinds.network', 'kinds.timeout', 'kinds.unavailable', 'internal', 'unknownOutcome'],
   tables: ['failed', 'failedNext', 'listFailed', 'again'],
-  uploads: ['failed'],
+  uploads: ['refusals.FILE_FAILED'],
 }
 const EMPTY = { tables: ['nothingFound', 'noMatches'] }
 
@@ -19,7 +19,10 @@ describe.each(['ru', 'en', 'es'] as const)('%s', (language) => {
   const said = async (words: Readonly<Record<string, string[]>>): Promise<string[]> => {
     const texts = Object.entries(words).map(async ([part, paths]) => {
       const { default: own }: { default: unknown } = await import(join(SRC, `${part}/${language}.ts`))
-      return paths.map((path) => String(path.split('.').reduce((word, key) => Reflect.get(Object(word), key), own)))
+      return paths.map((path) => {
+        const word: unknown = path.split('.').reduce((found, key) => Reflect.get(Object(found), key), own)
+        return String(typeof word === 'function' ? Reflect.apply(word, undefined, [{ name: 'a.png' }]) : word)
+      })
     })
     return (await Promise.all(texts)).flat()
   }

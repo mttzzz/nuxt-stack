@@ -1,13 +1,21 @@
-export default {
-  language: 'ru',
+import { either } from '../either.ts'
 
-  file: (name: string) => `Файл «${name}»`,
-  needs: (formats: string) => `не подходит: нужен ${formats}`,
-  isEmpty: 'пустой',
-  isTooLarge: (maxMb: number) => `больше ${maxMb} МБ`,
-  failed: 'не загрузился, попробуйте ещё раз',
-  noFacts: 'Не названы имя, размер или тип файла',
-  alreadySaved: 'Эти файлы уже сохранены. Обновите страницу, чтобы увидеть, с чем',
-  wrongSize: 'Размер файла не тот, на который выдан билет',
-  interrupted: 'Загрузка прервана',
+const oneOf = either('ru')
+
+/** What a rule knows of a file. */
+export interface FileValues {
+  name: string
+  formats: readonly string[]
+  maxMb: number
+}
+
+/* Of what a server says to a tab that uploads nothing, the words are in ../errors. */
+export default {
+  refusals: {
+    FILE_FORMAT: ({ name, formats }: FileValues) => `Файл «${name}» не подходит: нужен ${oneOf(formats)}`,
+    FILE_EMPTY: ({ name }: FileValues) => `Файл «${name}» пустой`,
+    FILE_TOO_LARGE: ({ name, maxMb }: FileValues) => `Файл «${name}» больше ${maxMb} МБ`,
+    FILE_FAILED: ({ name }: { name: string }) => `Файл «${name}» не загрузился, попробуйте ещё раз`,
+    FILE_ANSWER: ({ name, text }: { name: string; text: string }) => `Файл «${name}»: ${text}`,
+  },
 }
