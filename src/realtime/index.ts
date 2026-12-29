@@ -18,9 +18,11 @@ import type { RouteName } from './route-table.ts'
 import { createRoutes } from './routes.ts'
 import { createSender, logger } from './send.ts'
 import { count, everyDelivery, startStats } from './stats.ts'
+import { createStreams, type StreamOptions, type StreamPass, type Streamed } from './stream.ts'
 import type { Changed, RealtimePositions } from './types.ts'
 
-export type { Circle } from './protocol.ts'
+export type { Circle, Position } from './protocol.ts'
+export type { NotStreamed, StreamOptions, StreamPass, Streamed } from './stream.ts'
 export type { Changed, RealtimePositions, Told } from './types.ts'
 
 /** Who has come: `event.context` behind the package's wrappers. */
@@ -77,6 +79,13 @@ export interface Realtime<Topics extends object = Record<string, object>, ToAll 
       ? [data?: Topics[Topic], options?: TellOptions]
       : [data: Topics[Topic], options?: TellOptions]
   ) => Promise<void>
+  /**
+   * A frame of an answer that is being written, up to 256 KB, to the tabs that have joined the stream `id`. Any data are a frame, empty ones
+   * too. One at a time: the next when this one has its answer. Nothing is owed: a frame that is lost is not said again.
+   */
+  stream: (id: string, data: object, options?: StreamOptions) => Promise<Streamed>
+  /** A pass for one stream, for about ten minutes, asked for again by the tab: the caller has looked whether the person may hear it. */
+  streamPass: (person: string, id: string) => Promise<StreamPass>
   /** Where the person's circles stand: asked before the data of the first read are, and sent with them. Empty when the gate is silent. */
   positions: (visitor: Visitor) => Promise<RealtimePositions>
   /** Sessions have ended or rights have changed: every connection of the person is closed and comes back with a new pass, if there is one. */
@@ -191,6 +200,8 @@ export function defineRealtime<Topics extends object = object, ToAll extends Mar
       )
       if (taken.length > 0) await sender.send(taken, frame, key)
     },
+
+    ...createStreams(sender),
 
     async positions(visitor) {
       if (!sender.isHeard()) return {}

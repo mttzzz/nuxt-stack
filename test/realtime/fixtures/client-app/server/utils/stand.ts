@@ -5,6 +5,8 @@ export interface Read {
   cache: string | null
 }
 
+export const STREAM_START = { offset: 0, epoch: '' }
+
 /** What the test sees and sets. */
 export const stand = {
   reads: [] as Read[],
@@ -20,6 +22,8 @@ export const stand = {
   /** Where `/api/rows` says its changes are pushed, and the passes for it, one after another; none left: refused. */
   channel: '',
   joins: [] as string[],
+  /** Snapshots of the answers. */
+  turns: {} as Record<string, { n: number; position: { offset: number; epoch: string } }>,
 }
 
 export const userOf = (headers: Headers): string | undefined =>

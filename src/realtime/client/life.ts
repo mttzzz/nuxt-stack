@@ -12,7 +12,8 @@
    thing heard.
 
    The place of the browser (`./place.ts`) belongs to the tab seen last, and only its holder stays connected out of sight. A tab that is
-   seen is connected with the place or without it: of two windows side by side one has none. */
+   seen is connected with the place or without it: of two windows side by side one has none. And so is a tab that follows a stream, the
+   answer of a model a person has asked for before he went to another tab: out of sight it stays connected, without taking the place. */
 
 import type { Connection } from './connection.ts'
 import type { Place, PlaceEvents } from './place.ts'
@@ -66,6 +67,8 @@ export interface Life {
   heard: () => void
   /** Of the tabs of the browser that hear a message this one goes first. */
   isFirst: () => boolean
+  /** `heldUntil` answers something else now. */
+  held: () => void
   stop: () => void
 }
 
@@ -76,6 +79,8 @@ export function watchLife(
   { step, back }: LifeEvents,
   { now }: Pick<Clock, 'now'>,
   placeOf: (events: PlaceEvents) => Place | undefined = () => undefined,
+  /** Not parked for being out of sight before that. */
+  heldUntil: () => number = () => 0,
 ): Life {
   let phase: Phase | undefined
   let hiddenAt: number | undefined
@@ -126,6 +131,12 @@ export function watchLife(
   /** By the wall clock too: the tabs of a computer that wakes up do not connect all together. */
   function rest(): boolean {
     if (!place || place.isMine() || hiddenAt === undefined || !isOlder(hiddenAt, AWAY_MS, now())) return false
+    const left = heldUntil() - now()
+    if (left > 0) {
+      clearTimeout(resting)
+      resting = setTimeout(rest, left + 1)
+      return false
+    }
     park('out of sight')
     return true
   }
@@ -243,6 +254,12 @@ export function watchLife(
       if (phase === 'checking') enter('live', 'answered')
     },
     isFirst: () => place?.isMine() ?? true,
+    held() {
+      if (heldUntil() <= now()) rest()
+      else if (phase === 'parked' && !isAside) link()?.resume()
+      /* A person has just asked for something that comes by it. */
+      else if (phase === 'closed') link()?.revive()
+    },
     stop() {
       place?.leave()
       clearTimeout(resting)

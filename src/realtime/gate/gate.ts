@@ -13,13 +13,15 @@ import {
   type GateCalls,
   isCircle,
   isOpenItems,
+  isStream,
   JOIN_SECONDS,
   MESSAGE_BYTES_MAX,
   type Position,
   QUERIES,
+  STREAM_BYTES_MAX,
 } from '../protocol.ts'
 import { createAudience } from './audience.ts'
-import { createCentrifugo, failureOf, Unreachable } from './centrifugo.ts'
+import { createCentrifugo, failureOf, type Reply, Unreachable } from './centrifugo.ts'
 import { createResync } from './engine.ts'
 import { createLimits, HEARD_PER_UNIT } from './limits.ts'
 import { createMetrics, createPeaks } from './metrics.ts'
@@ -27,11 +29,15 @@ import type { Settings } from './settings.ts'
 
 const BODY_BYTES_MAX = 1024 * 1024
 const MESSAGES_MAX = 100
-/* Of all messages of a call together. */
 /* Together with the open `item` they stay under `channel_limit` of `centrifugo.json`. */
 const JOINED_MAX = 200
 const TOPIC_MAX = 100
+const UNKNOWN_CHANNEL = 102
+/* With what stands around the data. */
+const FRAME_BYTES_MAX = STREAM_BYTES_MAX + 1024
 const KEY_MAX = 200
+/* What a mark may have at most; a frame of a stream is dearer by a unit for each. */
+const FRAME_UNIT = MESSAGE_BYTES_MAX
 const MARK_MAX = 64
 const PASS_SECONDS_MAX = 3600
 
@@ -40,6 +46,9 @@ const LIGHT = 0.1
 
 /* Read even when the portal has used up its share: it may be to everybody. A hundred marks fit. */
 const SHORT_BYTES = 16 * 1024
+/* Longer bodies under way at one moment, of a portal and of all: each is there several times over while Centrifugo is waited for, and a pod has
+   128 MiB. */
+const UNDER_WAY_MAX = { own: 6 * 1024 * 1024, all: 12 * 1024 * 1024 }
 
 /* Whoever has a record open is found within half the time of the call; the other half is for the message. */
 const OPEN_MS = GATE_MS / 2
@@ -69,7 +78,8 @@ const AUDIENCE = 'centrifugo'
 const CUT_AGAIN_MS = [1_000, 3_000, (JOIN_SECONDS + 1) * 1_000]
 
 type Call = keyof GateCalls
-type Reason = 'key' | 'pair' | 'shape' | 'size' | 'rate' | 'memory' | 'path'
+type StreamFrame = Extract<Frame, { seq?: number }>
+type Reason = 'key' | 'pair' | 'streams' | 'shape' | 'size' | 'rate' | 'memory' | 'path'
 
 class Refusal extends Error {
   readonly status: number
@@ -108,7 +118,12 @@ function personOf(portal: string, value: unknown): string {
   return `${portal}.${value}`
 }
 
-function frameOf(value: unknown): { frame: Frame; payload: number } {
+function keyOf(value: unknown): string | undefined {
+  if (value === undefined || (typeof value === 'string' && value !== '' && value.length <= KEY_MAX)) return value
+  throw malformed(`key: нужна строка до ${String(KEY_MAX)} знаков`)
+}
+
+function frameOf(value: unknown, max = MESSAGE_BYTES_MAX): { frame: Frame; payload: number } {
   if (!isFields(value) || typeof value.t !== 'string') throw malformed('frame: нужен { t, d }')
   const { t, d, i } = value
   if (t === '@resync' || t === '@pass') return { frame: { t }, payload: t.length }
@@ -117,8 +132,8 @@ function frameOf(value: unknown): { frame: Frame; payload: number } {
     throw malformed('frame.i: нужна короткая строка')
   const frame = { t, d, i }
   const payload = Buffer.byteLength(JSON.stringify(frame))
-  if (payload > MESSAGE_BYTES_MAX) {
-    throw tooMuch(`сообщение «${t}» — ${String(payload)} байт, а можно не больше ${String(MESSAGE_BYTES_MAX)}`)
+  if (payload > max) {
+    throw tooMuch(`сообщение «${t}» — ${String(payload)} байт, а можно не больше ${String(max)}`)
   }
   return { frame, payload }
 }
@@ -149,6 +164,9 @@ async function bodyOf(request: Request): Promise<Fields> {
 
 /* A circle without history has no epoch: written, and nowhere to go back to. */
 const positionOf = ({ offset = 0, epoch = '' }: Partial<Position> = {}): Position => ({ offset, epoch })
+
+const isToStream = (message: unknown): boolean =>
+  isFields(message) && Array.isArray(message.to) && message.to.some((name) => isStream(name))
 
 const isPosition = (value: unknown): value is Position =>
   isFields(value) && typeof value.offset === 'number' && typeof value.epoch === 'string'
@@ -182,9 +200,10 @@ export function createGate(settings: Settings) {
   const delivered = createPeaks()
   const passes = createPeaks()
   const stamped = new Map<string, number>()
+  const underWay = new Map<string, number>()
   let hasAnswered = false
   const known = [...keys].flatMap(([portal, own]) => own.map((digest) => ({ portal, digest })))
-  const limits = createLimits(settings.limits)
+  const limits = createLimits(settings.limits, settings.streams)
 
   /** Every known key is compared, whichever fits: the time of an answer tells nothing about them. */
   function portalOf(request: Request): string {
@@ -196,10 +215,26 @@ export function createGate(settings: Settings) {
     return found
   }
 
-  function take(portal: string, kind: 'publish' | 'all' | 'people', units: number): void {
+  function take(portal: string, kind: 'publish' | 'all' | 'people' | 'stream', units: number): void {
     if (!limits.take(portal, kind, units)) {
       throw new Refusal(429, 'rate', 'Слишком много вызовов: портал исчерпал свою долю')
     }
+  }
+
+  /** Room for a body, until the call is over. */
+  function hold(portal: string, bytes: number): Disposable {
+    const own = underWay.get(portal) ?? 0
+    const total = underWay.values().reduce((sum, each) => sum + each, 0)
+    if (own + bytes > UNDER_WAY_MAX.own || total + bytes > UNDER_WAY_MAX.all) {
+      throw new Refusal(429, 'memory', 'Слишком много длинных вызовов сразу')
+    }
+    underWay.set(portal, own + bytes)
+    return { [Symbol.dispose]: () => void underWay.set(portal, underWay.get(portal)! - bytes) }
+  }
+
+  function needStreams(portal: string): void {
+    if (!settings.streams.has(portal))
+      throw new Refusal(403, 'streams', 'Потоков у этого портала нет: их даёт GATE_STREAMS')
   }
 
   function sign(portal: string, user: unknown, seconds: unknown, claims: object): string {
@@ -255,20 +290,122 @@ export function createGate(settings: Settings) {
     return [...new Set([...channels, ...found])]
   }
 
-  async function publish(portal: string, { messages }: Fields): Promise<GateCalls['publish']['answer']> {
+  /** Where the frame `seq` stands: one that was dropped, for a newer one or as said again, is answered with the place of the newest.
+   *  `undefined`: nowhere. `last`: what stood last just after. */
+  async function placeOf(
+    channel: string,
+    { seq, k }: Pick<StreamFrame, 'seq' | 'k'>,
+    last: Reply | undefined,
+  ): Promise<Position | undefined> {
+    const isOurs = ({ data }: { data: Record<string, unknown> }): boolean => data.seq === seq && data.k === k
+    let history = last?.history
+    if (!history?.publications?.some(isOurs)) {
+      const [looked] = await centrifugo.batch([{ history: { channel, limit: MESSAGES_MAX, reverse: true } }])
+      history = looked?.history
+    }
+    const found = history?.publications?.find(isOurs)
+    return found && positionOf({ offset: found.offset, epoch: history?.epoch })
+  }
+
+  /** Frames of streams. Those of one stream go one after another, and none after one that was not written: a hole is seen at once, a frame in
+   *  the place of another one is not. */
+  async function publishFrames(
+    portal: string,
+    messages: readonly unknown[],
+    patience: unknown = GATE_MS,
+  ): Promise<GateCalls['publish']['answer']> {
+    needStreams(portal)
+    if (typeof patience !== 'number' || !(patience > 0)) throw malformed('patience: нужны миллисекунды')
+    const deadline = performance.now() + Math.min(patience, GATE_MS)
+    const frames = messages.map((message, at) => {
+      if (!isToStream(message) || !isFields(message) || !Array.isArray(message.to) || message.to.length > 1) {
+        throw malformed('to: у кадра один поток, и ничего другого в одном вызове с кадрами нет')
+      }
+      const { to, seq, portal: area = portal } = message
+      if (area !== portal) throw new Refusal(403, 'pair', 'В этот портал отсюда писать нельзя')
+      if (seq !== undefined && !(typeof seq === 'number' && Number.isSafeInteger(seq) && seq > 0)) {
+        throw malformed('seq: нужно целое от 1')
+      }
+      const { frame, payload } = frameOf(message.frame, FRAME_BYTES_MAX)
+      const channel = channelOf(portal, to[0])
+      /* Two attempts go beside each other. The number keeps them apart as well, and costs Valkey nothing for each frame. */
+      const named = keyOf(message.key)
+      const key = seq === undefined ? (named ?? crypto.randomUUID()) : undefined
+      const k = seq === undefined || named === undefined ? undefined : Bun.hash(named).toString(36)
+      return { at, channel, topic: frame.t, data: { ...frame, seq, k }, payload, key, seq }
+    })
+    take(portal, 'stream', 0)
+    if (frames.some(({ key }) => key !== undefined) && !limits.hasRoomForKeys(portal)) {
+      throw new Refusal(429, 'memory', 'Слишком много кадров без номера за пять минут: с «seq» места они не занимают')
+    }
+    if (!frames.every(({ channel }) => limits.hasRoomForName(portal, channel))) {
+      throw new Refusal(429, 'memory', 'Слишком много новых потоков за час: каждый занимает место, и когда он кончился')
+    }
+    /* For the price and the metrics alone: no frame waits for it. */
+    const heard = await audience.hear(portal, 0)
+    const price = ({ channel, payload }: (typeof frames)[number]): number =>
+      1 + Math.floor(payload / FRAME_UNIT) + (heard?.get(channel) ?? 0) / HEARD_PER_UNIT
+    take(
+      portal,
+      'stream',
+      frames.reduce((sum, each) => sum + price(each), 0),
+    )
+    const published = frames.map((): Position | false => false)
+    async function write({ at, channel, topic, data, payload, key, seq }: (typeof frames)[number]): Promise<void> {
+      const [reply, last] = await centrifugo.batch(
+        [
+          { publish: { channel, data, idempotency_key: key, version: seq } },
+          ...(seq === undefined ? [] : [{ history: { channel, limit: 1, reverse: true } }]),
+        ],
+        { deadline, isOrdered: true },
+      )
+      /* No such kind of a channel: Centrifugo runs with the settings of a former version. */
+      if (reply?.error?.code === UNKNOWN_CHANNEL) {
+        throw new Refusal(403, 'streams', 'Centrifugo не знает потоков: ему нужен новый centrifugo.json')
+      }
+      if (reply?.publish === undefined) throw new Unreachable('publish')
+      const position = seq === undefined ? positionOf(reply.publish) : await placeOf(channel, data, last)
+      if (position === undefined) return
+      published[at] = position
+      const given = limits.keepFrame(portal, channel, position, { payload, hasKey: key !== undefined })
+      if (given === undefined) return
+      countWritten(portal, { channels: [channel], topic, bytes: payload }, () => true, heard)
+      if (given.length === 0) return
+      metrics.count('gate_given_up', given.length, portal)
+      /* Lost with Centrifugo away: nothing is written then either. */
+      void centrifugo.batch(given.map((name) => ({ history_remove: { channel: name } }))).catch(() => {})
+    }
+    const streams = Map.groupBy(frames, ({ channel }) => channel).values()
+    await Promise.all(
+      Array.from(streams, async (own) => {
+        for (const [index, frame] of own.entries()) {
+          try {
+            /* oxlint-disable-next-line no-await-in-loop -- one after another */
+            await write(frame)
+          } catch (error) {
+            if (!(error instanceof Unreachable)) throw error
+            metrics.count('gate_lost', own.length - index, portal)
+            return
+          }
+        }
+      }),
+    )
+    return { published }
+  }
+
+  async function publish(portal: string, { messages, patience }: Fields): Promise<GateCalls['publish']['answer']> {
     const deadline = performance.now() + GATE_MS
     if (!Array.isArray(messages)) throw malformed('messages: нужен список сообщений')
     if (messages.length > MESSAGES_MAX) throw tooMuch(`messages: можно не больше ${String(MESSAGES_MAX)} за вызов`)
+    if (messages.some((message) => isToStream(message))) return publishFrames(portal, messages, patience)
     let asked = 0
     const wanted = messages.map((message: unknown) => {
       if (!isFields(message)) throw malformed('messages: нужен список сообщений')
-      const { to, key, portal: area = portal, age = 0 } = message
+      const { to, portal: area = portal, age = 0 } = message
       if (typeof area !== 'string' || (area !== portal && !pairs.has(`${portal}>${area}`))) {
         throw new Refusal(403, 'pair', 'В этот портал отсюда писать нельзя')
       }
-      if (key !== undefined && (typeof key !== 'string' || key === '' || key.length > KEY_MAX)) {
-        throw malformed(`key: нужна строка до ${String(KEY_MAX)} знаков`)
-      }
+      const key = keyOf(message.key)
       if (typeof age !== 'number' || !(age >= 0)) throw malformed('age: нужны миллисекунды')
       const circles = [...new Set(circlesOf(to, 'to', CIRCLES_MAX, isAddress))]
       if (circles.length === 0) throw malformed('to: нужен хотя бы один круг')
@@ -411,7 +548,10 @@ export function createGate(settings: Settings) {
     },
     async itemToken(portal, { user, circle, seconds, joinSeconds }) {
       take(portal, 'people', LIGHT)
-      if (!isCircle(circle) || !circle.startsWith('item/')) throw malformed('circle: нужен круг «item/…»')
+      if (isStream(circle)) needStreams(portal)
+      else if (!isCircle(circle) || !circle.startsWith('item/')) {
+        throw malformed('circle: нужен круг «item/…» или поток «stream/…»')
+      }
       const channel = channelOf(portal, circle)
       if (joinSeconds === undefined) return { token: sign(portal, user, seconds, { channel }), channel }
       if (secondsOf(joinSeconds) > JOIN_SECONDS) throw malformed(`joinSeconds: не больше ${String(JOIN_SECONDS)}`)
@@ -529,7 +669,14 @@ export function createGate(settings: Settings) {
       const call = name as Call
       /* Before the body is read: a portal in a loop costs its neighbours as little as can be. */
       if (call !== 'publish') take(portal, 'people', 0)
-      else if (Number(request.headers.get('content-length')) > SHORT_BYTES) take(portal, 'publish', 0)
+      else if (Number(request.headers.get('content-length')) > SHORT_BYTES) {
+        take(portal, settings.streams.has(portal) && limits.take(portal, 'stream', 0) ? 'stream' : 'publish', 0)
+      }
+      /* One that does not say how long it is may be as long as can be. */
+      const said = request.headers.get('content-length')
+      const bytes = Math.min(said === null ? BODY_BYTES_MAX : Number(said), BODY_BYTES_MAX)
+      using room = new DisposableStack()
+      if (bytes > SHORT_BYTES) room.use(hold(portal, bytes))
       const body = await bodyOf(request)
       const startedAt = performance.now()
       try {
@@ -570,6 +717,11 @@ export function createGate(settings: Settings) {
             name: 'gate_kept_bytes',
             help: 'What the publications of five minutes take in Valkey, by the count of this process.',
             values: limits.kept(),
+          },
+          {
+            name: 'gate_streams_bytes',
+            help: 'What the histories of streams take in Valkey, by the count of this process.',
+            values: limits.keptFrames(),
           },
           {
             name: 'gate_sockets',

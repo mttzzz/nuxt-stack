@@ -21,11 +21,11 @@ import { isFields } from '../../errors/fields.ts'
 import { createLogger } from '../../sentry/runtime/client-logger.ts'
 import { type Days, daysOf } from '../days.ts'
 import { nameOfPerson } from '../person.ts'
-import { type Circle, REREAD_HEADER, STATE_HEADER } from '../protocol.ts'
+import { type Circle, type Position, REREAD_HEADER, STATE_HEADER } from '../protocol.ts'
 import type { LabelsOf } from '../sums.ts'
 import type { Way } from '../through.ts'
 import type { RealtimePositions, Told } from '../types.ts'
-import type { Connection, createConnection } from './connection.ts'
+import type { Connection, createConnection, Stream } from './connection.ts'
 import { trustConnection } from './freshness.ts'
 import { createKept } from './kept.ts'
 import { isOverdue, type Life, type Phase, type Step, watchLife } from './life.ts'
@@ -44,6 +44,7 @@ export type { Changed, Live, RealtimePositions, Told } from '../types.ts'
 export type { Step as RealtimeStep } from './life.ts'
 export { type RealtimeState, useRealtimeState } from './state.ts'
 export { useUnread } from './unread.ts'
+export type { Position } from '../protocol.ts'
 
 type QueryClient = ReturnType<typeof useQueryClient>
 
@@ -82,6 +83,10 @@ const EACH_ASKS_MS = 5
 const ASKED_MAX_MS = 10_000
 const LOST_TOGETHER_MS = 3000
 const STEPS_MAX = 100
+/* A stream nobody has left does not keep a tab out of sight connected for longer. */
+const STREAM_HOLDS_MS = 2 * 3_600_000
+/* The page asks for its snapshot as often as it joins, and each joining is a command: Centrifugo closes a connection that sends ten a second. */
+const MISSED_MS = { first: 1000, max: 30_000 }
 /* So Centrifugo closes a connection (3010) whose circles it finds to lack something: after its engine was away, say. */
 const LACKING = 'insufficient state'
 
@@ -91,7 +96,11 @@ const steps: Step[] = []
 const client = shallowRef<Centrifuge>()
 const listeners = new Map<string, Set<Listener>>()
 const openItems = new Map<string, number>()
+const streams = new Map<string, Stream & { holdsUntil: number; isReady: boolean; left: (why: StreamEnd) => void }>()
+/** From where the history could not be had, and how many times in a row. */
+const misses = new Map<string, { since: Position; times: number }>()
 let connection: Connection | undefined
+let life: Life | undefined
 let proof: Proof | undefined
 /* Given with the first read, before the connection is there. */
 let seeds: RealtimePositions | undefined
@@ -102,6 +111,10 @@ const kept = createKept()
 let plain: typeof fetch | undefined
 
 const setItems = (): void => connection?.setItems(openItems.keys())
+function setStreams(): void {
+  connection?.setStreams(new Map([...streams].filter(([, { isReady }]) => isReady)))
+  life?.held()
+}
 
 /** `undefined`: nobody. Another session of the same person has circles of its own. */
 function visitorOf(store: SessionStore): string | undefined {
@@ -287,7 +300,6 @@ export function provideRealtime<Topics extends object = object>(
   let person: string | undefined
   /** When a pass has said it last. */
   let saidAt = 0
-  let life: Life | undefined
   let phase: Phase | undefined
   let patience: ReturnType<typeof setTimeout> | undefined
   let grace: ReturnType<typeof setTimeout> | undefined
@@ -434,6 +446,7 @@ export function provideRealtime<Topics extends object = object>(
       reading.mark((query) => isLostWith(query, way), { isLoss: true })
       judgeScreen()
       askWho(typeof frame.n === 'number' ? Math.min(frame.n * EACH_ASKS_MS, ASKED_MAX_MS) : 0)
+      connection?.rejoinStreams()
       return
     }
     const ids = idsOf(data)
@@ -492,6 +505,10 @@ export function provideRealtime<Topics extends object = object>(
     reading.hold(false)
     settle()
     seen.clear()
+    const left = [...streams.values()]
+    streams.clear()
+    misses.clear()
+    for (const stream of left) stream.left('closed')
   }
 
   async function open(whose: string): Promise<void> {
@@ -533,6 +550,7 @@ export function provideRealtime<Topics extends object = object>(
       },
       CLOCK,
       (events) => createPlace(`nuxt-stack:realtime:${whose}`, events),
+      () => Math.max(0, ...Array.from(streams.values(), ({ holdsUntil }) => holdsUntil)),
     ))
     connection = connect(
       {
@@ -556,6 +574,7 @@ export function provideRealtime<Topics extends object = object>(
     )
     client.value = connection.client
     setItems()
+    setStreams()
   }
 
   /* Nobody will tell this tab of what its own person has just written. */
@@ -652,6 +671,73 @@ export function useItem(item: MaybeRefOrGetter<`${string}/${string}` | undefined
     },
     { immediate: true },
   )
+}
+
+/** `refused`: `getToken` has given none, or the server has taken the tab off. `off`: Centrifugo has no streams yet: go by the snapshot. `taken`: the same stream was joined again in this tab. `closed`:
+ *  another person, or nobody. */
+export type StreamEnd = 'refused' | 'off' | 'taken' | 'closed'
+
+export interface StreamHandlers<Data extends object> {
+  /** Where the snapshot stands that the page shows; `{ offset: 0, epoch: '' }` is before the first frame. */
+  since: Position
+  /** `token` of `realtime.streamPass`, from an endpoint of the portal that asks for the right. Asked for at the start and again when it is used
+   *  up. `undefined`: no right, or the answer is over. An error: asked again later. */
+  getToken: () => Promise<string | undefined>
+  /** At the start and after each break, before the frames that were missed. `recovered: false`: what was missed cannot be had any more, and
+   *  the frames go on after `position`: the page reads its snapshot and joins again from there. Joined again and again from the same place,
+   *  it waits for the next time, up to half a minute. */
+  joined?: (how: { recovered: boolean; position: Position }) => void
+  /** In order, each once. */
+  frame: (data: Data, offset: number) => void
+  left?: (why: StreamEnd) => void
+}
+
+/**
+ * The frames of `realtime.stream(id, …)`, over the connection of the tab, as soon as there is one. While the stream is joined the tab keeps
+ * the connection out of sight too, for two hours at most. Returns how to leave.
+ */
+export function joinStream<Data extends object>(id: string, handlers: StreamHandlers<Data>): () => void {
+  if (!isBrowser) return () => {}
+  const { since, getToken, joined, frame, left } = handlers
+  const former = streams.get(id)
+  const missed = misses.get(id)
+  const times = missed?.since.offset === since.offset && missed.since.epoch === since.epoch ? missed.times : 0
+  let isFirst = true
+  const own = {
+    since,
+    getToken,
+    holdsUntil: CLOCK.now() + STREAM_HOLDS_MS,
+    isReady: times < 2,
+    joined(how: Parameters<Stream['joined']>[0]) {
+      if (how.recovered) misses.delete(id)
+      else if (isFirst) misses.set(id, { since, times: times + 1 })
+      isFirst = false
+      attempt(id, () => joined?.(how))
+    },
+    /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the portal has sent it */
+    frame: (data: unknown, offset: number) => attempt(id, () => frame(data as Data, offset)),
+    left: (why: StreamEnd) => attempt(id, () => left?.(why)),
+    ended(why: StreamEnd) {
+      leave()
+      own.left(why)
+    },
+  }
+  function leave(): void {
+    if (streams.get(id) !== own) return
+    streams.delete(id)
+    setStreams()
+  }
+  streams.set(id, own)
+  setStreams()
+  if (!own.isReady) {
+    const pause = Math.min(MISSED_MS.first * 2 ** (times - 2), MISSED_MS.max)
+    setTimeout(() => {
+      own.isReady = true
+      setStreams()
+    }, pause)
+  }
+  former?.left('taken')
+  return leave
 }
 
 /** The last steps of the connection, for tests and for a look into a tab that misbehaves. */

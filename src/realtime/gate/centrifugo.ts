@@ -15,7 +15,8 @@ interface Failure {
 export interface Reply {
   error?: Failure
   broadcast?: { responses: { error?: Failure; result?: Partial<Position> }[] }
-  history?: Partial<Position> & { publications?: { offset?: number; data: Record<string, unknown> }[] }
+  publish?: Partial<Position>
+  history?: Partial<Position> & { publications?: { data: Record<string, unknown>; offset?: number }[] }
   channels?: { channels: Record<string, { num_clients: number }> }
   info?: { nodes: unknown[] }
 }
