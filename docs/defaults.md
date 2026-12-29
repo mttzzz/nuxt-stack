@@ -48,6 +48,11 @@ What a project does not need to write in `nuxt.config.ts`: the module sets it it
   `app.config.ts` are combined with them, and in a conflict yours takes precedence. To remove a factory one, use the opposite class (`pb-0`).
 - **Select list** (`USelect`, `USelectMenu`, `UInputMenu`) grows to the longest label, but no wider than the screen and 48rem; what does not fit
   wraps.
+- **A `UPopover` higher than the window** ends where the window does and scrolls: a month with buttons under it on a phone held sideways.
+  A list in it that scrolls by itself (`overflow-y-auto` or `overflow-auto` on the content's child, or inside a `flex-col` child, as in
+  `UCommandPalette`) shrinks instead, and there is one scroll bar. Under a heading in a plain `div` it keeps its height, and the popover
+  scrolls beside it: make that `div` `flex flex-col`. The scroll box cuts the focus ring of an element that touches the popover's edge (give
+  the content padding) and, with `relative` on the content, the popover's arrow.
 - **Green, yellow and red of a state** (`success`, `warning`, `error`) are darker on a light page: shades 800, 800 and 700 instead of 500, which could not be read.
   Your own `--ui-warning` and the like, written outside `@layer`, win.
 - **Scrollbars** are thin, in the color of muted text, on everything that scrolls, and take no room. Where the system draws them over the

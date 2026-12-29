@@ -57,7 +57,18 @@ const iconOnly = [
 const ACTIVE =
   'data-[state=active]:[scroll-initial-target:nearest] data-[state=active]:[animation:nuxt-stack-active_1ms]'
 
+/* A popover higher than the window cuts off its lower part for good. A list in it that scrolls by itself, alone or in a column under a heading
+   (`UCommandPalette` is two columns deep), would get a second bar beside its own: the content is a column then, and the list shrinks to what is
+   left. `:where`: the project's own `min-h-*` wins. */
+const SCROLLER = ':is(.overflow-y-auto,.overflow-auto)'
+const OWN_SCROLL = `has-[>${SCROLLER},>.flex-col>${SCROLLER},>.flex-col>.flex-col>${SCROLLER}]`
+const popoverContent = [
+  'max-h-(--reka-popover-content-available-height) overflow-y-auto',
+  `${OWN_SCROLL}:flex ${OWN_SCROLL}:flex-col [:where(&>.flex-col)]:min-h-0`,
+].join(' ')
+
 const THEME: Theme = {
+  popover: { slots: { content: popoverContent } },
   dashboardNavbar: {
     slots: {
       /* Up to three lines. The clamp is a plain class, so a project's `line-clamp` replaces it. A title of several elements stays a row, and only
