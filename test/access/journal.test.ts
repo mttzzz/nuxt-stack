@@ -198,6 +198,16 @@ test('secret columns: what stands in them, a mark only where a column is empty',
   expect(await contents()).toEqual(before)
 })
 
+test('a database that cannot be put back is to be made anew, and the failure says how', async () => {
+  await database.client`delete from totals`
+  /* Whatever keeps a row from coming back, a taken key of somebody else's write among it: here a check nothing passes. */
+  await database.client.unsafe('alter table totals add check (false) not valid')
+
+  await expect(journal.close()).rejects.toThrow(
+    /^the database "(?<name>\w+_w121)" still holds what the rights table has written .*drop database "\k<name>" with \(force\)/u,
+  )
+})
+
 test('чего в базе нет', async () => {
   expect(await journal.missing(['o1', 'r2', 'o3'])).toEqual(['o3'])
   expect(await journal.names()).toContain('birthDate')

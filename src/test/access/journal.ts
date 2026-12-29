@@ -421,7 +421,14 @@ export async function openJournal(url: string): Promise<Journal> {
     },
     async close() {
       try {
-        await undo(0)
+        /* The next run drops the log, and with it the only way back. */
+        await undo(0).catch((error: unknown) => {
+          throw new Error(
+            `the database "${name}" still holds what the rights table has written into it: make it anew — nuxt-stack test:down, then ` +
+              `drop database "${name}" with (force) in psql, and the next run of the stand creates and migrates it`,
+            { cause: error },
+          )
+        })
         await sql.unsafe(REMOVE)
       } finally {
         await sql.end()
