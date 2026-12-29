@@ -88,6 +88,9 @@ export interface TestStack extends StackAddress {
    * the server.
    */
   assertReady: () => Promise<void>
+  /** The same on a server of its own, unless other runs are on the stand: one that has outlived the former run by some seconds remembers it,
+   *  a limit used up in its memory, say. */
+  assertFresh: () => Promise<void>
   /** `nuxt-stack test:server`: builds, migrates and keeps the server running until it is shut down. */
   serve: () => Promise<void>
   /** `nuxt-stack test:down`: shuts down the test server and the browsers, orphaned ones included. */
@@ -465,10 +468,20 @@ export function defineTestStack(options: TestStackOptions): TestStack {
     return undefined
   }
 
+  /** Under the lock. The runs are over, but their stand is still up: in a few seconds it would shut down by itself. */
+  async function dropLeftStand(): Promise<void> {
+    if (heldPort() !== undefined && liveRuns(root).length === 0) await dropHeldStand()
+  }
+
   return {
     ...address,
     previewEnv,
     ensureDb,
+
+    async assertFresh() {
+      await exclusively(root, dropLeftStand)
+      await this.assertReady()
+    },
 
     async assertReady() {
       const run = currentRun(root)
@@ -508,8 +521,7 @@ export function defineTestStack(options: TestStackOptions): TestStack {
         await exclusively(root, async () => {
           refuseStranger()
           await raisedByHolder()
-          /* The runs are over, but their stand is still up: in a few seconds it would shut down by itself. */
-          if (heldPort() !== undefined && liveRuns(root).length === 0) await dropHeldStand()
+          await dropLeftStand()
           await ensureBuild()
           await ensureServer()
           /* The server is kept for runs: without its own record this process would lose it right after the last run. */

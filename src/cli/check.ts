@@ -225,7 +225,7 @@ async function raiseStand(loadStack: () => Promise<TestStack>): Promise<StepResu
   const from = performance.now()
   let trouble = ''
   try {
-    await (await loadStack()).assertReady()
+    await (await loadStack()).assertFresh()
   } catch (error) {
     trouble = String(error)
   }

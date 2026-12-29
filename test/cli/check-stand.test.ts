@@ -12,8 +12,8 @@ setDefaultTimeout(300_000)
 const { env, createProject } = useStands('check')
 const SUITE = 'bun test --preload ./test/preload.ts --timeout 60000 ./test/second.test.ts'
 
-async function createChecked(stackOptions = ''): Promise<FakeProject> {
-  const project = await createProject(stackOptions, { lingerMs: 300 })
+async function createChecked(stackOptions = '', lingerMs = 300): Promise<FakeProject> {
+  const project = await createProject(stackOptions, { lingerMs })
   const scripts = { lint: 'true', 'test:integration': SUITE, 'test:e2e': SUITE }
   project.write('package.json', JSON.stringify({ name: 'my-app', type: 'module', scripts }))
   project.write('.gitignore', '.tmp\n.output\nnode_modules\n')
@@ -39,6 +39,15 @@ it('стенд один на все наборы и гаснет вслед за
   expect(running.output()).toContain('проверок 4, тестов 2, ')
   expect([project.count('builds'), project.count('starts')]).toEqual([1, 1])
   await gone(project, 60_000)
+})
+
+it('a check right after another one begins on a server of its own, from the same build', async () => {
+  const project = await createChecked('', 60_000)
+  expect(await check(project).exited).toBe(0)
+  expect(await isUp(project)).toBe(true)
+  expect(await check(project).exited).toBe(0)
+  expect([project.count('builds'), project.count('starts')]).toEqual([1, 2])
+  expect(await startCli(project.root, ['test:down'], env).exited).toBe(0)
 })
 
 it('стенд не поднялся — наборы не начинаются, а причина видна', async () => {
