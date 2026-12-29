@@ -45,8 +45,9 @@ const USABLE = 0.95
    from before a longer break could lead back into them. Less by a ping and a slow handshake. */
 const TOLD_MS = 4.5 * 60_000
 /* A word of changed rights that comes right behind the connection: it was opened with the former pass, and the server may have moved the person
-   before he was in all his circles. */
+   before he was in all his circles. Then nothing follows the word: neither another circle nor the end of the connection. */
 const YOUNG_MS = 250
+const FOLLOWS_MS = 1000
 /* No first frame within 5 s of the handshake: the page was put to sleep in between. A time-out of ours, not a decision of the server. */
 const STALE = 3502
 /* The answer of a Centrifugo whose settings have no such kind of a channel. */
@@ -312,6 +313,14 @@ export function createConnection(
      connection between circles. */
   let isArriving = false
   let arrivedAt = Number.NEGATIVE_INFINITY
+  let isMoved = false
+  /** Another connection unless the server moves or closes this one by itself. */
+  function restartUnlessMoved(): void {
+    const own = arrivedAt
+    setTimeout(() => {
+      if (arrivedAt === own && !isMoved && client.state === State.Connected) restart()
+    }, FOLLOWS_MS)
+  }
   client.on(
     'connected',
     guarded(({ transport }) => {
@@ -320,6 +329,7 @@ export function createConnection(
         isArriving = false
       })
       arrivedAt = now()
+      isMoved = false
       connectMs = arrivedAt - triedAt
       events.turned('on', transport)
     }),
@@ -444,8 +454,10 @@ export function createConnection(
     guarded((context) => {
       const circle = circleOf(context.channel)
       if (circle === undefined) return
-      if (!isArriving) dropPass()
-      else if (isUnheard(circle, context)) {
+      if (!isArriving) {
+        isMoved = true
+        dropPass()
+      } else if (isUnheard(circle, context)) {
         dropPass()
         queueMicrotask(restart)
       }
@@ -461,7 +473,10 @@ export function createConnection(
     guarded(({ channel }) => {
       const circle = circleOf(channel)
       if (circle === undefined) return
-      if (!isArriving) dropPass()
+      if (!isArriving) {
+        isMoved = true
+        dropPass()
+      }
       events.left(circle)
     }),
   )
@@ -473,7 +488,8 @@ export function createConnection(
       if (data?.t === '@pass') {
         dropPass()
         /* Among what was missed: the server has moved the connection the tab had, and this one was opened with the former pass. */
-        if (isArriving || now() - arrivedAt < YOUNG_MS) queueMicrotask(restart)
+        if (isArriving) queueMicrotask(restart)
+        else if (now() - arrivedAt < YOUNG_MS) restartUnlessMoved()
       }
       events.message(circle, data, offset, isArriving)
     }),

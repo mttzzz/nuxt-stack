@@ -2,7 +2,7 @@
 
 ## 3.28.0
 
-Роботу: можно
+Роботу: можно, кроме тех, у кого `rewritten` — запись об удалении по возрасту стала лишней, гард просит её убрать
 
 What the first portals with live data have asked for. A portal without `stack.realtime` gets the last section.
 

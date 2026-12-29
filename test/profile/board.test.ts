@@ -329,7 +329,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
 
     test('a write that fails after its section is closed is said in a notice', async () => {
-      await open('/?portal=money&delay=700&fail')
+      await open('/?portal=money&delay=4000&fail')
       await opener('notify').click()
       await dialog().getByRole('switch', { name: 'Долгий ответ готов' }).click()
       await page.keyboard.press('Escape')
