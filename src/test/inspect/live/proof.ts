@@ -9,7 +9,8 @@
 
 import type { Response } from '@playwright/test'
 
-import { REREAD_HEADER, STATE_HEADER } from '../../../realtime/protocol.ts'
+import { type Circle, REREAD_HEADER, STATE_HEADER } from '../../../realtime/protocol.ts'
+import { circlesOf, isHeardThrough, isThrough, tableOf } from '../../../realtime/through.ts'
 import { checkout } from '../../guards/checkout.ts'
 import { excusedTables } from '../../guards/live-tables.ts'
 import type { TestStack } from '../../stack/index.ts'
@@ -53,8 +54,10 @@ interface Pair {
   isShown: boolean
   /** Those of them that were touched so that it can be said which the tab was told of. */
   asked: readonly Row[]
-  /** Rows the tab was told of. */
+  /** Rows the tab was told of, through a circle the query hears. */
   told: Set<Row>
+  /** Rows the tab was told of through circles that are not those the query names. */
+  astray: Map<Row, Set<Circle>>
   /** When it heard of the first of them, in the order of the window. */
   heardAt?: number
 }
@@ -90,25 +93,31 @@ function collect(value: unknown, into: Set<string>): void {
   else if (typeof value === 'string' || typeof value === 'number') into.add(String(value))
 }
 
-const wordOf = (part: LiveRead['live'][number]): string => (typeof part === 'string' ? part : part[0])
 /** The key of a query, short enough for a line. */
 const nameOf = ({ key }: LiveRead): string => (key.length > 100 ? `${key.slice(0, 100)}…` : key)
 
-/** Notes the row if the tab has heard of it and the read names it. */
-function noteTold({ heard }: InspectWindow, pair: Pair, row: Row): void {
+/** Notes the row if the tab has heard of it and the read names it, by the same rule as the tab. */
+function noteTold({ heard, circles }: InspectWindow, pair: Pair, row: Row): void {
   const {
     table: { word },
     id,
   } = row
-  const isNamed = pair.answer.read.live.some((part) =>
-    typeof part === 'string' ? part === word : part[0] === word && (id === undefined || part[1] === id),
+  const parts = pair.answer.read.live.filter(
+    (part) =>
+      tableOf(part) === word && (typeof part === 'string' || isThrough(part) || id === undefined || part[1] === id),
   )
-  const message = heard.find(
+  const messages = heard.filter(
     (one) => one.word === word && (one.ids === undefined || id === undefined || one.ids.includes(id)),
   )
-  if (!isNamed || message === undefined) return
-  pair.told.add(row)
-  pair.heardAt ??= message.at
+  const message = messages.find(({ circle }) =>
+    parts.some((part) => isHeardThrough(part, { circle, isIn: (own) => circles.has(own) })),
+  )
+  if (message !== undefined) {
+    pair.told.add(row)
+    pair.heardAt ??= message.at
+  } else if (parts.length > 0 && messages.length > 0) {
+    pair.astray.set(row, new Set(messages.map(({ circle }) => circle)))
+  }
 }
 
 /** `undefined`: the portal has no live messages, or its stand was not built by `defineTestStack`. */
@@ -179,7 +188,7 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
   /** The tables the server has read against what the query names; answers with the named that are not read. */
   async function compare(window: InspectWindow, page: string, answer: Answer, asked: Reads): Promise<string[]> {
     const { read, routes } = answer
-    const named = new Set(read.live.map(wordOf))
+    const named = new Set(read.live.map(tableOf))
     const { words, unheard, isKnown } = await madeOf(answer, asked)
     let missing = [...words.keys()].filter((word) => !named.has(word))
     let silent = [...unheard.keys()]
@@ -256,6 +265,7 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
     const vague = pairs.filter(({ table, rows: own }) => unnamed.has(table.word) && own.length > 1)
     for (const pair of vague) {
       pair.told.clear()
+      pair.astray.clear()
       pair.asked = pair.rows.slice(0, SINGLE_ROWS)
     }
     const queues = Array.from(
@@ -312,7 +322,12 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
       if (!by) continue
       const which = `${table.word}${row.id === undefined ? '' : ` ${row.id}`}, ${by.what}`
       const url = new URL(where)
-      const what = `изменилась строка ${which}: ответ ${url.pathname}${url.search} уже другой, а вкладке не сказали`
+      const through = pair.astray.get(row)
+      const named = answer.read.live.filter((part) => tableOf(part) === table.word).flatMap(circlesOf)
+      const why = through
+        ? `но сказали о ней через ${[...through].join(', ')}, а в live назван ${named.join(', ')}`
+        : 'а вкладке не сказали'
+      const what = `изменилась строка ${which}: ответ ${url.pathname}${url.search} уже другой, ${why}`
       const key = `${table.word} ← ${nameOf(answer.read)}`
       report.seen.push({ page, finding: ofRequest('страница не узнаёт об изменении', key, what) })
       return
@@ -347,8 +362,17 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
     const named: { answer: Answer; table: Table | undefined }[] = []
     for (const answer of answers) {
       const idle = await compare(window, page, answer, asked)
-      const words = new Set(answer.read.live.map(wordOf)).difference(new Set(idle))
+      const words = new Set(answer.read.live.map(tableOf)).difference(new Set(idle))
       named.push(...Array.from(words, (word) => ({ answer, table: tables.watched.get(word) })))
+    }
+    for (const { read } of answers) {
+      for (const part of read.live) {
+        for (const circle of circlesOf(part)) {
+          if (window.circles.has(circle)) continue
+          const why = `назван круг ${circle}, а человек не в нём — перечитывается от любой строки ${tableOf(part)}`
+          report.notes.add(`${nameOf(read)}: ${why}`)
+        }
+      }
     }
     if (named.length === 0) return
 
@@ -359,7 +383,8 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
           named.map(async ({ answer, table }): Promise<Pair[]> => {
             if (!table) return []
             const found = await rows.find(table, answer.shown)
-            if (found.rows.length > 0) return [{ answer, table, ...found, asked: found.rows, told: new Set() }]
+            if (found.rows.length > 0)
+              return [{ answer, table, ...found, asked: found.rows, told: new Set(), astray: new Map() }]
             report.notes.add(`${table.word}: на стенде нет ни одной строки, проверить нечем`)
             return []
           }),

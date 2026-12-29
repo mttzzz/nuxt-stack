@@ -1,6 +1,5 @@
+import type { Live } from '@mttzzz/nuxt-stack/realtime/client'
 import { useQuery } from '@tanstack/vue-query'
-
-type Live = string | (string | [table: string, id: string])[]
 
 export const useLive = (name: string, live: Live) =>
   useQuery({

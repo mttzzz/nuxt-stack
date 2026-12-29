@@ -1252,6 +1252,9 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
     ["queryFn: () => 1, meta: { live: '' }", 'live is empty'],
     ["queryFn: () => 1, meta: { live: ['orders', 'admins'] }", 'admins tells nobody of its changes'],
     ["queryFn: () => 1, meta: { live: [['order', id]] }", 'order tells nobody of its changes'],
+    ["queryFn: () => 1, meta: { live: ['orders', { table: 'admins', of: circle }] }", 'admins tells nobody'],
+    ["queryFn: () => 1, meta: { live: [{ table: 'orders' }] }", "{ table: 'orders' } is no table, no row"],
+    ["queryFn: () => 1, meta: { live: [{ orders: 'group/new' }] }", "{ orders: 'group/new' } is no table, no row"],
     ["queryFn: () => 1, refetchInterval: 5000, meta: { live: ['orders'] }", 'refetchInterval beside live'],
   ].map(([read = '', says = '']) => ({
     rule: 'every read names its tables, or a sentence says why not',
@@ -2289,6 +2292,10 @@ it.each([
   [
     'tables, rows and topics',
     "queryOptions({ queryFn: () => 1, meta: { live: ['orders', ['orders', id], 'notice'] } })",
+  ],
+  [
+    'a table through a circle',
+    "queryOptions({ queryFn: () => 1, meta: { live: [{ table: 'orders', of: `group/${id}` }, { table, of }, { ...own }] } })",
   ],
   [
     'a sentence',
