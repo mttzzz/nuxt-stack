@@ -118,7 +118,7 @@ async function read(headers: Headers, path?: string): Promise<{ state: SessionSt
   const state = stateOf(found.response, reader)
   /* No cookies: for a guest, the read returns only the removal of a dead one. A request carrying it could be
      late, and its response would erase the new one already set by a sign-in or by "return from sign-in as".
-     `/get-session` removes the dead one; the tab also uses it to check that the session has ended. */
+     `/get-session`, by which the tab checks that the session has ended, leaves it alone as well (`portal()`). */
   return { state, cookies: state.status === 'guest' ? [] : found.headers.getSetCookie() }
 }
 

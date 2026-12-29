@@ -623,6 +623,8 @@ names the row, `['claims', id]`, is read again on joining, since the circle keep
   or at the page.
 - **A test that is not about live messages turns them off for its page:** `page.route('**/api/realtime/token', (route) => route.fulfill({ status: 204 }))`. It needs that if
   it counts requests, fails a read once and presses «Повторить», or fails the next page of a list: the read after connecting, or a row a neighbouring test has written, comes in between.
+- A read that has to fail before the eyes of a test: `await settled(db)`, open the page, answer the route with 500 and change a row. A return to the tab (`visibilitychange`) reads
+  nothing while the connection is on.
 - A dispute over a field: type first, then change the row. A colleague's value written before the typing is in the field already.
 - Guards: `liveQueries`, `liveTables`, `liveReads`. One change costs one read for each query and each list that names the table: count the requests with `x-realtime-read`.
 

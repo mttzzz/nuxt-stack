@@ -1,5 +1,14 @@
 # Changes
 
+## 3.28.1
+
+Роботу: можно
+
+- **«Вернуться к себе» no longer ends on the sign-in page now and then** in a portal with live messages (since 3.26.0): the tab heard that the visit had ended before the
+  answer with the administrator's own cookie had come, asked who it was with the former one, and the late answer erased the new. `/get-session` of `portal()` takes no session cookie
+  away any more. Whoever builds `betterAuth` without `portal()`: `docs/sign-in.md`, «takes no session cookie away».
+- `docs/realtime.md`: how to write e2e tests in a portal with live messages, and what tabs opened before a former socket has gone will see.
+
 ## 3.28.0
 
 Роботу: можно, кроме тех, у кого `rewritten` — запись об удалении по возрасту стала лишней, гард просит её убрать

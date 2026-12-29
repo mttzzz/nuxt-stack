@@ -88,6 +88,17 @@ function withoutToken(answer: unknown): unknown {
   return cut
 }
 
+/** The read of a session that is gone does not take its cookie away. The tab may ask with the cookie of a visit that has just ended («enter as»),
+ *  and the late answer would erase the administrator's own one, set meanwhile. A dead cookie opens nothing, and the next sign-in replaces it.
+ *  The cached session goes as before: it would still open. */
+function keepToken(headers: Headers | undefined, name: string): void {
+  const cookies = headers?.getSetCookie() ?? []
+  const kept = cookies.filter((cookie) => !cookie.startsWith(`${name}=;`))
+  if (kept.length === cookies.length) return
+  headers!.delete('set-cookie')
+  for (const cookie of kept) headers!.append('set-cookie', cookie)
+}
+
 /* An issue per endpoint: they all share one call site, and a second one would get lost in the closed issue of the first. */
 function reportForgotten(name: string): void {
   withScope((scope) => {
@@ -158,6 +169,12 @@ export function portal({ open = [], codeQuota, unknownEmail = 'refuse', onClosed
           /* Only answers over HTTP: the server compares tokens itself and reads them through `auth.api.*`. */
           matcher: ({ request }) => request !== undefined,
           handler: createAuthMiddleware(async ({ context }) => withoutToken(context.returned)),
+        },
+        {
+          matcher: ({ path }) => path === '/get-session',
+          handler: createAuthMiddleware(async ({ context }) => {
+            keepToken(context.responseHeaders, context.authCookies.sessionToken.name)
+          }),
         },
       ],
     },
