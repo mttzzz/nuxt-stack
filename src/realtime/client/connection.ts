@@ -20,6 +20,7 @@ import {
   channelOf,
   type Circle,
   circleOf,
+  type Position,
   type RealtimeItemPass,
   type RealtimePass,
   REPORT_HEADER,
@@ -62,10 +63,23 @@ export interface ConnectionEvents {
   message: (circle: Circle, frame: unknown, offset: number | undefined, isMissed: boolean) => void
 }
 
+/** A stream the tab has joined, or will when the connection is there. */
+export interface Stream {
+  /** The frames after this one. */
+  since: Position
+  getToken: () => Promise<string | undefined>
+  joined: (how: { recovered: boolean; position: Position }) => void
+  frame: (data: unknown, offset: number) => void
+  /** No pass was given, or the server has taken the tab off. */
+  refused: () => void
+}
+
 export interface Connection {
   client: Centrifuge
   /** The circles of open records, all of them. */
   setItems: (items: Iterable<string>) => void
+  /** By their names, all of them; another object under the same name is another joining. */
+  setStreams: (streams: ReadonlyMap<string, Stream>) => void
   /** Joins the channel of a query, `~query/…`, with the pass of `passOf`, which is asked again before the time is over. Returns how to leave;
    *  `undefined`: there is no connection. */
   watch: (
@@ -332,6 +346,47 @@ export function createConnection(
     }
   }
 
+  const streams = new Map<string, { stream: Stream; subscription: Subscription }>()
+  let wantedStreams: ReadonlyMap<string, Stream> = new Map()
+
+  function arrangeStreams(): void {
+    for (const [name, { stream, subscription }] of streams) {
+      if (wantedStreams.get(name) === stream) continue
+      streams.delete(name)
+      subscription.unsubscribe()
+      client.removeSubscription(subscription)
+    }
+    if (portal === undefined) return
+    for (const [name, stream] of wantedStreams) {
+      if (streams.has(name)) continue
+      const subscription = client.newSubscription(channelOf(portal, `stream/${name}`), {
+        since: stream.since,
+        /* An empty one is the end of the subscription. */
+        getToken: async () => (await stream.getToken()) ?? '',
+      })
+      streams.set(name, { stream, subscription })
+      subscription.on(
+        'subscribed',
+        guarded(({ recovered, streamPosition }) => {
+          stream.joined({ recovered, position: streamPosition! })
+        }),
+      )
+      subscription.on(
+        'publication',
+        guarded(({ data, offset }) => {
+          stream.frame(data.d, offset!)
+        }),
+      )
+      subscription.on(
+        'unsubscribed',
+        guarded(() => {
+          if (streams.get(name)?.subscription === subscription) stream.refused()
+        }),
+      )
+      subscription.subscribe()
+    }
+  }
+
   client.on(
     'subscribed',
     guarded((context) => {
@@ -342,6 +397,7 @@ export function createConnection(
       if (circle !== 'all' || portal !== undefined) return
       portal = context.channel.slice('all:'.length)
       arrange()
+      arrangeStreams()
     }),
   )
   client.on(
@@ -406,6 +462,10 @@ export function createConnection(
     setItems(next) {
       wanted = new Set(next)
       arrange()
+    },
+    setStreams(next) {
+      wantedStreams = next
+      arrangeStreams()
     },
     watch,
     restart,

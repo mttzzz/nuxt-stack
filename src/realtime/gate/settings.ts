@@ -17,6 +17,8 @@ export interface Settings {
   pairs: ReadonlySet<string>
   /** For those to whom the common limits do not fit. */
   limits: ReadonlyMap<string, Partial<Limit>>
+  /** Portals that have streams, and how many MiB of Valkey their histories may take. */
+  streams: ReadonlyMap<string, number>
 }
 
 const KEY = 'GATE_KEY_'
@@ -72,6 +74,13 @@ export function readSettings(env: Readonly<Record<string, string | undefined>>):
     limits.set(portal, { ...limits.get(portal), [name]: Number(value) })
   }
 
+  const streams = new Map<string, number>()
+  for (const each of list(env.GATE_STREAMS)) {
+    const { portal = '', value } = /^(?<portal>[^:]+):(?<value>[1-9]\d{0,3})$/u.exec(each)?.groups ?? {}
+    if (!keys.has(portal)) throw new Error(`GATE_STREAMS: «${each}» — нужно «портал:16», портал с ключом и МиБ`)
+    streams.set(portal, Number(value))
+  }
+
   const nodes = Number(env.GATE_CENTRIFUGO_NODES ?? 2)
   if (!Number.isInteger(nodes) || nodes < 1) throw new Error('GATE_CENTRIFUGO_NODES: нужно число узлов')
   const centrifugo = env.GATE_CENTRIFUGO_URL ?? ''
@@ -88,5 +97,6 @@ export function readSettings(env: Readonly<Record<string, string | undefined>>):
     keys,
     pairs,
     limits,
+    streams,
   }
 }

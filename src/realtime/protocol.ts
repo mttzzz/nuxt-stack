@@ -34,8 +34,19 @@ export const CIRCLES_MAX = 1_000
 export const isOpenItems = (value: unknown): value is `item/${string}/*` =>
   typeof value === 'string' && /^item\/[^*]+\/\*$/u.test(value) && isCircle(`${value.slice(0, -1)}0`)
 
-/** The channel of a circle in the area of `portal`. */
-export function channelOf(portal: string, circle: Circle): string {
+/** What a model answers, frame by frame, to whoever watches it: no circle of people. Joined by the tab with a pass of its own, and only for
+ *  portals the gate has given streams to. */
+export type StreamName = `stream/${string}`
+export const isStream = (value: unknown): value is StreamName =>
+  typeof value === 'string' && value.startsWith('stream/') && NAME.test(value.slice('stream/'.length))
+
+/** The topic of a frame the package sends; a caller of the gate may take his own. */
+export const STREAM_TOPIC = 'frame'
+/** The one before the first frame. */
+export const STREAM_START: Position = { offset: 0, epoch: '' }
+
+/** The channel of a circle, or of a stream, in the area of `portal`. */
+export function channelOf(portal: string, circle: Circle | StreamName): string {
   if (circle === 'all') return `all:${portal}`
   const at = circle.indexOf('/')
   return `${circle.slice(0, at)}:${portal}.${circle.slice(at + 1)}`
@@ -58,6 +69,8 @@ export type Frame =
       n?: number
       /** Set by `tell` when a `Told` goes to a list of circles: a tab that is in two of them applies it once. */
       i?: string
+      /** Of a frame of a stream, as the portal has numbered it. */
+      seq?: number
       /** When it was committed, `Date.now()` of the server: on one message of a portal in ten seconds, to measure the way. */
       s?: number
     }
@@ -103,6 +116,8 @@ export const STAY_SECONDS = 60
 
 /** More than this is not a message but a page to be read: the history of every channel is kept in memory. */
 export const MESSAGE_BYTES_MAX = 4096
+/** `d` of a frame of a stream, as JSON. */
+export const STREAM_BYTES_MAX = 256 * 1024
 
 /** Where a channel stands: what was published after it is what the tab has missed. */
 export interface Position {
@@ -116,18 +131,23 @@ export interface GateCalls {
   publish: {
     body: {
       messages: readonly {
-        /** Circles, or `item/<kind>/*` (`isOpenItems`). */
-        to: readonly Circle[]
+        /** Circles, or `item/<kind>/*` (`isOpenItems`). Or one stream; a call with frames of streams has nothing else in it. */
+        to: readonly Circle[] | readonly [StreamName]
         frame: Frame
-        /** The same key within five minutes is written once: a repeat after a lost answer. */
+        /** The same key within five minutes is written once: a repeat after a lost answer. It is answered with the position of the first. */
         key?: string | undefined
+        /** Of a frame of a stream: grows with each. One that comes after a greater one is dropped, and is not written. */
+        seq?: number | undefined
         /** Milliseconds since the commit it tells of; just now when not said. */
         age?: number | undefined
         /** Another portal's circles: only a pair named in the settings of the gate. */
         portal?: string | undefined
       }[]
+      /** Frames of streams alone: the gate gives up after so many ms, 2,000 when not said. Less than the caller waits for the gate. */
+      patience?: number
     }
-    /** In the order of the messages: where each now stands in its first circle, zero when nobody has a record open; `false`: not written. */
+    /** In the order of the messages: where each now stands in its first circle, zero when nobody has a record open; `false`: not written.
+     *  Of frames of one stream those after one that was not written are not written either. */
     answer: { published: (Position | false)[] }
   }
   /** A pass for a connection: the circles are joined by the server. */
@@ -136,10 +156,10 @@ export interface GateCalls {
     body: { user: string; circles: readonly Circle[]; seconds: number; isVisit?: boolean }
     answer: { token: string }
   }
-  /** A pass for one `item`, joined by the tab. */
+  /** A pass for one `item` or one stream, joined by the tab. */
   itemToken: {
     /** `joinSeconds`: the pass is good for joining for so long only; `seconds` is then how long the tab stays without a new one. */
-    body: { user: string; circle: Circle; seconds: number; joinSeconds?: number }
+    body: { user: string; circle: Circle | StreamName; seconds: number; joinSeconds?: number }
     answer: { token: string; channel: string }
   }
   /** How many connections are in each of the circles, not older than a second. */

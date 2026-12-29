@@ -41,7 +41,7 @@ test('the settings of Centrifugo are accepted by the program itself, and every k
   expect(await check.exited).toBe(0)
   const { channel } = await Bun.file(CENTRIFUGO_CONFIG).json()
   const names = channel.namespaces.map(({ name }: { name: string }) => name)
-  expect(names.toSorted()).toEqual([...CIRCLE_KINDS, 'visit'].toSorted())
+  expect(names.toSorted()).toEqual([...CIRCLE_KINDS, 'stream', 'visit'].toSorted())
 })
 
 describe('areas', () => {

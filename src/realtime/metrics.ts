@@ -145,7 +145,7 @@ export const TABLE = {
     kind: 'count',
     help: 'Answers to a tab that asked for a pass. refused: no session or no right, silent: the gate or the sessions did not answer.',
     labels: [
-      ['of', ['connection', 'item']],
+      ['of', ['connection', 'item', 'stream']],
       ['result', ['given', 'refused', 'silent', 'failed']],
     ],
   },

@@ -30,7 +30,7 @@ const CALL_MESSAGES = 100
 
 const RESYNC: Frame = { t: '@resync' }
 
-type Message = GateCalls['publish']['body']['messages'][number]
+type Message = Omit<GateCalls['publish']['body']['messages'][number], 'to'> & { to: readonly Circle[] }
 
 /* The key of a lost message goes with its debt: if the message has got through after all, what makes up for it is not written. */
 interface Debt {
