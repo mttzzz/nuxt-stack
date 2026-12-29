@@ -36,8 +36,9 @@ const JUDGE_MS = 3000
 const SEED_MS = 50
 
 export interface ProofEvents {
-  /** What was published cannot be had any more. `isLeft`: a circle was taken from the person, and what the screen shows of it with it. */
-  lost: (isLeft: boolean) => void
+  /** What was published cannot be had any more: since the first read, or during a break. `left`: a circle was taken from the person, and what
+   *  the screen shows of it with it. */
+  lost: (what: 'start' | 'history' | 'left') => void
   /** It is known where the tab stands. */
   judged: () => void
   /** Ends with the reads that are under way now; `undefined`: there are none. */
@@ -54,7 +55,7 @@ export function createProof({ lost, judged, underWay }: ProofEvents, { now }: Cl
   function miss(reason: 'start' | 'history'): void {
     sums.count('losses', 1, reason)
     provenFrom = now()
-    lost(false)
+    lost(reason)
   }
 
   /** The circles joined so far against the positions; without them only when there is nothing more to wait for. */
@@ -121,7 +122,7 @@ export function createProof({ lost, judged, underWay }: ProofEvents, { now }: Cl
       stands.delete(circle)
       unproven.delete(circle)
       provenFrom = now()
-      lost(true)
+      lost('left')
     },
     isIn: (circle) => stands.has(circle),
     epochOf: (circle) => stands.get(circle)?.epoch,

@@ -259,6 +259,10 @@ screens show, not who hears them. So the code that changes a right or ends a ses
 - **Where sessions end, call `end`:** `onEnded: ({ userId, sessions }) => realtime.end([userId, ...sessions.map((one) => one.userId)])` of `createSessions`, and
   Better Auth's `databaseHooks.session.delete.after`.
 
+**The session of the tab is read again too,** without a word of the portal: after `move` and `end`, when messages were lost, and when the pass says that the server knows another person or
+other rights than the tab. When something in its `user` has changed (`updatedAt` does not count), everything live on the screen is read once more. On a page where nothing has happened it costs
+no request.
+
 [Pushes](#pushed-rows-pushedon) bring rows too, and after a right is lost they are heard for:
 
 | What has happened                                                   | Rows still heard for                                   |

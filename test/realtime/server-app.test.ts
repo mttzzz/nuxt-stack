@@ -3,6 +3,7 @@ import { join } from 'node:path'
 
 import { applied, type State, stateOf, textOf } from '../../src/realtime/difference.ts'
 import { type RealtimeKit, startRealtime } from '../../src/realtime/gate/kit.ts'
+import { nameOfPerson } from '../../src/realtime/person.ts'
 import { covers } from '../../src/realtime/place.ts'
 import {
   CHANNEL_HEADER,
@@ -260,6 +261,28 @@ test('a pass takes the renewed cookie of the session along and is kept nowhere',
   const response = await askPass(first, cookie)
   expect(response.headers.getSetCookie().map((line) => line.split('=')[0])).toContain('better-auth.session_token')
   expect(response.headers.get('cache-control')).toBe('no-store')
+})
+
+test('a pass names the person as the session of the tab does, and another one when his row has changed', async () => {
+  const anna = await person()
+  const whoOf = async () => ((await (await askPass(first, anna.cookie)).json()) as RealtimePass).who
+  const inTab = async () => {
+    const response = await fetch(`${first.origin}/api/auth/get-session?disableCookieCache=true`, {
+      headers: { cookie: anna.cookie },
+    })
+    /* The client of Better Auth makes dates of the texts. */
+    const { user } = JSON.parse(await response.text(), (key, value: unknown) =>
+      key.endsWith('At') && typeof value === 'string' ? new Date(value) : value,
+    ) as { user: object }
+    return nameOfPerson(user)
+  }
+  const before = await whoOf()
+  expect(before).toBe(await inTab())
+  await database.client`update "user" set updated_at = now() where id = ${anna.id}`
+  expect(await whoOf()).toBe(before)
+  await database.client`update "user" set role = 'admin' where id = ${anna.id}`
+  expect(await whoOf()).not.toBe(before)
+  expect(await whoOf()).toBe(await inTab())
 })
 
 test('an «enter as» visit hears what the person hears, and does not count as the person', async () => {

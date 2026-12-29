@@ -9,6 +9,7 @@ import { isFields } from '../errors/fields.ts'
 import { badRequestAppError, createAppError, forbiddenAppError } from '../errors/server.ts'
 import { gateFromEnv, type Reply } from './gate-client.ts'
 import type { CirclesOf, ItemRules } from './index.ts'
+import { nameOfPerson } from './person.ts'
 import { type GateCalls, isCircle, type RealtimeItemPass, type RealtimePass, REPORT_HEADER } from './protocol.ts'
 import type { RouteName } from './route-table.ts'
 import type { Sender } from './send.ts'
@@ -78,7 +79,7 @@ export function createRoutes(
       const seconds = passSeconds()
       const isVisit = typeof who.session.impersonatedBy === 'string'
       const { token } = answerOf(await call(gate, 'token', { user: who.user.id, circles, seconds, isVisit }))
-      return { token, seconds }
+      return { token, seconds, who: nameOfPerson(who.user) }
     }),
 
     item: pass('item', async ({ user }, event): Promise<RealtimeItemPass | undefined> => {

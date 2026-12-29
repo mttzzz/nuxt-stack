@@ -56,6 +56,8 @@ export interface ConnectionEvents {
   left: (circle: Circle) => void
   /** `kind/id`: the circle of an open record, joined or joined again. It keeps no history. */
   itemJoined: (item: string) => void
+  /** A pass was given, to the person of this name (`../person.ts`). */
+  passed: (who: string) => void
   /** `isMissed`: it was published while the tab was away. */
   message: (circle: Circle, frame: unknown, offset: number | undefined, isMissed: boolean) => void
 }
@@ -196,7 +198,8 @@ export function createConnection(
       reporting.putBack(report)
       throw error
     })
-    const { token, seconds } = answer
+    const { token, seconds, who } = answer
+    if (who !== undefined) events.passed(who)
     if (answer.now !== undefined && answer.took !== undefined) {
       const way = now() - askedAt - answer.took
       ahead = way >= 0 && way < COMPARED_MS ? answer.now + way / 2 - now() : undefined

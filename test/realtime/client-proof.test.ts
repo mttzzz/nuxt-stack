@@ -19,8 +19,8 @@ beforeEach(() => {
   reads = Promise.withResolvers()
   proof = createProof(
     {
-      lost(isLeft) {
-        if (isLeft) taken += 1
+      lost(what) {
+        if (what === 'left') taken += 1
         else lost += 1
       },
       judged() {},
