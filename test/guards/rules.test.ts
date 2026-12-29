@@ -46,6 +46,9 @@ const PLUGIN = 'app/plugins/reload.client.ts'
 const RESET = 'lanes/db-reset.sql'
 const USERS = 'server/db/users.ts'
 const LIVE_TABLES = 'server/realtime-tables.ts'
+const ITEMS = "items: watch(items, ['orderId'], (row) => [`item/orders/${row.orderId}`]),"
+const ofOrders = (owner = '{}', own = '{}'): string =>
+  `items: watchOf(items, 'orderId', watch(orders, ['id'], (row) => [\`item/orders/\${row.id}\`], ${owner}), ${own}),`
 const SCHEMA = 'server/db/schema.ts'
 const REWRITTEN = `export const sync = (rows: Item[]) =>
   db.transaction(async (tx) => {
@@ -1314,6 +1317,14 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       changes: live(`${read}\n`),
       says,
     })),
+    {
+      rule: 'every read names its tables, or a sentence says why not',
+      changes: {
+        ...live("queryOptions({ queryFn: () => 1, meta: { live: [{ table: 'items', days }] } })"),
+        ...edit(LIVE_TABLES, ITEMS, ofOrders("{ days: 'createdAt' }")),
+      },
+      says: 'items says of no change which day it is of',
+    },
   ],
   liveReads: [
     {
@@ -1375,6 +1386,36 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       changes: {},
       options: { liveTables: { shown: { 'items.syncedAt': 'the list says how old it is' } } },
       says: 'items.syncedAt',
+    },
+    {
+      rule: 'a stamp of a program is noise, or a page shows it',
+      changes: {
+        ...edit(SCHEMA, 'orderId: integer()', 'syncedAt: timestamp(), orderId: integer()'),
+        /* What is noise in the owner is none in the child. */
+        ...edit(LIVE_TABLES, ITEMS, ofOrders("{ noise: ['syncedAt'] }")),
+      },
+      says: 'items.syncedAt reads like a stamp of a program',
+    },
+    {
+      rule: 'a stamp of a program is noise, or a page shows it',
+      changes: {
+        ...edit(SCHEMA, 'orderId: integer()', 'syncedAt: timestamp(), orderId: integer()'),
+        [LIVE_TABLES]: GREEN[LIVE_TABLES]!.replace(ITEMS, 'items: item,').replace(
+          'export const tables',
+          "const item = watch(items, ['orderId'], () => ['all'])\nexport const tables",
+        ),
+      },
+      says: 'server/realtime-tables.ts:10: items.syncedAt reads like a stamp of a program',
+    },
+    {
+      rule: 'the list names the tables as the schema does',
+      changes: edit(LIVE_TABLES, ITEMS, ofOrders().replace('watchOf(items', 'watchOf(orders')),
+      says: 'server/realtime-tables.ts:9: items watches orders: one word for both',
+    },
+    {
+      rule: 'a watched table is not emptied to be filled again',
+      changes: { ...edit(LIVE_TABLES, ITEMS, ofOrders()), 'server/utils/sync.ts': REWRITTEN },
+      says: 'server/utils/sync.ts:4: items is deleted and inserted again',
     },
     {
       rule: 'a watched table is not emptied to be filled again',
@@ -2733,6 +2774,23 @@ it.each<[string, Changes, object?]>([
     {
       ...edit(SCHEMA, 'orderId: integer()', "syncedAt: timestamp('synced_at'), orderId: integer()"),
       ...edit(LIVE_TABLES, 'row.orderId}`]),', "row.orderId}`], { noise: ['syncedAt'] }),"),
+    },
+  ],
+  [
+    'a stamp of a child named as noise',
+    {
+      ...edit(SCHEMA, 'orderId: integer()', "syncedAt: timestamp('synced_at'), orderId: integer()"),
+      ...edit(LIVE_TABLES, ITEMS, ofOrders('{}', "{ noise: ['syncedAt'] }")),
+    },
+  ],
+  [
+    'a table whose watch stands above the list',
+    {
+      ...edit(SCHEMA, 'orderId: integer()', "syncedAt: timestamp('synced_at'), orderId: integer()"),
+      [LIVE_TABLES]: GREEN[LIVE_TABLES]!.replace(ITEMS, 'items: item,').replace(
+        'export const tables',
+        "const item = watch(items, ['orderId'], () => ['all'], { noise: ['syncedAt'] })\nexport const tables",
+      ),
     },
   ],
   [

@@ -6,6 +6,7 @@ import type { PgAsyncDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core'
 
 import { isFields } from '../../errors/fields.ts'
 import { rootCauseMessage } from '../../postgres/root-cause.ts'
+import { createTransientGate, isTransientPgError } from '../../postgres/transient.ts'
 import { createLogger } from '../../sentry/runtime/logger.ts'
 import { createLogThrottle } from '../../sentry/runtime/utils/log-throttle.ts'
 import { EXPIRED, withDeadline } from '../../server/deadline.ts'
@@ -257,9 +258,12 @@ export function createChanges<List extends Tables>({
 }: ChangesOptions<List>): Changes<keyof List & string> {
   const logger = createLogger('realtime')
   const throttle = createLogThrottle(LOG_WINDOW_MS)
+  /* A pooler or a primary that is being replaced is back in seconds, and every pod of every project meets it. */
+  const isYoung = createTransientGate()
   const say = (what: string, error: unknown): void => {
     const cause = rootCauseMessage(error)
-    if (throttle(`${what}${cause}`) !== undefined) logger.warn(what, { error: cause })
+    const level = isTransientPgError(error) && isYoung() ? 'info' : 'warn'
+    if (throttle(`${level} ${what}${cause}`) !== undefined) logger[level](what, { error: cause })
   }
 
   /* Of the pass under way: said again after a failure, it is counted once. */

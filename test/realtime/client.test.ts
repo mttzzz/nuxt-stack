@@ -721,6 +721,18 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
   })
 
+  test('a tab out of sight reads the number that is seen there, and nothing else', async () => {
+    const tab = await open({ path: '/?seeded&number' })
+    await tab.show(false)
+    const send = async () => {
+      await stand.publish(tab.circle, { t: 'shifts', d: { group: '7' } })
+      await stand.publish(tab.circle, { t: 'claims' })
+    }
+    expect(names(await readsAfter(tab, send))).toEqual(['claims'])
+    /* What is not live goes by the rules of the project. */
+    expect(names(await readsAfter(tab, () => tab.show(true)))).toEqual(['countries', 'shifts'])
+  })
+
   describe('what the person has written himself', () => {
     const write = (tab: { page: Page }) => probe(tab.page, ({ mutate }) => mutate(20))
 

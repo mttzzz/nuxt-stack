@@ -17,6 +17,9 @@ declare module '@tanstack/vue-query' {
       /** Up to which moment this answer holds, for one that changes by the clock («today», «overdue»): it is read again then. Asked of each
        *  answer as `queryFn` gives it, a page of a list among its `pages`. A string names its time zone. */
       until?: (data: never) => Date | number | string | null | undefined
+      /** With `live`: seen while the tab is not, as a number in its title. The tab that keeps the connection of the browser reads it out of
+       *  sight too. */
+      isSeenHidden?: boolean
       [other: string]: unknown
     }
   }
@@ -63,6 +66,8 @@ export function endOf(query: Query): number | undefined {
   const ends = moments.map((moment) => new Date(moment).getTime()).filter((end) => !Number.isNaN(end))
   return ends.length === 0 ? undefined : Math.min(...ends)
 }
+
+export const isSeenHidden = (query: Query): boolean => metasOf(query).some((meta) => meta?.isSeenHidden === true)
 
 /** The wish of the project, in ms. */
 export const pauseOf = (query: Query): number =>

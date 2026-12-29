@@ -1,6 +1,7 @@
 # The gate and Centrifugo
 
-For whoever runs them. What a portal does with them is in [realtime.md](realtime.md).
+For whoever runs them. What a portal does with them is in [realtime.md](realtime.md), what a caller or a client without the package does in
+[realtime-bare.md](realtime-bare.md).
 
 ```
 browser ──wss──> the portal's own host, /connection/* ──> Centrifugo ×2 ── Valkey (history, pub/sub)
@@ -49,7 +50,9 @@ COPY centrifugo.json /centrifugo/config.json
   later. After SIGTERM it is false at once; the gate answers for 3 s more and finishes the calls under way.
 - A node of Centrifugo waits for Valkey up to a minute at the start.
 - **The gate and Centrifugo go out before the portals** that need something new from them: `/v1` only grows, and a tab takes 20 s of silence for a dead
-  connection, so a Centrifugo without the `ping_interval` of `centrifugo.json` has every idle tab connect anew at every ping.
+  connection, so a Centrifugo without the `ping_interval` of `centrifugo.json` has every idle tab connect anew at every ping. That interval stays under 20 s for
+  the tabs, and so under the 30 s after which Chrome stops an extension's service worker that no frame has reached
+  ([realtime-bare.md](realtime-bare.md#a-browser-extension)).
 - A rollout of Centrifugo sends half of all sockets back, twice in a row: not with every tag of the package.
 
 ## What a portal needs from the cluster
@@ -167,30 +170,5 @@ The dev server has no `/connection/*`, so the tab goes to the kit itself: add `r
 
 ## Without the package
 
-A caller in another language needs its key and `POST <gate>/v1/<call>`. The circles are those of [realtime.md](realtime.md#tables-and-circles-who-hears-what); the gate puts them into the area of the portal whose key
-came. An id is a string. `Content-Type` is not looked at.
-
-```sh
-# A message to circles: `t` the topic, `d` its data, up to 4 KB together. A repeat with the same `key` within five minutes is written once.
-curl "$GATE/v1/publish" -H "Authorization: Bearer $KEY" -d '{"messages":[{"to":["user/17","group/moscow"],"frame":{"t":"orders","d":{"ids":["42"]}},"key":"order-42-paid"}]}'
-# {"published":[{"offset":1,"epoch":"TYpw"}]}   for each message; false: not written, say it again with the same key
-# A pass for a tab or a socket of your own: it hears these circles. `seconds`: up to 3600.
-curl "$GATE/v1/token" -H "Authorization: Bearer $KEY" -d '{"user":"17","circles":["all","user/17","group/moscow"],"seconds":600}'
-# {"token":"eyJ…"}
-# Has the person a connection open?
-curl "$GATE/v1/present" -H "Authorization: Bearer $KEY" -d '{"user":"17"}'
-# {"isPresent":false}
-# The session has ended or the rights have changed: every connection of the person is closed with the code 3014 and comes back for a new pass.
-curl "$GATE/v1/disconnect" -H "Authorization: Bearer $KEY" -d '{"user":"17"}'
-# {"ok":true}
-```
-
-Also `itemToken` (`{ user, circle: "item/claims/17", seconds }` → `{ token, channel }`, a pass to join one record), `positions` (`{ circles }` → where each
-stands) and `move` (`{ user, join, leave }` → `{ ok: true }`). `publish` takes `item/claims/*` too, every record of the kind that somebody has open, for a mark
-without `d`.
-
-A refusal is a status with `{ message }`. 401, 403, 404, 413, 422: the call is wrong, do not repeat it. 429: over the limits, nothing written, wait as
-`retry-after` says. 5xx or silence: repeat with the same `key`; for `present` it is «not known», not «no».
-
-The connection: any SDK of Centrifugo to `wss://<portal>/connection/websocket` with the pass. Messages are publications of the channels `all:<portal>` and
-`<kind>:<portal>.<name>` with the frame `{ "t", "d", "n" }`, `n` being how many hear it; `t` of `@resync` means: read everything again.
+A backend in another language, a widget on somebody else's page, a browser extension, a desktop program: [realtime-bare.md](realtime-bare.md), every call of
+`/v1` with its answers, the client and what the cluster gives them.

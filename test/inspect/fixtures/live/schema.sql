@@ -17,6 +17,7 @@ create table members (person text primary key references people, slug text not n
 create table seats (person text primary key references people, slug text not null);
 create table drafts (id int primary key, title text not null);
 create table visits (id int primary key, office text not null, title text not null);
+create table remarks (id int primary key, visit_id int not null references visits, body text not null);
 create table shifts (id int primary key, title text not null, day date not null);
 create table audit (id int primary key, line text not null);
 create view overview as
@@ -40,5 +41,6 @@ insert into teams values ('admin', 'staff'), ('admin', 'office'), ('manager', 'f
 insert into members values ('admin', 'member'), ('manager', 'member');
 insert into seats values ('admin', 'taken'), ('manager', 'taken');
 insert into visits values (601, 'north', 'Замер кухни'), (602, 'north', 'Выезд мастера'), (603, 'south', 'Сборка шкафа');
+insert into remarks values (801, 601, 'Стена кривая'), (802, 602, 'Не дозвонились'), (803, 603, 'Нужна вторая пара рук');
 insert into shifts values (701, 'Утренняя смена', '2026-12-08'), (702, 'Вечерняя смена', '2026-12-20'), (703, 'Новогодняя смена', '2027-01-15');
 insert into audit values (1, 'вход');

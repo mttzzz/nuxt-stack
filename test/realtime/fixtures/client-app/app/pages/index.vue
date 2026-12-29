@@ -14,8 +14,12 @@ const named = (name: string, live: string | (string | [string, string])[], every
   meta: { live, ...(every !== undefined && { every }) },
 })
 /* `?rare`: the person's own row is read once a minute at most. */
-const { rare } = useRoute().query
-const claims = useQuery(named('claims', ['claims']))
+const { rare, number } = useRoute().query
+/* `?number`: it stands in the title. */
+const claims = useQuery({
+  ...named('claims', ['claims']),
+  meta: { live: ['claims'], isSeenHidden: number !== undefined },
+})
 useQuery(named('user', [['users', '7']], rare === undefined ? undefined : 60))
 useQuery(named('shifts', ['shifts']))
 const unread = useUnread(useQuery({ ...named('notices', ['notice']), select: ({ version }) => version }))

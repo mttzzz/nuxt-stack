@@ -36,6 +36,13 @@ export const visits = pgTable('visits', {
   office: text().notNull(),
   title: text().notNull(),
 })
+export const remarks = pgTable('remarks', {
+  id: integer().primaryKey(),
+  visitId: integer('visit_id')
+    .notNull()
+    .references(() => visits.id),
+  body: text().notNull(),
+})
 export const shifts = pgTable('shifts', {
   id: integer().primaryKey(),
   title: text().notNull(),

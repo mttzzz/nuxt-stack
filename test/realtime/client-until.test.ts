@@ -50,14 +50,14 @@ afterEach(() => {
   page.stop()
 })
 
-function show(name: string, until: Until): () => void {
+function show(name: string, until: Until, isSeenHidden = false): () => void {
   const observer = new QueryObserver(client, {
     queryKey: [name],
     queryFn() {
       reads.push({ name, at: page.clock.now() - start })
       return Promise.resolve({ of: name })
     },
-    meta: { live: ['tasks'], until },
+    meta: { live: ['tasks'], until, isSeenHidden },
   })
   const stop = observer.subscribe(() => {})
   stops.push(stop)
@@ -121,6 +121,16 @@ test('a hidden tab reads when it is shown', async () => {
   look(true)
   await page.pass(100)
   expect(taken()).toHaveLength(1)
+})
+
+test('what is seen in a hidden tab is read there at its moment', async () => {
+  show('list', nextHour)
+  show('number', nextHour, true)
+  await page.pass(SECOND)
+  taken()
+  look(false)
+  await page.pass(HOUR + 5 * SECOND)
+  expect(taken().map(({ name }) => name)).toEqual(['number'])
 })
 
 test('a tab that has slept through it reads on return, one that has slept less does not', async () => {

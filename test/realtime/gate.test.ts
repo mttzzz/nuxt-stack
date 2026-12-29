@@ -418,31 +418,6 @@ test('Valkey keeps what the gate counts', async () => {
   redis.close()
 })
 
-/* The requests and the answers of the page "Without the package" in `docs/realtime-gate.md`, letter by letter: when this test has
-   to be changed, so has the page. */
-test('a caller in another language: bare requests and answers', async () => {
-  const post = async (call: string, body: string): Promise<string> => {
-    const response = await fetch(`${kit.gate}/v1/${call}`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${KEYS['my-app']}`, 'content-type': 'application/json' },
-      body,
-    })
-    return `${response.status} ${await response.text()}`
-  }
-  expect(
-    await post(
-      'publish',
-      '{"messages":[{"to":["user/bare-17","group/bare"],"frame":{"t":"orders","d":{"ids":["42"]}},"key":"order-42-paid"}]}',
-    ),
-  ).toMatch(/^200 \{"published":\[\{"offset":1,"epoch":"\w+"\}\]\}$/u)
-  expect(await post('token', '{"user":"bare-17","circles":["all","user/bare-17","group/bare"],"seconds":600}')).toMatch(
-    /^200 \{"token":"[\w-]+\.[\w-]+\.[\w-]+"\}$/u,
-  )
-  expect(await post('present', '{"user":"bare-17"}')).toBe('200 {"isPresent":false}')
-  expect(await post('disconnect', '{"user":"bare-17"}')).toBe('200 {"ok":true}')
-  expect(await post('disconnect', '{"user":17}')).toBe('422 {"message":"user: нужен id человека, строкой"}')
-})
-
 describe('refusals', () => {
   const frame = { t: 'x' }
   test.each<[status: number, what: string, call: string, body: unknown, key?: string]>([

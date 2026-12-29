@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaul
 import { date, integer, pgSchema, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
 import postgres from 'postgres'
 
-import { defineTables, type Tables, watch } from '../../src/realtime/changes/index.ts'
+import { defineTables, type Tables, watch, watchOf } from '../../src/realtime/changes/index.ts'
 import { realtimeSchema } from '../../src/realtime/changes/migrate.ts'
 import { bodyOf } from '../../src/realtime/changes/triggers.ts'
 import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
@@ -467,6 +467,154 @@ describe('the days of a row', () => {
   })
 })
 
+describe('a child row tells the owner of its parent', () => {
+  const designers = pgTable('designers', {
+    id: integer().primaryKey(),
+    partnerId: integer('partner_id').notNull(),
+    name: text(),
+  })
+  const clients = pgTable('clients', {
+    id: integer().primaryKey(),
+    designerId: integer('owner').references(() => designers.id),
+    name: text(),
+    syncedAt: timestamp('synced_at'),
+    till: date(),
+  })
+  const labels = pgTable('labels', { clientId: integer('client_id').notNull(), label: text().notNull() })
+  const designer = watch(designers, ['id', 'partnerId'], (row) => [`user/${row.id}`, `group/admins-${row.partnerId}`])
+  const list = defineTables({
+    designers: designer,
+    clients: watchOf(clients, 'designerId', designer, { noise: ['syncedAt'] }),
+  })
+  const of = (id: number, partnerId: number) => ({ id, partnerId })
+
+  beforeEach(async () => {
+    await client`drop table if exists labels, clients, designers`
+    await client`create table designers (id int primary key, partner_id int not null, name text)`
+    await client`create table clients (id int primary key, owner int references designers on delete cascade, name text, synced_at timestamp, till date)`
+    await client`create table labels (client_id int not null, label text not null)`
+    await client`insert into designers select i, 70 + i % 2 from generate_series(1, 40) i`
+    await install(list)
+  })
+  afterEach(async () => {
+    await client`drop table labels, clients, designers`
+  })
+
+  test('its own id beside the columns of the owner; what is noise or no change says nothing', async () => {
+    await client`insert into clients (id, owner) values (501, 1), (502, 2)`
+    await client`update clients set name = 'x' where id = 501`
+    await client`update clients set name = name, synced_at = now()`
+    await client`delete from clients where id = 502`
+    expect(await told()).toEqual([
+      [
+        'clients',
+        [
+          { '@id': '501', '@of': of(1, 71) },
+          { '@id': '502', '@of': of(2, 70) },
+        ],
+      ],
+      ['clients', [{ '@id': '501', '@of': of(1, 71) }]],
+      ['clients', [{ '@id': '502', '@of': of(2, 70) }]],
+    ])
+    expect(warnings).toEqual([])
+  })
+
+  test('handed to another, it tells both', async () => {
+    await client`insert into clients (id, owner) values (501, 1)`
+    await told()
+    await client`update clients set owner = 2`
+    expect(await told()).toEqual([
+      [
+        'clients',
+        [
+          { '@id': '501', '@of': of(1, 71) },
+          { '@id': '501', '@of': of(2, 70) },
+        ],
+      ],
+    ])
+  })
+
+  test('nobody is its owner, before or after, or a cascade has taken him already: that is said, and the others keep theirs', async () => {
+    await client`insert into clients (id, owner) values (501, null), (502, 2)`
+    await client`update clients set owner = 1 where id = 501`
+    await client`delete from designers where id = 2`
+    const [inserted, handed, ...gone] = await told()
+    expect(inserted).toEqual([
+      'clients',
+      [
+        { '@id': '501', '@of': null },
+        { '@id': '502', '@of': of(2, 70) },
+      ],
+    ])
+    expect(handed).toEqual([
+      'clients',
+      [
+        { '@id': '501', '@of': of(1, 71) },
+        { '@id': '501', '@of': null },
+      ],
+    ])
+    expect(gone).toContainEqual(['clients', [{ '@id': '502', '@of': null }]])
+    expect(gone).toContainEqual(['designers', [of(2, 70)]])
+  })
+
+  test('a bulk gives up the ids and keeps the owners', async () => {
+    await client`insert into clients (id, owner) select i, 1 + i % 40 from generate_series(1, 200) i`
+    await client`insert into clients (id, owner) select i, 1 + i % 40 from generate_series(201, 5200) i`
+    await client`update clients set owner = 3 where owner in (1, 2)`
+    const [few, many, moved] = await told()
+    expect([few?.[1]?.length, many?.[1]?.length]).toEqual([200, 40])
+    expect(many?.[1]).toContainEqual({ '@of': of(1, 71) })
+    expect(moved?.[1]).toEqual([{ '@of': of(1, 71) }, { '@of': of(2, 70) }, { '@of': of(3, 71) }])
+  })
+
+  test('the days are those of the child; without a key of its own it names no id', async () => {
+    await install({
+      clients: watchOf(clients, 'designerId', designer, { days: 'till' }),
+      labels: watchOf(
+        labels,
+        'clientId',
+        watch(clients, ['designerId'], (row) => [`user/${String(row.designerId)}`]),
+      ),
+    })
+    await client`insert into clients (id, owner, till) values (501, 1, '2026-12-10')`
+    await client`update clients set till = '2027-02-01'`
+    await client`insert into labels values (501, 'a'), (501, 'b')`
+    const day = (text_: string): number => Date.parse(text_) / 86_400_000
+    const [december, february] = ['2026-12-10', '2027-02-01'].map(
+      (one) => `[${String(day(one))},${String(day(one) + 1)})`,
+    )
+    expect(await told()).toEqual([
+      ['clients', [{ '@id': '501', '@of': of(1, 71), '@days': `{${december!}}` }]],
+      ['clients', [{ '@id': '501', '@of': of(1, 71), '@days': `{${december!},${february!}}` }]],
+      ['labels', [{ '@of': { designerId: 1 } }]],
+    ])
+  })
+
+  test('what cannot be is refused where it is written, and what the database has not by the step', async () => {
+    expect(() => defineTables({ clients: watchOf(clients, 'designerId', designer), designers: designer })).not.toThrow()
+    expect(() =>
+      watchOf(
+        clients,
+        'designerId',
+        watch(claims, ['id'], () => ['all']),
+      ),
+    ).toThrow('watchOf: clients.designerId does not refer to the primary key of claims')
+    expect(() =>
+      watchOf(
+        labels,
+        'clientId',
+        watch(visits, ['page'], () => ['all']),
+      ),
+    ).toThrow('watchOf: visits has no primary key of one column')
+    expect(() => watchOf(clients, 'designerId', designer, { noise: ['designerId'] })).toThrow('designerId is noise')
+    expect(() => watchOf(clients, 'designerId', designer, { days: 'till', noise: ['till'] })).toThrow('till is noise')
+    await client`alter table designers rename column partner_id to partner`
+    await expect(install({ clients: list.clients })).rejects.toThrow(
+      'clients: the table "designers" has no column "partner_id"',
+    )
+  })
+})
+
 describe('a table of another application, whose role is another', () => {
   const PORTAL = 'realtime_portal'
   const OWNER = 'realtime_owner'
@@ -548,6 +696,40 @@ describe('a table of another application, whose role is another', () => {
     expect(warnings).toEqual([])
   })
 
+  test('of a child both rights are asked for: to put a trigger on it, and to read what is named of its owner', async () => {
+    const people = pgSchema('theirs').table('people', {
+      id: integer().primaryKey(),
+      place: text().notNull(),
+      secret: text(),
+    })
+    const lines = pgSchema('theirs').table('lines', { id: integer().primaryKey(), personId: integer('person_id') })
+    const ofPeople = defineTables({
+      lines: watchOf(
+        lines,
+        'personId',
+        watch(people, ['place'], (row) => [`group/${row.place}`]),
+      ),
+    })
+    await owner`create table theirs.people (id int primary key, place text not null, secret text)`
+    await owner`create table theirs.lines (id int primary key, person_id int)`
+    await owner`insert into theirs.people values (1, 'north', 'x')`
+    const right = `grant select ("id", "place") on "theirs"."people" to "${PORTAL}"`
+    const error = await installAs(ofPeople).catch((caught: unknown) => String(caught))
+    expect(error).toContain(`grant trigger on "theirs"."lines" to "${PORTAL}"`)
+    expect(error).toContain(right)
+    await owner`grant trigger on theirs.lines to ${owner(PORTAL)}`
+    await expect(installAs(ofPeople)).rejects.toThrow(right)
+
+    await owner.unsafe(right)
+    expect(await installAs(ofPeople)).toEqual(['functions: lines', 'lines is watched'])
+    await owner`insert into theirs.lines values (7, 1)`
+    expect(await told()).toEqual([['lines', [{ '@id': '7', '@of': { place: 'north' } }]]])
+    expect(warnings).toEqual([])
+    /* Without it every change would be told to everybody. */
+    await owner`revoke select ("id", "place") on theirs.people from ${owner(PORTAL)}`
+    await expect(installAs(ofPeople)).rejects.toThrow(right)
+  })
+
   test('the right is taken away: what is watched stays, and can be given up', async () => {
     await owner`grant trigger on theirs.orders to ${owner(PORTAL)}`
     await installAs(list)
@@ -576,3 +758,9 @@ watch(claims, ['id'], () => ['all'], { days: 'syncedAt' })
 watch(claims, ['id'], () => ['all'], { days: ['syncedAt', 'updatedAt'] })
 // @ts-expect-error -- no day can be taken from it
 watch(claims, ['id'], () => ['all'], { days: 'title' })
+const entry = watch(claims, ['id'], () => ['all'])
+watchOf(typed, 'id', entry)
+// @ts-expect-error -- no such column
+void (() => watchOf(typed, 'lost', entry))
+// @ts-expect-error -- the owner of an owner
+void (() => watchOf(typed, 'id', watchOf(typed, 'id', entry)))

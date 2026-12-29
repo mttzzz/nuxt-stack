@@ -4,7 +4,7 @@ import { getTableConfig, type PgTable } from 'drizzle-orm/pg-core'
 import { DAYS } from '../days.ts'
 import { spareIdOf } from './bulk.ts'
 import { ASLEEP, IDS_MAX, LOG, READER, SCHEMA_NAME, VALUES_MAX } from './schema.ts'
-import { idOf, primaryKeyOf, type Watched } from './tables.ts'
+import { ID, idOf, isChild, OWNER, primaryKeyOf, type Watched } from './tables.ts'
 
 /* THE FUNCTION OF A WATCHED TABLE, one for its four triggers. */
 
@@ -58,8 +58,21 @@ function daysIn({ table, days = [] }: Watched): { columns: { alias: string; sql:
   }
 }
 
-/** The body of the function: its text in the database is compared with this one. */
-export function bodyOf(name: string, watched: Watched): string {
+const keysOf = ({ table }: Watched): string[] => primaryKeyOf(table).map(quoted)
+
+/** What the function reads of the owner's table: his key and the named columns, as the database calls them. */
+export const ownerColumnsOf = ({ columns, of }: Watched): string[] => {
+  if (!of) return []
+  const owned = getColumns(of.table)
+  return [...new Set([...primaryKeyOf(of.table), ...columns.map((key) => owned[key]!.name)])]
+}
+
+/** The body of the function: its text in the database is compared with this one. `ownerAddress`: with its schema, the function has no search path. */
+export function bodyOf(
+  name: string,
+  watched: Watched,
+  ownerAddress = watched.of && addressOf(watched.of.table),
+): string {
   const { of, word = name } = watched
   const columns = getColumns(watched.table)
   const owned = getColumns(of?.table ?? watched.table)
@@ -72,36 +85,59 @@ export function bodyOf(name: string, watched: Watched): string {
     .map(([, column]) => ({ name: quoted(column.name), isLong: LONG.test(column.getSQLType()) }))
     .toSorted((a, b) => Number(a.isLong) - Number(b.isLong))
     .map((column) => column.name)
-  const keys = primaryKeyOf(watched.table).map(quoted)
+  const keys = keysOf(watched)
   const whole = (side: string): string => `row(${compared.map((column) => `${side}.${column}`).join(', ')})`
   const spare = spareIdOf(watched)
   const most = spare === undefined ? VALUES_MAX : IDS_MAX
   /* Rows with a key differ all, and a changed one gives two values: there is no need to look at more of them than may be named. */
-  const enough = idOf(watched) === undefined ? '' : ` limit ${String(2 * most + 2)}`
-  const aliases = named.map(({ alias }) => alias).join(', ')
+  const id = idOf(watched)
+  const enough = id === undefined ? '' : ` limit ${String(2 * most + 2)}`
+  /* Beside the columns of the owner: the id of the row itself, and whether he is there at all. No alias is a name a column may have. */
+  const isOwned = isChild(watched)
+  const ownId = isOwned && id !== undefined ? [{ alias: 'k0', sql: `${keysOf(watched)[0]!}::text` }] : []
+  const grouping = [...named, ...ownId, ...(isOwned ? [{ alias: 'has' }] : [])]
+  const aliases = grouping.map(({ alias }) => alias).join(', ')
   /* What is taken of the changed rows themselves: the named columns, or the key of the row they belong to. */
   const days = watched.days && daysIn(watched)
-  const taken = of ? [{ alias: 'owner', sql: quoted(columns[of.key]!.name) }] : [...named, ...(days?.columns ?? [])]
+  const own = [...ownId, ...(days?.columns ?? [])]
+  const taken = of
+    ? [{ alias: isOwned ? 'p0' : 'owner', sql: quoted(columns[of.key]!.name) }, ...own]
+    : [...named, ...own]
   const takenAliases = taken.map(({ alias }) => alias).join(', ')
   const values = (side: string): string => taken.map(({ alias, sql }) => `${side}.${sql} as ${alias}`).join(', ')
-  const found = (rows: string, limit = enough): string =>
-    of
-      ? `(select ${named.map(({ alias, sql }) => `o.${sql} as ${alias}`).join(', ')} from (${rows}) as own
-          join ${addressOf(of.table)} o on o.${quoted(primaryKeyOf(of.table)[0]!)} = own.owner)`
-      : `(${rows}${limit})`
+  const found = (rows: string, limit = enough): string => {
+    if (!of) return `(${rows}${limit})`
+    const fromOwner = named.map(({ alias, sql }) => `o.${sql} as ${alias}`)
+    const ownerKey = `o.${quoted(primaryKeyOf(of.table)[0]!)}`
+    if (!isOwned)
+      return `(select ${fromOwner.join(', ')} from (${rows}) as own
+          join ${ownerAddress!} o on ${ownerKey} = own.owner)`
+    return `(select ${[...fromOwner, ...own.map(({ alias }) => `own.${alias}`), `${ownerKey} is not null as has`].join(', ')}
+          from (${rows}${limit}) as own left join ${ownerAddress!} o on ${ownerKey} = own.p0)`
+  }
 
-  const objectOf = (columnsOf: readonly { key: string; alias: string }[]): string =>
-    `jsonb_agg(jsonb_build_object(${columnsOf.map(({ key, alias }) => `${text(key)}, ${alias}`).join(', ')}))`
-  const kept = named.filter(({ key }) => key !== spare)
+  const pairsOf = (columnsOf: readonly { key: string; alias: string }[]): string =>
+    `jsonb_build_object(${columnsOf.map(({ key, alias }) => `${text(key)}, ${alias}`).join(', ')})`
+  const objectOf = (columnsOf: readonly { key: string; alias: string }[]): string => `jsonb_agg(${pairsOf(columnsOf)})`
+  const logged = isOwned
+    ? [
+        ...ownId.map(({ alias }) => ({ key: ID, alias })),
+        { key: OWNER, alias: `case when has then ${pairsOf(named)} end` },
+      ]
+    : named
+  const kept = (
+    isOwned ? grouping.filter(({ alias }) => alias !== 'k0') : named.filter(({ key }) => key !== spare)
+  ).map(({ alias }) => alias)
+  const loggedKept = logged.filter(({ key }) => key !== spare)
   /* All the changed rows are gone through for it, and the first question has stopped at the first few hundred. */
   const withoutIds = (rows: string): string =>
     kept.length === 0
       ? `told := '[{}]';`
-      : `select case when count(*) <= ${String(VALUES_MAX)} then ${objectOf(kept)} else '[]' end into told
-        from (select distinct ${kept.map(({ alias }) => alias).join(', ')} from ${found(rows, '')} as found limit ${String(VALUES_MAX + 1)}) as few;`
+      : `select case when count(*) <= ${String(VALUES_MAX)} then ${objectOf(loggedKept)} else '[]' end into told
+        from (select distinct ${kept.join(', ')} from ${found(rows, '')} as found limit ${String(VALUES_MAX + 1)}) as few;`
   /* Not among what is distinct: a row that goes to another day stays one value, and a table does not reach its bound sooner for its days. A bulk
      without the ids gives them up too. */
-  const told = days ? [...named, { key: DAYS, alias: 'days' }] : named
+  const told = days ? [...logged, { key: DAYS, alias: 'days' }] : logged
   const few = days ? `select ${aliases}, ${days.sql} as days` : `select distinct ${aliases}`
   const grouped = days ? ` group by ${aliases}` : ''
   const say = (
