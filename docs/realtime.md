@@ -286,12 +286,19 @@ silent while the tab itself changes the person.
 | `'changes with a release'`                                 | never: a sentence says why the query is not live                                       |
 | with `every: 300` beside                                   | the same, but not more often than once in 300 s                                        |
 | with `outside: 'the balance is asked of the bank'` beside  | the same, and by the project's own `staleTime` and `refetchOnReturn`                   |
+| with `until: (data: Day) => data.endsAt` beside            | the same, and at the moment up to which this answer holds                              |
 
 - **Name every table the endpoint reads**: joins, relations of `db.query`, permission checks, the tables of a view. What is not named stays old on the screen:
   while the connection is on and nothing was missed, a live query is read for no other reason. Only data older than ten minutes are asked for anew on return to the
   tab or when the page is opened again. Its `staleTime` and `refetchOnReturn` hold without a connection; `refetchOnMount: 'always'` and `staleTime: 'static'` stay.
 - **`outside` is for an answer that is also made of what no message comes of**: a bank, another program, a file. The tables are heard as ever, but the answer is
   not trusted for ten minutes: it is read again as without live messages.
+- **`until` is for an answer that changes by the clock**: «today», «overdue», «left». At midnight no row changes and nobody tells, and `refetchInterval` beside `live` is
+  what the guard `liveQueries` refuses. The function gets the answer, as `queryFn` gives it, and says up to which moment it holds: a `Date`, ms, an ISO string with its
+  zone, or nothing. `until: (tasks: Task[]) => tasks.find((task) => !task.isOverdue)?.till` for a list in the order of its terms; the end of a day is best named by the server, which knows whose.
+  - It is read again within some five seconds after that moment by the clock of the server: every tab of the portal has the same midnight. A hidden tab reads when it is shown, one that has slept
+    through it on return, a page opened again at once. The connection is not needed for it. `every` holds here too.
+  - Name the next moment, not one that has passed (the term of a task already overdue): such an answer is read again once a minute.
 - **A `GET` that writes a table it names wakes itself**: read, write, message, read. Let such a table say in `defineTables` why nobody hears of it, or move the write
   out of the `GET`.
 - **`of` is for a person in many circles on a page about one of them.** An operator is in 113 groups `group/salon-<id>` and looks at the calendar of one:

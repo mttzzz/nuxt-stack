@@ -14,6 +14,9 @@ declare module '@tanstack/vue-query' {
       /** With `live`: the answer is also made of something no message comes of (a bank, another program), in a sentence. Changes of the
        *  tables are heard, and `staleTime` and the reading on return stay as the project has set them. */
       outside?: string
+      /** Up to which moment this answer holds, for one that changes by the clock («today», «overdue»): it is read again then. Asked of each
+       *  answer as `queryFn` gives it, a page of a list among its `pages`. A string names its time zone. */
+      until?: (data: never) => Date | number | string | null | undefined
       [other: string]: unknown
     }
   }
@@ -51,6 +54,15 @@ export function isLostWith(query: Query, way: Way): boolean {
 /** Does it name this very row? */
 export const isOfRow = (query: Query, table: string, id: string): boolean =>
   partsOf(query).some((part) => typeof part !== 'string' && !isNarrow(part) && part[0] === table && part[1] === id)
+
+/** The moment up to which the answer holds, ms. */
+export function endOf(query: Query): number | undefined {
+  const asked = new Set(metasOf(query).map((meta) => meta?.until))
+  /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the project has named the type of its own answer */
+  const moments = [...asked].map((until) => until?.(query.state.data as never) ?? Number.NaN)
+  const ends = moments.map((moment) => new Date(moment).getTime()).filter((end) => !Number.isNaN(end))
+  return ends.length === 0 ? undefined : Math.min(...ends)
+}
 
 /** The wish of the project, in ms. */
 export const pauseOf = (query: Query): number =>

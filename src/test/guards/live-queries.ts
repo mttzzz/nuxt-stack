@@ -112,7 +112,9 @@ function problemsOf(source: Source, open: number, names: ReadonlyMap<string, boo
   })
   const interval = valueOf(source, open, 'refetchInterval')
   if (interval && interval.text !== 'false')
-    problems.push('refetchInterval beside live is a leftover of polling: the changes come by themselves')
+    problems.push(
+      'refetchInterval beside live is a leftover of polling: the changes come by themselves, and an answer that changes by the clock says how long it holds, meta: { live, until }',
+    )
   return problems
 }
 

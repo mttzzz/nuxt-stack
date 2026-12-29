@@ -56,7 +56,8 @@ interface Read {
 export interface Rereads {
   /** The answers of these queries are out of date. `isLoss`: it is not known what has changed, so the screen is behind until they are read.
    *  `isAtOnce`: no query rests, however dear. `age`: how many ms ago the change was committed. `isPushed`, asked once of each: the server
-   *  itself will send what has changed of this one (`./pushes.ts`). Answers with what came of it. */
+   *  itself will send what has changed of this one (`./pushes.ts`). `amongMs`: many tabs mark it at one moment, and read within so long.
+   *  Answers with what came of it. */
   mark: (
     concerns: (query: Query) => boolean,
     change?: {
@@ -64,6 +65,7 @@ export interface Rereads {
       isAtOnce?: boolean
       age?: number | undefined
       isPushed?: (query: Query) => boolean
+      amongMs?: number
     },
   ) => Exclude<LabelsOf<'marks'>[0], 'applied'>
   /** The answer has come without being asked for: `queryFn` gets it at once, and no request leaves. */
@@ -349,7 +351,7 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
   }
 
   return {
-    mark(concerns, { isLoss = false, isAtOnce = false, age, isPushed = () => false } = {}) {
+    mark(concerns, { isLoss = false, isAtOnce = false, age, isPushed = () => false, amongMs = 0 } = {}) {
       const concerned = new Set(cache.findAll({ predicate: concerns }))
       if (concerned.size === 0) return 'idle'
       /* At once: a page opened before the read has to know that what the cache holds is old. */
@@ -364,7 +366,7 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
         /* Whoever has made the change does not count: it is about the screen of another person. */
         if (!isOwn(query, at)) grow(query, at, age)
         if (isAtOnce) urgent.add(query)
-        if (!pushed.has(query)) plan(query, at)
+        if (!pushed.has(query)) plan(query, at, Math.random() * amongMs)
         if (isLoss && query.isActive()) owed.set(query, lastRead)
       }
       if (owed.size > 0) changed()
