@@ -1,6 +1,6 @@
 /* WHO HEARS OF A CHANGE in the messages: the author, and those who answer. */
 
-import { type Tables, watch, watchOf } from '../realtime/changes/tables.ts'
+import { type Tables, watch, watchPart } from '../realtime/changes/tables.ts'
 import type { Circle } from '../realtime/protocol.ts'
 import { files, messages, replies, seen } from './schema.ts'
 import { LIVE } from './types.ts'
@@ -15,10 +15,10 @@ const message = watch(messages, ['person'], ({ person }) => [`user/${person}`, T
 
 export const tables: Tables = {
   [LIVE.messages]: message,
-  [`${LIVE.messages}-replies`]: watchOf(replies, 'messageId', message, {
+  [`${LIVE.messages}-replies`]: watchPart(replies, 'messageId', message, {
     word: LIVE.messages,
     noise: ['author', 'toldAt', 'tellTries'],
   }),
-  [`${LIVE.messages}-files`]: watchOf(files, 'messageId', message, { word: LIVE.messages }),
+  [`${LIVE.messages}-files`]: watchPart(files, 'messageId', message, { word: LIVE.messages }),
   [LIVE.seen]: watch(seen, ['person'], ({ person }) => [`user/${person}`]),
 }

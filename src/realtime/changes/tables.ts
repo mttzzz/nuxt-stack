@@ -48,12 +48,24 @@ export interface Watched {
   circlesOf: (row: Readonly<Record<string, unknown>>) => readonly Circle[]
   /** Of the package's own tables: what the messages say instead of the name, so that several tables are one word. */
   word?: string
-  /** Of the package's own tables: the named columns are those of `table`, whose key stands in the column `key` of this one. */
+  /** The named columns are those of `table`, whose key stands in the column `key` of this one. */
   of?: { table: PgTable; key: string }
+}
+
+/** A table that names columns of its own. */
+interface WatchedItself extends Watched {
+  of?: undefined
 }
 
 /** The key is the name of the table in `meta.live` of a query. A sentence instead of `watch` says why nobody hears of the table. */
 export type Tables = Readonly<Record<string, Watched | string>>
+
+/** A row that changes this alone would go to another day, or to another owner, and nobody would hear. */
+function refuseNoise(noise: readonly string[], where: readonly string[], who: string): void {
+  const lost = where.find((column) => noise.includes(column))
+  if (lost !== undefined)
+    throw new Error(`${who}: ${lost} is noise, and nobody would hear of a row that goes to another day or owner`)
+}
 
 /**
  * Changes of the table are told to the circles of `circlesOf`, of the row as it was and as it has become. Name only the columns the circles
@@ -65,12 +77,9 @@ export function watch<Table extends PgTable, const Names extends readonly [Namea
   columns: Names,
   circlesOf: (row: NamedColumns<Table, Names[number]>) => readonly Circle[],
   { noise = [], days }: WatchOptions<ColumnOf<Table>, DayOf<Table>> = {},
-): Watched {
+): WatchedItself {
   const dated = [days ?? []].flat()
-  for (const column of noise) {
-    if (dated.some((day) => day === column))
-      throw new Error(`watch: ${column} is noise, and nobody would hear of a row that goes to another day`)
-  }
+  refuseNoise(noise, dated, 'watch')
   return {
     table,
     columns,
@@ -81,13 +90,60 @@ export function watch<Table extends PgTable, const Names extends readonly [Namea
   }
 }
 
-/** A table whose rows belong to those of another one, a reply to its message: it tells whom that row tells, under the same word. */
-export const watchOf = <Table extends PgTable>(
+/** Does the column hold the key of the owner? What the schema does not say is believed. */
+function isKeyOf(table: PgTable, column: string, owner: PgTable, ownerKey: string): boolean {
+  const { foreignKeys } = getTableConfig(table)
+  const targets = foreignKeys
+    .map((key) => key.reference())
+    .filter(({ columns }) => columns.length === 1 && columns[0]!.name === column)
+  return (
+    targets.length === 0 ||
+    targets.some(({ foreignTable, foreignColumns }) => foreignTable === owner && foreignColumns[0]!.name === ownerKey)
+  )
+}
+
+/**
+ * A child row whose table does not hold whom it concerns: it tells whom the row of `owner` tells, the one whose primary key stands in the column
+ * `key`; handed to another, it tells both. The messages name the child's own id. When the key is empty, or the owner is gone, everybody hears.
+ * `owner` is what the owner's table has in the list itself, or a `watch` of its own; `noise` and `days` are the child's.
+ *
+ *     clients: watchOf(clients, 'designerId', designer),
+ *
+ * A change of the owner says nothing of his children: a query names both tables.
+ */
+export function watchOf<Table extends PgTable>(
+  table: Table,
+  key: Nameable<Table>,
+  { table: owner, columns, circlesOf }: WatchedItself,
+  { noise = [], days }: WatchOptions<ColumnOf<Table>, DayOf<Table>> = {},
+): Watched {
+  const { name } = getTableConfig(owner)
+  const [ownerKey, ...others] = primaryKeyOf(owner)
+  if (ownerKey === undefined || others.length > 0) throw new Error(`watchOf: ${name} has no primary key of one column`)
+  if (!isKeyOf(table, getColumns(table)[key]!.name, owner, ownerKey))
+    throw new Error(`watchOf: ${getTableConfig(table).name}.${key} does not refer to the primary key of ${name}`)
+  const dated = [days ?? []].flat()
+  refuseNoise(noise, [key, ...dated], 'watchOf')
+  return { table, columns, noise, ...(dated.length > 0 && { days: dated }), circlesOf, of: { table: owner, key } }
+}
+
+/** A part of the rows of another table, under the same word, a reply to its message. An owner who is gone has told of it himself. */
+export const watchPart = <Table extends PgTable>(
   table: Table,
   key: ColumnOf<Table>,
-  { table: owner, columns, circlesOf }: Watched,
+  { table: owner, columns, circlesOf }: WatchedItself,
   { word, noise = [] }: Pick<WatchOptions<ColumnOf<Table>>, 'noise'> & { word: string },
 ): Watched => ({ table, columns, noise, circlesOf, word, of: { table: owner, key } })
+
+/* How the log has a row of `watchOf`. Apart from each other, and called as no column is: the `id` of the owner must not pass for that of the row,
+   neither here nor in a pod of the version before. */
+/** The id of the row itself. */
+export const ID = '@id'
+/** The named columns of its owner; null: he is not known. */
+export const OWNER = '@of'
+
+/** Of `watchOf`: is told by the owner's columns, under a name of its own. */
+export const isChild = ({ of, word }: Watched): boolean => of !== undefined && word === undefined
 
 export const isWatched = (entry: Watched | string): entry is Watched => typeof entry !== 'string'
 
@@ -95,10 +151,11 @@ export const isWatched = (entry: Watched | string): entry is Watched => typeof e
 export const watchedOf = (tables: Tables): [name: string, entry: Watched][] =>
   Object.entries(tables).filter((pair): pair is [string, Watched] => isWatched(pair[1]))
 
-/** The column of a primary key of one column, by its name in the code: the `ids` of a message are its values. */
-export function idOf({ table, columns, of }: Watched): string | undefined {
-  if (of) return undefined
+/** Under what name the log has the value of a primary key of one column, by its name in the code: the `ids` of a message are these values. */
+export function idOf(watched: Watched): string | undefined {
+  const { table, columns, of } = watched
   const keys = primaryKeyOf(table)
+  if (of) return isChild(watched) && keys.length === 1 ? ID : undefined
   const found = Object.entries(getColumns(table)).find(([, column]) => column.name === keys[0])?.[0]
   return keys.length === 1 && found !== undefined && columns.includes(found) ? found : undefined
 }

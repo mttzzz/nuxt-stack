@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 
 import { getColumns } from 'drizzle-orm'
+import { getTableConfig } from 'drizzle-orm/pg-core'
 import type postgres from 'postgres'
 
 import type { MigrationStep } from '../../migrate/index.ts'
@@ -11,7 +12,7 @@ import { tables as voiceTables } from '../../voice/live.ts'
 import { gateFromEnv } from '../gate-client.ts'
 import { LOG, READER, SCHEMA_NAME, SERVER } from './schema.ts'
 import { type Tables, type Watched, watchedOf } from './tables.ts'
-import { addressOf, bodyOf, createFunction, functionOf, quoted, TRIGGERS } from './triggers.ts'
+import { addressOf, bodyOf, createFunction, functionOf, ownerColumnsOf, quoted, TRIGGERS } from './triggers.ts'
 
 const INSTALL = `
   create schema ${SCHEMA_NAME};
@@ -77,21 +78,63 @@ async function patiently(client: postgres.Sql, statements: readonly string[], tr
 
 /* Asked of the database: a body with the name of a lost column would be created without a word and would fail at the first write. */
 async function refuseUnknown(client: postgres.Sql, watched: readonly (readonly [string, Watched])[]): Promise<void> {
+  const wanted = watched.flatMap(([name, entry]) => [
+    {
+      name,
+      address: addressOf(entry.table),
+      columns: Object.values(getColumns(entry.table)).map((column) => column.name),
+    },
+    ...(entry.of ? [{ name, address: addressOf(entry.of.table), columns: ownerColumnsOf(entry) }] : []),
+  ])
   const found = await client<Array<{ address: string; names: string[] | null }>>`
     select address, (
       select array_agg(attname::text) from pg_attribute
       where attrelid = to_regclass(address) and attnum > 0 and not attisdropped
     ) as names
-    from unnest(${watched.map(([, entry]) => addressOf(entry.table))}::text[]) as address`
+    from unnest(${wanted.map(({ address }) => address)}::text[]) as address`
   const columnsOf = new Map(found.map(({ address, names }) => [address, names]))
-  const lost = watched.flatMap(([name, entry]) => {
-    const known = columnsOf.get(addressOf(entry.table))
-    if (!known) return [`${name}: the database has no table ${addressOf(entry.table)}`]
-    return Object.values(getColumns(entry.table))
-      .filter((column) => !known.includes(column.name))
-      .map((column) => `${name}: the table ${addressOf(entry.table)} has no column "${column.name}"`)
+  const lost = wanted.flatMap(({ name, address, columns }) => {
+    const known = columnsOf.get(address)
+    if (!known) return [`${name}: the database has no table ${address}`]
+    return columns
+      .filter((column) => !known.includes(column))
+      .map((column) => `${name}: the table ${address} has no column "${column}"`)
   })
   if (lost.length > 0) throw new Error(`the watched tables are not what the schema says:\n${lost.join('\n')}`)
+}
+
+/** The tables of the owners with their schemas: what the search path of the migrator finds, the function would not. */
+async function ownerAddresses(
+  client: postgres.Sql,
+  watched: readonly (readonly [string, Watched])[],
+): Promise<(watched: Watched) => string | undefined> {
+  const short = watched.flatMap(([, { of }]) => (of ? [addressOf(of.table)] : []))
+  const found = await client<Array<{ address: string; full: string }>>`
+    select address, quote_ident(nspname) || '.' || address as full
+    from unnest(${short}::text[]) as address
+      join pg_class on pg_class.oid = to_regclass(address) join pg_namespace on pg_namespace.oid = relnamespace`
+  const fullOf = new Map(found.map(({ address, full }) => [address, full]))
+  return ({ of }) => {
+    if (!of) return undefined
+    const address = addressOf(of.table)
+    return getTableConfig(of.table).schema === undefined ? fullOf.get(address) : address
+  }
+}
+
+/** Grants that the functions lack: they read the owner of a child row. Without them every change would be told to everybody. */
+async function unreadOwners(client: postgres.Sql, watched: readonly (readonly [string, Watched])[]): Promise<string[]> {
+  const owners = watched.flatMap(([, entry]) =>
+    entry.of ? [{ address: addressOf(entry.of.table), columns: ownerColumnsOf(entry) }] : [],
+  )
+  const refused = await client<Array<{ address: string; me: string }>>`
+    select distinct address, current_user::text as me
+    from unnest(${owners.flatMap(({ address, columns }) => columns.map(() => address))}::text[],
+      ${owners.flatMap(({ columns }) => columns)}::text[]) as wanted (address, name)
+    where not has_column_privilege(to_regclass(address), name, 'select')`
+  return refused.map(({ address, me }) => {
+    const all = new Set(owners.filter((one) => one.address === address).flatMap((one) => one.columns))
+    return `  grant select (${[...all].map(quoted).join(', ')}) on ${address} to ${quoted(me)}`
+  })
 }
 
 /* With the triggers and without the gate everything is green, and no page is live. */
@@ -116,8 +159,8 @@ async function partsOf(client: postgres.Sql): Promise<[string, Watched][]> {
  * Migrator step: brings the triggers of the watched tables to `tables`, the same list as in `defineRealtime`; without a difference it
  * changes nothing and says nothing. The tables of `/voice` and `/telegram/link` join it by themselves. `appRole` is the role of the pods when
  * it is not the migrator's. Whoever else writes into a watched table needs no rights here: the triggers act for the migrator. A table of
- * another owner is watched with his `grant trigger`, and nothing here takes more than that. In a deployment it stops before the migrations
- * when the address of the gate or its key is missing.
+ * another owner is watched with his `grant trigger`, that of a parent (`watchOf`) is read with his `grant select`, and nothing here takes
+ * more. In a deployment it stops before the migrations when the address of the gate or its key is missing.
  */
 export function realtimeSchema({ tables = {}, appRole }: { tables?: Tables; appRole?: string } = {}): MigrationStep {
   return {
@@ -177,15 +220,15 @@ export function realtimeSchema({ tables = {}, appRole }: { tables?: Tables; appR
         )
         return missing.length === 0 ? [] : [{ name, address: addressOf(entry.table), missing }]
       })
-      const refused = unwatched.flatMap(({ name, address }) => {
-        const { may, me = '' } = ids.find((one) => one.name === name) ?? {}
-        return may === true ? [] : [`  grant trigger on ${address} to ${quoted(me)}`]
-      })
-      if (refused.length > 0) {
-        throw new Error(
-          `no right to put triggers on these tables; it is for their owner to say:\n${refused.join('\n')}`,
-        )
-      }
+      const refused = [
+        ...unwatched.flatMap(({ name, address }) => {
+          const { may, me = '' } = ids.find((one) => one.name === name) ?? {}
+          return may === true ? [] : [`  grant trigger on ${address} to ${quoted(me)}`]
+        }),
+        ...(await unreadOwners(client, watched)),
+      ]
+      if (refused.length > 0)
+        throw new Error(`no right to watch these tables; it is for their owner to say:\n${refused.join('\n')}`)
 
       for (const [name, own] of over) {
         /* With its triggers: to drop one of them by itself takes the owner of the table, who may be another. */
@@ -195,8 +238,9 @@ export function realtimeSchema({ tables = {}, appRole }: { tables?: Tables; appR
         for (const address of new Set(own.map((has) => has.address))) log(`${address} is not watched any more`)
       }
 
+      const ownerOf = await ownerAddresses(client, watched)
       const stale = watched
-        .map(([name, entry]) => ({ name, body: bodyOf(name, entry) }))
+        .map(([name, entry]) => ({ name, body: bodyOf(name, entry, ownerOf(entry)) }))
         .filter(({ name, body }) => bodies.get(name) !== body)
       if (stale.length > 0) {
         await client.begin((sql) => sql.unsafe(stale.map(({ name, body }) => createFunction(name, body)).join('\n')))

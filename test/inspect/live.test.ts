@@ -96,6 +96,7 @@ const data = async (): Promise<unknown> => {
     'seats',
     'drafts',
     'visits',
+    'remarks',
     'shifts',
     'audit',
   ]
@@ -119,6 +120,8 @@ const LIES = [
   /* A circle nobody is in. */
   'страница не узнаёт об изменении | * | partners ← ["partners"]: админ, менеджер',
   'страница не узнаёт об изменении | * | people ← ["people"]: менеджер',
+  /* The remark of the south was told to its office, which it does not name itself. */
+  'страница не узнаёт об изменении | * | remarks ← ["remarks","south?wrong"]: админ, менеджер',
   /* The tab was told, but the row is of a day the query does not name. */
   'страница не узнаёт об изменении | * | shifts ← ["days","mixed"]: админ, менеджер',
   /* A table of links, whose messages do not say which row it was: one's own is heard, another's is not. */
@@ -153,6 +156,9 @@ describe('живые данные', () => {
         ),
         expect.stringMatching(
           /изменилась строка shifts 703, .*: ответ \/api\/days\/mixed уже другой, но сказали, что она на 2027-01-15.*, а в live названы дни 2026-12-01…2026-12-31/u,
+        ),
+        expect.stringMatching(
+          /изменилась строка remarks 803, .* уже другой, но сказали о ней через group\/office-south, а в live назван group\/office-north/u,
         ),
         'страница не узнаёт об изменении: members ← ["rights"] — изменилась строка members admin, столбец slug: ответ /api/rights уже 401, а вкладке не сказали',
         'таблица не названа в live: payments ← ["paid"] — её читает GET /api/paid, функция paid: изменится — страница не узнает; впишите в meta.live',

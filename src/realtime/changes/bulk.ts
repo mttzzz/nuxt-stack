@@ -44,7 +44,8 @@ export const openItemsOf = (circles: readonly Circle[], id: unknown): Circle[] =
  *  that is misjudged by it is told to everybody in a bulk, see `mergeChanges`. */
 export function spareIdOf(watched: Watched): string | undefined {
   const id = idOf(watched)
-  if (id === undefined) return undefined
+  /* The circles of a child are made of its owner's columns. */
+  if (id === undefined || watched.of) return id
   const columns = getColumns(watched.table)
   const row = Object.fromEntries(
     watched.columns.map((key) => {

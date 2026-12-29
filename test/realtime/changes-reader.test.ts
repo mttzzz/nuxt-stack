@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaul
 import { join } from 'node:path'
 
 import { sql } from 'drizzle-orm'
-import { pgTable, text } from 'drizzle-orm/pg-core'
+import { integer, pgTable, text } from 'drizzle-orm/pg-core'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 
@@ -13,6 +13,7 @@ import {
   defineTables,
   type Tables,
   watch,
+  watchOf,
 } from '../../src/realtime/changes/index.ts'
 import { type Fate, type LogRow, mergeChanges } from '../../src/realtime/changes/merge.ts'
 import { realtimeSchema } from '../../src/realtime/changes/migrate.ts'
@@ -23,6 +24,7 @@ import { claims, createTables, members, tables } from './changes-tables.ts'
 import { startFakeGate } from './server-gate.ts'
 
 const long = pgTable('long', { id: text('id').primaryKey() })
+const partners = pgTable('partners', { id: integer('id').primaryKey(), office: text('office').notNull() })
 
 /* The pods that read the log: real Postgres, real transactions at once. The gate is an array. */
 
@@ -106,6 +108,50 @@ describe('nothing is lost, nothing is invented', () => {
     expect(told).toHaveLength(1)
     expect(told[0]?.frame).toMatchObject({ t: 'claims', d: { ids: ['17'] } })
     expect(told[0]?.to.toSorted()).toEqual(['group/partner-7', 'group/partner-8', 'item/claims/17'])
+  })
+
+  test('a child is told to the owner of its parent, with an id of its own; so many of one pass give the ids up', async () => {
+    const list = defineTables({
+      ...tables,
+      members: watchOf(
+        members,
+        'groupId',
+        watch(long, ['id'], ({ id }) => [`group/${id}`]),
+      ),
+      claims: watchOf(
+        claims,
+        'partnerId',
+        watch(partners, ['id', 'office'], ({ office }) => [`group/${office}`]),
+      ),
+    })
+    await database.client`drop table if exists long, partners`
+    await database.client`create table long (id text primary key)`
+    await database.client`create table partners (id int primary key, office text not null)`
+    await database.client`insert into partners values (7, 'north'), (8, 'south')`
+    await realtimeSchema({ tables: list }).run(database.client, () => {})
+    const heard: (readonly string[] | undefined)[] = []
+    const changes = pod(take, list)
+    changes.onRows('claims', (ids) => heard.push(ids))
+    await changes.caughtUp()
+    heard.length = 0
+    await other`insert into claims (id, partner_id) values (17, 7)`
+    await hears(1)
+    expect(told).toEqual([{ to: ['group/north'], frame: { t: 'claims', d: { ids: ['17'], at: expect.any(String) } } }])
+    expect(heard).toContainEqual(['17'])
+    told = []
+    await other.begin(async (tx) => {
+      await tx`create function many() returns void language plpgsql as $$ begin
+        for i in 1001..3100 loop
+          insert into claims (id, partner_id) values (i, 7 + i % 2);
+        end loop; end $$`
+      await tx`select many()`
+      await tx`drop function many()`
+    })
+    await hears(1)
+    expect(told).toHaveLength(1)
+    expect(told[0]!.to.toSorted()).toEqual(['group/north', 'group/south'])
+    expect(told[0]!.frame).toEqual({ t: 'claims', d: { at: expect.any(String) } })
+    await database.client`drop table long, partners`
   })
 
   test('the days of a row travel with it; too many values of one pass give them up with the ids, and are still told to their circles', async () => {
@@ -738,6 +784,50 @@ describe('what one pass says', () => {
       )[0]!.frame
     expect(idsOf(30)).toHaveProperty('d')
     expect(idsOf(45)).toEqual({ t: 'long' })
+  })
+
+  describe('of a child', () => {
+    const list = defineTables({
+      claims: watchOf(
+        claims,
+        'partnerId',
+        watch(partners, ['id', 'office'], ({ id, office }) => [`item/partners/${id}`, `group/${office}`]),
+      ),
+    })
+    const row = (id: number, owner: object | null) => ({ '@id': String(id), '@of': owner })
+    const north = { id: 7, office: 'north' }
+    const tell = (...found: Record<string, unknown>[]) => {
+      wrong.length = 0
+      return mergeChanges(list, [['claims', found]], (_, reason) => wrong.push(reason), notCircle)
+    }
+
+    test('one whose owner is not known is told to everybody by its id, the others to theirs', () => {
+      expect(tell(row(1, north), row(2, null))).toEqual([
+        { to: ['item/partners/7', 'group/north'], frame: { t: 'claims', d: { ids: ['1'] } } },
+        { to: ['all'], frame: { t: 'claims', d: { ids: ['2'] } } },
+      ])
+      expect(wrong).toEqual(['owner'])
+      expect(tell({ '@of': north })).toEqual([{ to: ['item/partners/7', 'group/north'], frame: { t: 'claims' } }])
+      expect(wrong).toEqual([])
+    })
+
+    test('a crowd keeps the open records of the owners it has', () => {
+      const [only, ...rest] = tell(...Array.from({ length: 201 }, (_, id) => row(id, north)))
+      expect(rest).toEqual([])
+      expect(only).toEqual({ to: ['item/partners/7', 'group/north'], frame: { t: 'claims' } })
+    })
+
+    test('rows of a trigger that did not know the owner, or not this column of his, are of anybody; for a pod of the former version too', () => {
+      for (const found of [{ id: 1, partnerId: 7 }, row(1, { id: 7 })]) {
+        expect(tell(found)).toEqual([{ to: ['all'], frame: { t: 'claims' } }])
+        expect(wrong).toEqual(['column'])
+      }
+      const former = defineTables({ claims: watch(claims, ['id'], () => ['group/staff']) })
+      /* The id of the owner must not pass for that of the row. */
+      expect(mergeChanges(former, [['claims', [row(1, north)]]], () => {}, notCircle)).toEqual([
+        { to: ['group/staff'], frame: { t: 'claims' } },
+      ])
+    })
   })
 
   describe('days', () => {
