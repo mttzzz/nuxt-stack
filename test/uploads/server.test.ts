@@ -289,7 +289,7 @@ describe('write', () => {
   ])('%s: refused in words', async (_name, sample, message) => {
     const key = await put(sample)
 
-    expect(await refusalOf(save({ keys: [key] }))).toEqual({ status: 422, code: 'VALIDATION_ERROR', message })
+    expect(await refusalOf(save({ keys: [key] }))).toEqual({ status: 422, code: 'UPLOAD_DAMAGED', message })
     expect(await recorded()).toEqual([])
   })
 

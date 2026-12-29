@@ -201,12 +201,12 @@ with arrows when they do not fit. The editor follows the definition's `type`: ic
 
 - **`presetAs`** — what a ready-made period button puts into the filter. By default a token: the request has `datePreset=today`, the server works out the dates (date
   presets below). A server that does not know tokens would silently return everything, so for it use `presetAs="days"`: the first and last day in the browser's
-  time zone are sent. There must be no token in `defaultValue` either.
+  time zone are sent, or in that of `zone="America/Detroit"`, where all go by the clock of one place. There must be no token in `defaultValue` either.
 - **`:can-add="false"`** — without the «Добавить фильтр» button and the «Запоминать фильтры» switch: your own window adds the filters, and the chips under it
   change and remove them.
 - In a panel's `UDashboardToolbar`, `:ui="{ left: 'min-w-0 flex-1' }"` is needed: without it the bar stretches the line, the chips do not scroll, and the neighbouring
   buttons go off the edge of a phone.
-- **The chip label is in Russian:** `01.12.2026`, `1 000 BYN`. A number without `numberLabel` stands as is: it may be an identifying number. With `numberLabel: 'BYN'` and
+- **The chip label is in Russian:** `01.12.2026`, `1 000 BYN`; with `@nuxtjs/i18n`, in [the language of the page](languages.md). A number without `numberLabel` stands as is: it may be an identifying number. With `numberLabel: 'BYN'` and
   [`/money/byn.css`](money.md) included, the ruble sign stands instead of the letters.
 - **You write the address yourself** (without `useListAddress`): `addressFilters` changes after `apply(query)` too. Before writing, compare it with
   `serializeFilters(definitions, parseFilters(definitions, route.query))`, otherwise «Назад» will lose the page number. A text field gives its value on

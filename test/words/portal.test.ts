@@ -214,6 +214,8 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
   test('a list, its filters and its refusals follow the language, numbers and days too', async () => {
     await tab()
+    /* On the islands of `zone` it is the next day already. */
+    await page.clock.install({ time: new Date('2026-12-28T20:00:00Z') })
     await page.goto(`${portal.origin}/list?dayFrom=2026-12-01&milesMin=1234.5`)
     await sees('Showing 50 of 12,363')
     await sees('from 12/1/2026')
@@ -249,8 +251,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     await page.getByRole('button', { name: 'Day desde 1/12/2026' }).click()
     expect(await page.locator('[data-slot=headCell]').first().innerText()).toMatch(/^d/iu)
     await page.getByRole('button', { name: 'Hoy', exact: true }).click()
-    const today = new Date(Date.now() + 14 * 3_600_000).toISOString().slice(0, 10)
-    await page.getByTestId('asked').getByText(`"dayFrom":"${today}","dayTo":"${today}"`).waitFor()
+    await page.getByTestId('asked').getByText('"dayFrom":"2026-12-29","dayTo":"2026-12-29"').waitFor()
 
     await page.goto(`${portal.origin}/list?state=free`)
     await sees('No se encontró nada')
