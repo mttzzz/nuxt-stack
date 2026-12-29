@@ -590,8 +590,11 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       stand.cut()
       await tab.turns('dialing')
       const [before, from] = [stand.network.connects.length, stand.network.asked.length]
+      /* The minutes of the page pass in no time, and its deadline for an answer with them. */
+      const answered = tab.page.waitForResponse('**/api/realtime/token')
       await tab.page.clock.fastForward(5 * 60_000)
       await tab.emit('focus')
+      await answered
       await tab.page.clock.runFor(90_000)
       stand.network.blocked.clear()
       await tab.emit('focus')
