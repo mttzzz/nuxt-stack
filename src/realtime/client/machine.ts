@@ -35,7 +35,7 @@ import { underWay, wait } from './rest.ts'
 import { ringOnce } from './ring.ts'
 import { OFF, state } from './state.ts'
 import { sums } from './sums.ts'
-import { client, listeners, openItems, steps, streams as earlyStreams, tab } from './tab.ts'
+import { client, listeners, openItems, steps, tab } from './tab.ts'
 import { watchUntil } from './until.ts'
 
 const logger = createLogger('realtime')
@@ -511,9 +511,7 @@ export function startMachine({ queries, session, handlers, plain, url, headers }
     return leave
   }
 
-  const joinedBefore = [...earlyStreams.values()]
-  earlyStreams.clear()
-  for (const { start } of joinedBefore) start({ join })
+  tab.streams?.start({ join })
 
   function open(whose: string): void {
     starting = setTimeout(() => {
