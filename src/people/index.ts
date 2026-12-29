@@ -2,8 +2,8 @@
    by the endpoint's permission; here it is whether this particular person may be changed. No Better Auth,
    database, Vue or `nitro/h3`: the file also ships to the browser tab. */
 
+import { say } from '../words/people/index.ts'
 import { isBanned } from './banned.ts'
-import { OWN_VISIT } from './visit.ts'
 
 export type PeopleAction =
   /** Name and everything that has no action of its own: phone, position, photo. */
@@ -107,15 +107,7 @@ export function byPermissions<Rank>(rightsOf: (person: Rank) => readonly string[
   }
 }
 
-const ONESELF: Partial<Record<PeopleAction, string>> = {
-  ban: 'Нельзя заблокировать себя',
-  remove: 'Нельзя удалить себя',
-  role: 'Нельзя менять роль самому себе',
-  impersonate: 'Войти под самим собой нельзя',
-}
-
-const TOO_MUCH = 'Нельзя выдать права, которых нет у вас'
-const OWNERS_EMAIL = 'Этот адрес закреплён за владельцем портала'
+const ONESELF: Partial<Record<PeopleAction, string>> = say.oneself
 
 const normalized = (email: string | null | undefined): string => email?.trim().toLowerCase() ?? ''
 
@@ -146,22 +138,22 @@ export function definePeoplePolicy<Rank>(options: PeoplePolicyOptions<Rank>): Pe
     action: PeopleAction,
     next?: Changes<Rank>[keyof Changes<Rank>],
   ): string | undefined {
-    if (!me) return 'Требуется авторизация'
+    if (!me) return say.signInFirst
     const { user, session } = me
     const { impersonatedBy } = session
     if (needsEmail) assertRead(target, 'email')
     if (action === 'create') {
       /* A role below the required one would stay with the owner forever: nobody changes the owner. */
-      if (isOwner(target)) return OWNERS_EMAIL
-      return outranks(user, target) ? undefined : TOO_MUCH
+      if (isOwner(target)) return say.ownersEmail
+      return outranks(user, target) ? undefined : say.tooMuch
     }
     const isEntry = action === 'impersonate'
     const isVisit = typeof impersonatedBy === 'string'
     const isOneself = target.id === user.id || target.id === impersonatedBy
     /* From inside a visit both cards are view-only: of the person visited and of the one who came. */
-    if (isVisit && isOneself) return OWN_VISIT
+    if (isVisit && isOneself) return say.ownVisit
     /* Logging in from here would write the impersonated person into the session, and the real person could not be identified. */
-    if (isEntry && isVisit) return 'Вы уже вошли под чужим именем, сначала вернитесь к себе'
+    if (isEntry && isVisit) return say.alreadyVisiting
     /* The form sends the whole card: the previous role and email in it are not an edit. */
     const isUnchanged =
       next !== undefined &&
@@ -171,23 +163,23 @@ export function definePeoplePolicy<Rank>(options: PeoplePolicyOptions<Rank>): Pe
     if (isOneself && action in ONESELF && !isUnchanged) return ONESELF[action]
     /* Someone signed in "as the owner" is not the owner. */
     if (isOwner(target) && (isVisit || !isOwner(user))) {
-      return isEntry ? 'Под владельцем портала войти нельзя' : 'Владельца портала меняет только он сам'
+      return isEntry ? say.enterOwner : say.changeOwner
     }
     /* People change their own name and email even where an equal is no longer lower in rank. */
     const isOwnCard = target.id === user.id && (action === 'rename' || action === 'email' || isUnchanged)
     if (!isOwnCard && !outranks(user, target)) {
-      return `У этого человека есть права, которых нет у вас: ${isEntry ? 'войти под ним' : 'менять его'} нельзя`
+      return isEntry ? say.enterSenior : say.changeSenior
     }
     if (isEntry) {
-      if (mayImpersonate && !mayImpersonate(user, target)) return 'Войти под этим человеком вам нельзя'
-      return isBanned(target) ? 'Человек заблокирован, войти под ним нельзя' : undefined
+      if (mayImpersonate && !mayImpersonate(user, target)) return say.enterThem
+      return isBanned(target) ? say.enterBanned : undefined
     }
     if (isUnchanged) return undefined
-    if (action === 'email' && isOwner(target)) return 'Почта владельца закреплена в настройках портала, меняют её там'
+    if (action === 'email' && isOwner(target)) return say.ownerEmailPinned
     if (next === undefined) return undefined
     const after = { ...target, ...next }
-    if (isOwner(after)) return OWNERS_EMAIL
-    return isOwnCard || outranks(user, after) ? undefined : TOO_MUCH
+    if (isOwner(after)) return say.ownersEmail
+    return isOwnCard || outranks(user, after) ? undefined : say.tooMuch
   }
 
   return {
