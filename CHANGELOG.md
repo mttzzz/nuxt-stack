@@ -1,5 +1,21 @@
 # Changes
 
+## 3.26.0
+
+Роботу: можно
+
+Live data after the first portal has tried them.
+
+- **A query may say through whose circle its rows come:** `meta: { live: [{ table: 'tasks', of: 'group/salon-88' }, 'users'] }`. For a person in many circles on a page
+  about one of them: it is read again for the changes of that circle, not of all. The plain name stays what it was. The guard `liveQueries` and the inspection know
+  the form: a page that names the wrong circle is found (`docs/realtime.md`, «Queries name their tables»).
+- A topic told to a list of circles reaches the queries of each of them, also in a tab that is in several.
+- **A table of another application in the same database can be watched** with its owner's `grant trigger on … to <role of the migrator>`: the step `realtimeSchema` takes nothing
+  that only an owner may do, also when the table is taken off the list. Without the grant it stops and names it.
+- `defineLiveRead` looks at the parameters after the session and the ability: a guest gets 401 and a stranger 403, not a 400 that says what the parameters have to be.
+- The guard `liveTables` no longer takes a difference for a rewrite: a `delete` of a list, or a `delete` and an `insert` that stand in different branches, are passed over. An entry
+  in `rewritten` that has become needless is named by the guard: remove it.
+
 ## 3.25.0
 
 Роботу: можно

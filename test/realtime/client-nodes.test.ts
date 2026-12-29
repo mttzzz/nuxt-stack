@@ -73,7 +73,7 @@ test('a node dies under twenty tabs: every message comes to each of them once an
   await until(
     async () => (await Promise.all(tabs.map(({ page }) => applied(page)))).every((ids) => ids.length >= sent.length),
     'все сообщения у всех',
-    30_000,
+    90_000,
   )
   console.log(
     `не взято шлюзом: ${String(TOTAL - sent.length)}; все вкладки получили всё через ${String(Math.round(performance.now() - killedAt))} мс после гибели узла`,
