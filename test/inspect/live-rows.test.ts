@@ -118,6 +118,40 @@ describe('a changed row', () => {
     await shown
   })
 
+  test('does not stand while a tab opens a page, and no page is opened while it does: it may be a right of them all', async () => {
+    const [first, second, third] = [worker(), worker(), worker()]
+    const isOpen = Promise.withResolvers<void>()
+    const page = Promise.withResolvers<void>()
+    const standing = Promise.withResolvers<void>()
+    const gate = Promise.withResolvers<boolean>()
+    const visit = second.inPeace(async () => {
+      isOpen.resolve()
+      await page.promise
+      return titleOf(second)
+    })
+    await isOpen.promise
+    const shown = first.inTurn(async () => {
+      const { rows: found } = await first.find(NOTES, SHOWN)
+      return first.alone(() =>
+        first.show(found[0]!, SHOWN, () => {
+          standing.resolve()
+          return gate.promise
+        }),
+      )
+    })
+    await until(async () => (await isQueued()) || !(await data()).includes('"one"'), 10_000)
+    page.resolve()
+    expect(await visit).toBe('one')
+
+    await standing.promise
+    expect(await data()).not.toContain('"one"')
+    const next = third.inPeace(() => titleOf(third))
+    await Promise.race([next, until(isQueued, 10_000)])
+    gate.resolve(true)
+    expect(await next).toBe('one')
+    await shown
+  })
+
   test('is put back as it stood at the change, not as it was found', async () => {
     const rows = worker()
     await rows.inTurn(async () => {

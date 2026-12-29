@@ -558,6 +558,8 @@ what the tab hears. Nothing is written for it; `--quick` skips it.
 | «страница услышала, но не перечитала»         | the message came, and the query neither marked its data stale nor was read because of a message                                            |
 | «вкладка не слушает живые сообщения»          | `provideRealtime` is called on no page                                                                                                     |
 
+A changed row may be a right of the person himself: a refusal (401, 403) is then another answer, `realtime.move` or `realtime.end` called by an `onRows`
+counts as heard, and the page is opened again when the row is back. A table that could not be judged is named with the reason, the others of its page are proven.
 What reads the session is no part of an answer; a handler that asks Better Auth by itself does it for its answer: call `readSession` of `/access/server`.
 Views count, and a killed inspection leaves no change behind. A busy machine makes it slower, not blinder: what could not be judged fails the run. Not seen: the first row of its kind, reads past postgres.js, SQL built with `execute` in a function.
 
