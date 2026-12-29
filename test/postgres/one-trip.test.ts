@@ -269,30 +269,75 @@ describe('values are the same as without it', () => {
     }
   })
 
-  const expressions: [name: string, ...asked: SQL[]][] = [
-    ['$1::jsonb', ...['{"a":1}', 'text', '7', ''].map((value) => sql`select ${value}::jsonb as got`)],
-    ['$1::text::jsonb', ...['{"a":1}', 'text', '7'].map((value) => sql`select ${value}::text::jsonb as got`)],
-    ['in (…)', ...[['a'], ['a', 'b'], ['7', 'b']].map((list) => sql`select ${'a'}::text in ${list} as got`)],
+  /* `trips`: of each one when its text is known. Two where the value is written by its type, looks like JSON, or its text
+     has just failed; none for what cannot be sent. */
+  const expressions: [name: string, trips: number[], ...asked: SQL[]][] = [
+    ['$1::jsonb', [2, 2, 2, 2], ...['{"a":1}', 'text', '7', ''].map((value) => sql`select ${value}::jsonb as got`)],
+    [
+      '$1::text::jsonb',
+      [2, 1, 2],
+      ...['{"a":1}', 'text', '7'].map((value) => sql`select ${value}::text::jsonb as got`),
+    ],
+    ['in (…)', [1, 1, 2], ...[['a'], ['a', 'b'], ['7', 'b']].map((list) => sql`select ${'a'}::text in ${list} as got`)],
     [
       'any($1)',
+      [2, 2, 2, 2],
       ...[['a', 'b'], ['b'], [], ['7']].map((list) => sql`select ${'a'}::text = any(${sql.param(list)}) as got`),
     ],
-    ['a type inferred from around', ...[1, 2.5, 'x'].map((value) => sql`select ${value} + 1 as got`)],
-    ['no type at all', ...['x', '7', null].map((value) => sql`select ${value} is null as got`)],
-    ['a bare one', ...['x', 7, true, null, LARGE].map((value) => sql`select ${value} as got`)],
-    ['coalesce', ...['x', '7', null].map((value) => sql`select coalesce(${value}, 'y') as got`)],
-    ['limit', ...[1, 0, '1'].map((value) => sql`select n from generate_series(1, 3) n limit ${value}`)],
+    ['a type inferred from around', [1, 1, 2], ...[1, 2.5, 'x'].map((value) => sql`select ${value} + 1 as got`)],
+    ['no type at all', [2, 2, 1], ...['x', '7', null].map((value) => sql`select ${value} is null as got`)],
+    ['a bare one', [1, 1, 1, 1, 1], ...['x', 7, true, null, LARGE].map((value) => sql`select ${value} as got`)],
+    ['coalesce', [1, 2, 1], ...['x', '7', null].map((value) => sql`select coalesce(${value}, 'y') as got`)],
+    ['limit', [1, 1, 2], ...[1, 0, '1'].map((value) => sql`select n from generate_series(1, 3) n limit ${value}`)],
     [
       'an interval',
+      [1, 2],
       ...['1 day', '7'].map((value) => sql`select (timestamp '2026-01-02' - ${value}::interval)::text as got`),
     ],
-    ['undefined', ...['x', undefined, 'x'].map((value) => sql`select ${sql.param(value)}::text as got`)],
+    ['undefined', [1, 0, 1], ...['x', undefined, 'x'].map((value) => sql`select ${sql.param(value)}::text as got`)],
   ]
-  test.each(expressions)('%s', async (_, ...asked) => {
+  test.each(expressions)('%s', async (_, trips, ...asked) => {
+    const counted: number[] = []
     const said = async (client: postgres.Sql): Promise<unknown[]> => {
       const db = drizzle({ client })
       const answers: unknown[] = []
-      for (const one of [...asked, ...asked]) answers.push(await outcome(() => db.execute(one)))
+      for (const one of [...asked, ...asked])
+        counted.push(...(await tripsOf(1, async () => answers.push(await outcome(() => db.execute(one))))))
+      return answers
+    }
+    const mine = await said(ours())
+    expect(counted.slice(asked.length)).toEqual(trips)
+    expect(mine).toEqual(await said(plain()))
+  })
+
+  test('types that came with the values: a nullable jsonb of drizzle, null and a value in turn', async () => {
+    const notes = pgTable('notes', { name: text(), note: jsonb() })
+    await database.client`create table notes (name text, note jsonb)`
+    const said = async (client: postgres.Sql): Promise<unknown[]> => {
+      const db = drizzle({ client })
+      const answers: unknown[] = []
+      /* Of the two in `values` the bare one takes after the other: a text beside a null, json beside a value. */
+      for (const note of [null, null, { a: 1 }, { a: 1 }, null, 'text', null, 'text', 'text', { a: 1 }, null, null]) {
+        answers.push(
+          await outcome(() => db.insert(notes).values({ name: 'a', note }).returning()),
+          await outcome(() =>
+            db.execute(
+              sql`select x, pg_typeof(x)::text as type from (values (${sql.param(note, notes.note)}), (${'bare'})) as t (x)`,
+            ),
+          ),
+        )
+      }
+      return answers
+    }
+    const mine = await said(ours())
+    expect(mine).toEqual(await said(plain()))
+    expect(mine.filter((answer) => !Object.hasOwn(answer as object, 'rows'))).toEqual([])
+  })
+  test('another number of values than the text has is refused as before', async () => {
+    const said = async (client: postgres.Sql): Promise<unknown[]> => {
+      const answers: unknown[] = []
+      for (const given of [['a'], ['a'], ['a', 'b'], ['a'], ['a', 'b'], ['a']])
+        answers.push(await outcome(() => client.unsafe('select $1::text as x', given)))
       return answers
     }
     expect(await said(ours())).toEqual(await said(plain()))
@@ -513,7 +558,20 @@ describe('a migration while the process lives', () => {
     for (const value of after) expect(await said(() => ours(), value)).toEqual(await said(() => plain(), value))
   })
 
-  test('text → jsonb, a value that is not JSON: refused aloud once, stored right the next time', async () => {
+  test('int → timestamptz, a number beside a text: refused aloud, right the next time', async () => {
+    await database.client`create table t (name text, x int)`
+    await database.client`insert into t values ('a', null)`
+    const client = ours()
+    const write = (x: number) => client.unsafe('update t set x = $1 where name = $2 returning x::text', [x, 'a'])
+    await write(7)
+    await write(7)
+    await database.client`alter table t alter column x type timestamptz using null`
+
+    expect(await outcome(() => write(WHEN.getTime()))).toMatchObject({ code: '22008' })
+    expect(await outcome(() => write(WHEN.getTime()))).toEqual({ rows: [{ x: '2026-01-02 03:04:05.678+00' }] })
+  })
+
+  test('text → jsonb, a value that is not JSON: one caller is refused aloud once, and stores it right the next time', async () => {
     await database.client`create table t (x text)`
     await database.client`insert into t values (null)`
     const client = ours()
@@ -561,6 +619,83 @@ describe('the rest of the driver', () => {
       ]
     }
     expect(await said(ours())).toEqual(await said(plain()))
+  })
+
+  test('a deadline holds for those that wait behind others too', async () => {
+    const client = ours({ queryTimeoutSeconds: 1 })
+    const wait = (seconds: number) => client.unsafe('select pg_sleep($1::float8), $2::text as x', [seconds, 'a'])
+    await wait(0)
+
+    const started = performance.now()
+    const all = await Promise.all(Array.from({ length: 60 }, () => outcome(() => wait(0.2))))
+
+    expect(performance.now() - started).toBeLessThan(2000)
+    const late = all.filter((one) => !Object.hasOwn(one as object, 'rows'))
+    expect(late.length).toBeGreaterThan(50)
+    for (const one of late) expect(one).toMatchObject({ code: 'QUERY_TIMEOUT' })
+  })
+
+  test('a write whose caller was told `QUERY_TIMEOUT` is not stored afterwards', async () => {
+    await database.client`create table held (id int primary key, n int)`
+    await database.client`insert into held values (1, 0)`
+    const client = ours({ max: 3, queryTimeoutSeconds: 0.5 })
+    const write = () => client.unsafe('update held set n = n + 1 where id = $1 and $2::text is not null', [1, 'a'])
+    await write()
+    await write()
+
+    const told = await database.client.begin(async (tx) => {
+      await tx`select from held where id = 1 for update`
+      const all = Promise.all(Array.from({ length: 30 }, () => outcome(write)))
+      await Bun.sleep(1200)
+      return { all }
+    })
+    for (const one of await told.all) expect(one).toMatchObject({ code: 'QUERY_TIMEOUT' })
+    await Bun.sleep(300)
+
+    expect([...(await database.client`select n from held`)]).toEqual([{ n: 2 }])
+  })
+
+  test('a write cancelled while it waits is not stored', async () => {
+    await database.client`create table t (x text)`
+    const client = ours()
+    const write = () => client.unsafe('insert into t values ($1)', ['a'])
+    const slow = () => client.unsafe('select pg_sleep(0.3), $1::text as x', ['a'])
+    await write()
+    await slow()
+
+    const neighbour = outcome(slow)
+    const waiting = write()
+    const ended = outcome(() => waiting)
+    await Bun.sleep(50)
+    await waiting.cancel()
+
+    expect(await ended).toMatchObject({ code: '57014' })
+    expect(await neighbour).toEqual({ rows: [{ pg_sleep: '', x: 'a' }] })
+    expect([...(await database.client`select count(*)::int as n from t`)]).toEqual([{ n: 1 }])
+  })
+
+  test('a full pool: transactions, connections of their own and statements all come to their turn', async () => {
+    const client = ours({ max: 2, queryTimeoutSeconds: 10 })
+    const db = drizzle({ client })
+    const ask = (one: Pick<typeof db, 'execute'>, name: string) => one.execute(sql`select ${name}::text as name`)
+    const work = Array.from({ length: 60 }, async (_, turn) => {
+      if (turn % 3 === 0) return ask(db, 'alone')
+      if (turn % 3 === 1) {
+        /* At once inside of a transaction, and in a savepoint. */
+        return db.transaction(async (tx) => {
+          await Promise.all(['a', 'b', 'c'].map((name) => ask(tx, name)))
+          return tx.transaction((nested) => Promise.all([ask(nested, 'd'), ask(nested, 'e')]))
+        })
+      }
+      const own = await client.reserve()
+      try {
+        return await Promise.all(['a', 'b'].map((name) => own.unsafe('select $1::text as x', [name])))
+      } finally {
+        own.release()
+      }
+    })
+
+    expect(await Promise.all(work)).toHaveLength(60)
   })
 
   test('a deadline and a cancel stop a statement that is known, and the next one is well', async () => {

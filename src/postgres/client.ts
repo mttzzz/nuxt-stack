@@ -38,6 +38,10 @@ export function createPostgresClient<Types extends Record<string, postgres.Postg
     backoff: (retries: number) => (0.5 + Math.random() / 2) * Math.min(3 ** retries / 100, 2),
     /* A connection that died without an RST would hold a query for up to ~15 minutes of TCP retransmits. */
     query_timeout: queryTimeoutSeconds,
+    /* One statement at a time on a connection, the others wait in the pool. The driver sends up to a hundred ahead: such a one can no longer be
+       taken back when its deadline comes, so a write is stored after its caller was told `QUERY_TIMEOUT`, and it waits behind a slow neighbour
+       while another connection is free. */
+    max_pipeline: 1,
     connection: { application_name: applicationName },
     onnotice: () => {},
     types,
