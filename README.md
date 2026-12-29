@@ -466,7 +466,9 @@ import { createPostgresClient, devSingleton } from '@mttzzz/nuxt-stack/postgres'
 import { createRedisClient } from '@mttzzz/nuxt-stack/redis'
 ```
 
-- `createPostgresClient` is ready for PgBouncer: no prepared statements and a deadline on every query. Error classification is there too:
+- `createPostgresClient` is ready for PgBouncer: no prepared statements and a deadline on every query. A text that drizzle (or `client.unsafe`) sends goes in one round
+  trip from the second time on; one with a JS array, a bare `Date` or a string that is itself JSON (`'12.50'`, `'{…}'`) among its values takes two, as does a tagged
+  statement of the client. Error classification is there too:
   `isUniqueViolation`, `isForeignKeyViolation`, `isDatabaseQueryFailure`, `isTransientPgError`, `rootCauseMessage`. `createTransientGate`
   says whether to stay silent about a drop: for the first minute, yes; a planned switchover of the pooler or master passes on its own.
 - `createRedisClient(role, options)` logs a drop as one line and raises an alarm if there is no connection for a minute. It notices within 5 seconds a node that went silent without
