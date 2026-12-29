@@ -15,6 +15,15 @@ Live data after the first portal has tried them.
 - `defineLiveRead` looks at the parameters after the session and the ability: a guest gets 401 and a stranger 403, not a 400 that says what the parameters have to be.
 - The guard `liveTables` no longer takes a difference for a rewrite: a `delete` of a list, or a `delete` and an `insert` that stand in different branches, are passed over. An entry
   in `rewritten` that has become needless is named by the guard: remove it.
+- **What a request sets going for others no longer runs in its context:** the look at the log and `onRows`, a run of `defineLiveRead`, the reading of many sessions, the count of the
+  pushes, a debt to the gate. They carried Sentry's person and trace, and any `AsyncLocalStorage` of the project, of whoever came first. An error of a run that several people wait for
+  is reported once and without a name; of a run for one person, with his. Code inside `read`, `own`, `readMany` and `onRows` that took something from the request that way has to get it otherwise.
+- The inspection no longer takes the statements of the session (`readMany` of `defineSessionPlugin`) for those of the page: false «таблица не названа в live» are gone. What an answer
+  asks itself counts for it, also with the text of the session. A handler that calls Better Auth by itself asks for its answer: use `readSession` of `/access/server`.
+- The inspection proves pages that name tables of rights: 401 and 403 while a row stands changed are an answer, what `realtime.move` and `realtime.end` say counts as heard, a page
+  that has gone elsewhere is opened again, and no other tab opens a page meanwhile. A table that could not be judged is named with the reason, the rest of the page is proven. New
+  findings are possible on pages that could not be inspected before.
+- `/test/realtime`: `await settled(db)` in a test of the portal, after its people and rights are made: the changes are told at once, without the pace of the reader (`docs/realtime.md`, «Tests and `nuxt dev`»).
 
 ## 3.25.0
 
