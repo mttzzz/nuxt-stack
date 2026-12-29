@@ -65,6 +65,9 @@ A project skips versions the same way. Small fixes are gathered into one release
 6. `scripts/lagging.sh <checkouts>` names the laggards, `--overdue` only those behind for more than a day: a watch stands on that one. It builds the project list from their `package.json`,
    use it for the mailing too: a hand-written list lost new ones.
 
+Between releases finished commits are pushed at once to the branch `feat/next` (`push-starts` says that it starts nothing); `main` moves with a release only, so that it is
+always what the last tag holds.
+
 Follow "Development" in `README.md`. Set the tag only on a commit with green CI and never move it: projects pin it in `bun.lock`. A change after which
 a project has to change something on its side is a major, with `CHANGELOG.md` saying what exactly. The exception is a new guard rule: the project goes red in tests, not in
 production, so a minor and a line on what to do are enough.
