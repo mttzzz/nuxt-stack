@@ -31,6 +31,12 @@ const CROWDED_HEADER = `
   <button style="flex:none;width:160px">Столбцы</button>
 </div>`
 
+/** A cross of 20 px whose `::after` goes 10 px out of it on every side; `after`: more of its styles. */
+const cross = (style: string, after = ''): string => `<style>
+  .cross { width: 20px; height: 20px; min-width: 0; min-height: 0; padding: 0; border: 0 }
+  .cross::after { content: ''; position: absolute; inset: -10px; ${after} }
+</style><button class="cross" aria-label="Закрыть" style="${style}">×</button>`
+
 export const DEFECTS: Record<string, Defect> = {
   '/overlap': { rule: 'тексты наехали', html: `<main><h1>Мои клиенты</h1>${PHONE_AND_DATE}</main>` },
   '/overlap-below': {
@@ -198,6 +204,17 @@ export const DEFECTS: Record<string, Defect> = {
       </div>
     </div>`,
   },
+  /* The room around it goes to the neighbour, or to nobody. */
+  '/tiny-target-covered': {
+    rule: 'мелкая цель',
+    html: `<main><h1>Файлы заказа</h1><div style="display:flex;margin-left:40px">${cross('position:relative')}
+      <button style="position:relative;height:40px">Скачать</button></div></main>`,
+  },
+  '/tiny-target-dead-area': {
+    rule: 'мелкая цель',
+    html: `<main><h1>Файлы заказа</h1><div style="display:flex"><button style="height:40px">Скачать</button>
+      ${cross('position:relative', 'pointer-events: none')}</div></main>`,
+  },
   '/dead-link': {
     rule: 'ссылка в никуда',
     html: '<main><h1>Меню портала</h1><nav><a href="/ok">Клиенты</a> <a href="/cals">Звонки за день</a></nav></main>',
@@ -293,6 +310,12 @@ export const CORRECT: Record<string, string> = {
       <div style="height:400px"></div>
     </div>
     <script>document.getElementById('box').scrollTop = 40</script></main>`,
+  /* A notice over the edge of a wide button: whoever misses its small cross still hits the cross. */
+  '/ok-tiny-target-with-area': `<main><h1>Заказы</h1>
+    <button style="position:absolute;left:16px;top:100px;width:340px;height:200px">Открыть заказ</button>
+    <div role="status" style="position:fixed;right:16px;top:60px;width:200px;height:70px;background:#fff;border:1px solid #999">
+      <p style="margin:8px">Сохранено</p>${cross('position:absolute;right:16px;top:44px')}
+    </div></main>`,
   /* A two-line caption at any width is intentional. */
   '/ok-caption': '<main><h1>Быстрые действия</h1><button style="width:110px;height:60px">Новый заказ</button></main>',
   /* Shortened, and the whole of it is in a tooltip of Nuxt UI. */

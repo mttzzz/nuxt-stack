@@ -64,11 +64,21 @@ const mouseOnly: Rule = (_, add) => {
   }
 }
 
-/* Not under something else: what a sticky header hides cannot be pressed instead of it. Off the screen nothing is known. */
-function isExposed(control: Element, box: DOMRect): boolean {
-  const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
-  return top === null || control.contains(top) || top.closest('label')?.control === control
+/** Does a press at this point go to the control? `undefined`: the point is off the screen. */
+function takesPress(control: Element, x: number, y: number): boolean | undefined {
+  const top = document.elementFromPoint(x, y)
+  return top === null ? undefined : control.contains(top) || top.closest('label')?.control === control
 }
+
+/* Not under something else: what a sticky header hides cannot be pressed instead of it. Off the screen nothing is known. */
+const isExposed = (control: Element, box: DOMRect): boolean =>
+  takesPress(control, box.left + box.width / 2, box.top + box.height / 2) !== false
+
+/* A little less than the half of 24. */
+const REACH = [-11.5, 0, 11.5]
+/* An `::after` that goes out of the button takes the press too, and no box tells of it. */
+const isRoomy = (control: Element, x: number, y: number): boolean =>
+  REACH.every((across) => REACH.every((along) => takesPress(control, x + across, y + along) === true))
 
 /* WCAG 2.5.8: smaller than 24×24 is allowed if the neighboring target is far away. */
 const tinyTarget: Rule = ({ touch, controls }, add) => {
@@ -79,6 +89,7 @@ const tinyTarget: Rule = ({ touch, controls }, add) => {
     if (control.matches('input') && control.closest('label')) continue
     if (!isExposed(control, box)) continue
     const [x, y] = [box.left + box.width / 2, box.top + box.height / 2]
+    if (isRoomy(control, x, y)) continue
     const isCrowded = boxes.some(
       ({ control: other, box: next }) =>
         !other.contains(control) &&
