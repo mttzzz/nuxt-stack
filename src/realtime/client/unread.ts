@@ -20,7 +20,8 @@ export interface Unread {
  */
 export function useUnread({ data, dataUpdatedAt }: Unread): Readonly<Ref<number | undefined>> {
   if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return data
-  const name = `nuxt-stack:unread:${userOf(currentAccess().session.value)?.id ?? ''}`
+  const { session } = currentAccess()
+  const personOf = (): string | undefined => userOf(session.value)?.id
   const told = shallowRef({ count: 0, at: 0 })
   let channel: BroadcastChannel | undefined
 
@@ -29,8 +30,9 @@ export function useUnread({ data, dataUpdatedAt }: Unread): Readonly<Ref<number 
     if (said.at > told.value.at) told.value = { count: said.count, at: said.at }
   }
   function open(): void {
-    if (channel) return
-    channel = new BroadcastChannel(name)
+    const person = personOf()
+    if (channel || person === undefined) return
+    channel = new BroadcastChannel(`nuxt-stack:unread:${person}`)
     channel.addEventListener('message', hear)
   }
   function close(): void {
@@ -39,6 +41,16 @@ export function useUnread({ data, dataUpdatedAt }: Unread): Readonly<Ref<number 
   }
   open()
 
+  /* Opened before the sign-in, or somebody else has signed in. */
+  const stopPeople = watch(
+    personOf,
+    () => {
+      close()
+      told.value = { count: 0, at: 0 }
+      open()
+    },
+    { flush: 'sync' },
+  )
   const stop = watch(
     [data, dataUpdatedAt],
     ([count, at]) => {
@@ -53,6 +65,7 @@ export function useUnread({ data, dataUpdatedAt }: Unread): Readonly<Ref<number 
   if (getCurrentScope()) {
     onScopeDispose(() => {
       stop()
+      stopPeople()
       close()
       window.removeEventListener('pagehide', close)
       window.removeEventListener('pageshow', open)
