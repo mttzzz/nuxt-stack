@@ -625,7 +625,7 @@ export async function openProof(stack: Pick<TestStack, 'host' | 'previewEnv'>) {
             if (!time.signal.aborted) continue
             /* The work is still going on. Without its tab it ends at the next thing it asks of it, and only then is the next page's time. */
             await shut(window)
-            await proving.catch(() => {})
+            await within(limits.restMs, proving).catch(() => {})
             window = await open()
           }
         }
