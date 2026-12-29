@@ -7,13 +7,9 @@ import { keyOf, notePrice, noteReader, timingOf } from '../../realtime/pace.ts'
 import { createLogger } from '../../sentry/runtime/logger.ts'
 import { deliberateHttpError } from '../../sentry/runtime/utils/http-error.ts'
 import { requestUser } from '../../sentry/runtime/utils/request-user.ts'
+import { say } from '../../words/errors/index.ts'
 import { type Ability, allows, type SessionUser } from '../index.ts'
-import {
-  SESSION_UNAVAILABLE,
-  SESSION_UNAVAILABLE_MESSAGE,
-  SESSION_UNAVAILABLE_RETRY_AFTER,
-  UNAUTHORIZED,
-} from '../session-problem.ts'
+import { SESSION_UNAVAILABLE, SESSION_UNAVAILABLE_RETRY_AFTER, UNAUTHORIZED } from '../session-problem.ts'
 import {
   type AccessEvent,
   registerReader,
@@ -42,9 +38,9 @@ export type ProtectedEvent<Event extends AccessEvent = H3Event> = Event & {
 }
 
 const REFUSALS = {
-  guest: { status: 401, code: UNAUTHORIZED, message: 'Требуется авторизация' },
-  banned: { status: 403, code: 'ACCOUNT_BANNED', message: 'Ваш аккаунт заблокирован' },
-  unavailable: { status: 503, code: SESSION_UNAVAILABLE, message: SESSION_UNAVAILABLE_MESSAGE },
+  guest: { status: 401, code: UNAUTHORIZED, message: say.signInFirst },
+  banned: { status: 403, code: 'ACCOUNT_BANNED', message: say.refusals.ACCOUNT_BANNED },
+  unavailable: { status: 503, code: SESSION_UNAVAILABLE, message: say.refusals.SESSION_UNAVAILABLE },
 }
 
 /* The text goes in `message`: h3 strips Cyrillic from `statusText`. `statusCode` in the body is explicit: Nuxt does not add it under all
@@ -116,7 +112,7 @@ export async function refuseUnstorable<Event extends AccessEvent, Result>(
   } catch (error) {
     if (!isUnstorableText(error) || deliberateHttpError(error) !== undefined) throw error
     logger.info('база не хранит символ из запроса', { path: event.url?.pathname })
-    throw refusal({ status: 400, code: 'BAD_REQUEST', message: 'Недопустимый символ в запросе' })
+    throw refusal({ status: 400, code: 'BAD_REQUEST', message: say.badCharacter })
   }
 }
 

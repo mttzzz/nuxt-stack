@@ -3,8 +3,6 @@
 export const UNAUTHORIZED = 'UNAUTHORIZED'
 export const SESSION_UNAVAILABLE = 'SESSION_UNAVAILABLE'
 
-/* No mention of the session or the database: the person needs to know one thing, to retry later. */
-export const SESSION_UNAVAILABLE_MESSAGE = 'Сервис временно недоступен, попробуйте ещё раз через минуту'
 export const SESSION_UNAVAILABLE_RETRY_AFTER = '5'
 
 function codeOf(body: unknown): unknown {

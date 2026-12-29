@@ -70,6 +70,27 @@ test('one cause for the same cell of every row, whatever words of the data its i
   )
 })
 
+test('with languages the fault is a text of the server without a mark, not English', async () => {
+  const page = await browser.newPage(PHONE)
+  await page.setContent(`<body>
+    <p role="alert">The truck is taken until Friday</p>
+    <p role="alert">Couldn’t save: relation "orders" does not exist</p>
+    <p role="alert">Invalid input: expected string</p>`)
+  await prepare(page)
+  const found = async () =>
+    (await call(page, 'measure', 'open', ['relation "orders" does not exist'])).flatMap(({ rule, what }) =>
+      /не по-русски|без метки/u.test(rule) ? [`${rule}: ${what}`] : [],
+    )
+  expect(await found()).toHaveLength(3)
+  await page.evaluate(() => Object.assign(globalThis, { useNuxtApp: () => ({ $i18n: {} }) }))
+  expect(await found()).toEqual([
+    'текст сервера без метки: Couldn’t save: relation "orders" does not exist',
+    'текст сервера без метки: Invalid input: expected string',
+  ])
+  expect(await call(page, 'plants')).not.toContain('ошибка не по-русски')
+  await page.close()
+})
+
 test('a dark background under a photo is not a foreign theme, without the photo it is', async () => {
   const page = await browser.newPage(DESK)
   const tile = (inside: string) => `<div style="width:600px;height:400px;background:#111;margin:20px">${inside}</div>`

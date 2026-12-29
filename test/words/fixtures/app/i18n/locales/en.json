@@ -1,0 +1,11 @@
+{
+  "orders": "Orders",
+  "notSaved": "Not saved",
+  "newVersion": "A new version is out",
+  "stack": {
+    "sign-in": {
+      "codeHint": "Nothing yet? Look in Spam",
+      "sentTo": "Sent. Look in {0}"
+    }
+  }
+}

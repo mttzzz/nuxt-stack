@@ -14,6 +14,8 @@ interface NuxtApp {
   payload?: { error?: { statusCode?: number; message?: string } | null }
   $router?: Router
   $colorMode?: { preference: string }
+  /** Of `@nuxtjs/i18n`. */
+  $i18n?: object
   vueApp?: { _context: { provides: Record<string, unknown> } }
 }
 
@@ -29,6 +31,9 @@ export function nuxtApp(): NuxtApp | undefined {
     return undefined
   }
 }
+
+/** The portal has `@nuxtjs/i18n`: a text in English is not a fault by itself. */
+export const hasLanguages = (): boolean => nuxtApp()?.$i18n !== undefined
 
 const deadLink: Rule = (_, add) => {
   const router = nuxtApp()?.$router
@@ -99,13 +104,22 @@ const rawId: Rule = ({ texts }, add) => {
   }
 }
 
-const englishError: Rule = (_, add) => {
+/* What a server without `createAppError` and zod without words of the project write: none of it is meant for a person. */
+const TECHNICAL =
+  /Internal Server Error|^Invalid (?:input|option|string)\b|\bexpected \w+, received\b|\[(?:GET|POST|PUT|PATCH|DELETE)\]/u
+
+/* In a portal with languages the letters say nothing: there the fault is a text of the server without `data.code`. */
+const errorNotForPeople: Rule = ({ unmarked }, add) => {
+  const isMany = hasLanguages()
   for (const element of document.querySelectorAll<HTMLElement>(
     '[role="alert"],[data-slot="error"],[data-slot="description"]',
   )) {
     if (!isShown(element)) continue
     const text = element.innerText.trim()
-    if (/[a-z]{4,} [a-z]{2,}/iu.test(text) && !/[а-яё]/iu.test(text))
+    if (isMany) {
+      if (TECHNICAL.test(text) || unmarked.some((one) => text.includes(one)))
+        add('текст сервера без метки', element, text.slice(0, 60))
+    } else if (/[a-z]{4,} [a-z]{2,}/iu.test(text) && !/[а-яё]/iu.test(text))
       add('ошибка не по-русски', element, text.slice(0, 60))
   }
 }
@@ -182,7 +196,7 @@ export const CONTENT: Rule[] = [
   tinyTarget,
   junkText,
   rawId,
-  englishError,
+  errorNotForPeople,
   foreignTheme,
   endlessRepaint,
 ]

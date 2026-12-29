@@ -22,6 +22,7 @@ import { isStandBuild, RELAY, setupReads } from './test/stack/setup.ts'
 import { setupVersion } from './version/setup.ts'
 import { setupUnknownApi } from './version/unknown-api.ts'
 import { relayLimit, setupChatWords, setupVoice, type VoiceModuleOptions } from './voice/setup.ts'
+import { setupWords } from './words/setup.ts'
 
 export type { AccessOptions } from './access/types.ts'
 export type { DeployGuardOptions } from './deploy-guard/types.ts'
@@ -90,6 +91,7 @@ export default defineNuxtModule<ModuleOptions>({
       throw new Error('[nuxt-stack] не задан `stack.sentry`: настройки Sentry или false')
     }
     setupDefaults(nuxt)
+    setupWords(nuxt)
     setupInterface(nuxt, {
       hasThumbs: options.scrollbar !== false,
       without: (['avatars', 'voice', 'profile'] as const).filter(

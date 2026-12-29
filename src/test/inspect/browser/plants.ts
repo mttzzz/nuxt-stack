@@ -4,6 +4,7 @@
 
 import type { PageApi } from './api.ts'
 import { isShown, styleOf } from './boxes.ts'
+import { hasLanguages } from './content.ts'
 
 const BUTTON = 'min-width:120px;height:40px;padding:4px 10px;border:1px solid #666'
 
@@ -36,6 +37,7 @@ const PLANTS: Record<string, string> = {
   'мусор в тексте': '<p>Итого: NaN BYN</p>',
   'сырой id': '<p>3f2504e0-4f89-41d3-9a0c-0305e82c3301</p>',
   'ошибка не по-русски': '<p role="alert">Invalid input: expected string</p>',
+  'текст сервера без метки': '<p role="alert">Invalid input: expected string</p>',
   'чужая тема': '<div data-foreign style="height:40vh"></div>',
   'битая картинка': '<img alt="Фото" src="data:image/png;base64,AAAA" style="width:80px;height:60px">',
   'вечная перерисовка':
@@ -81,6 +83,8 @@ const hasAxe = (): boolean => window.axe !== undefined
 const NEEDS: Record<string, () => boolean> = {
   'не прочесть': hasAxe,
   'кнопка без имени': hasAxe,
+  'ошибка не по-русски': () => !hasLanguages(),
+  'текст сервера без метки': hasLanguages,
   'чужая тема': () => /\b(?:light|dark)\b/u.test(document.documentElement.className),
 }
 

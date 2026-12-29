@@ -7,6 +7,7 @@ import { defineHandler, type EventHandler, type H3Event, readBody } from 'nitro/
 import { authenticate, type ProtectedEvent, refuseUnstorable } from '../access/server/index.ts'
 import { isFields } from '../errors/fields.ts'
 import { badRequestAppError, createAppError, forbiddenAppError } from '../errors/server.ts'
+import { say } from '../words/errors/index.ts'
 import { gateFromEnv, type Reply } from './gate-client.ts'
 import type { CirclesOf, ItemRules } from './index.ts'
 import { type GateCalls, isCircle, type RealtimeItemPass, type RealtimePass, REPORT_HEADER } from './protocol.ts'
@@ -61,7 +62,9 @@ const pass = <Pass extends RealtimePass>(
 
 function answerOf<Call extends keyof GateCalls>(reply: Reply<Call>): GateCalls[Call]['answer'] {
   if (reply.is === 'done') return reply.answer
-  if (reply.is === 'lost') throw createAppError({ statusCode: 503, message: 'Живые обновления сейчас недоступны' })
+  if (reply.is === 'lost') {
+    throw createAppError({ statusCode: 503, code: 'LIVE_UNAVAILABLE', message: say.refusals.LIVE_UNAVAILABLE })
+  }
   throw new Error(`[nuxt-stack] шлюз не выдал пропуск: ${reply.why}`)
 }
 

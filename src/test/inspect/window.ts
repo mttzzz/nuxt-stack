@@ -168,10 +168,16 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     const isOwn = message.args().length > 0 || !NO_SOURCE.test(message.text())
     if (message.type() === 'error' && isOwn) complain('ошибка в консоли', message.text())
   })
+  const unmarked = new Set<string>()
+  function hearRefusal(body: { message?: unknown; data?: { code?: unknown } | null } | null): void {
+    const text = body?.message
+    if (typeof text === 'string' && text.length > 3 && typeof body?.data?.code !== 'string') unmarked.add(text)
+  }
   page.on('response', (response) => {
     const { pathname, origin: from } = new URL(response.url())
     if (from !== origin || response.status() < 400) return
     complain('сервер отказал', `${response.status()} ${response.request().method()} ${pathname}`)
+    void response.json().then(hearRefusal, () => {})
   })
 
   const heard: Heard[] = []
@@ -295,7 +301,8 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
       name: Name,
       ...args: Parameters<PageApi[Name]>
     ): Promise<Awaited<ReturnType<PageApi[Name]>>> => {
-      const result = await call(page, name, ...args)
+      const given = (name === 'measure' ? [args[0], [...unmarked]] : args) as typeof args
+      const result = await call(page, name, ...given)
       if (FINDS.has(name)) await picture(result as Finding | Finding[] | undefined)
       return result
     },

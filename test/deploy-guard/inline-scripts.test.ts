@@ -6,6 +6,7 @@ import { buildEarlySessionScript } from '../../src/access/early-session.ts'
 import { buildDeadLoadScript } from '../../src/deploy-guard/inline/dead-load.ts'
 import { buildImportmapCheckScript } from '../../src/deploy-guard/inline/importmap-check.ts'
 import { buildLoadWatchdogScript } from '../../src/deploy-guard/inline/load-watchdog.ts'
+import { screenWords } from '../../src/deploy-guard/inline/words.ts'
 import { minifyInline } from '../../src/inline-scripts/minify.ts'
 import { buildEarlyBeaconScript } from '../../src/sentry/build/early-beacon.ts'
 
@@ -39,9 +40,12 @@ function literalsOf(script: string): unknown[] {
 }
 
 describe.each([
-  ['«Страница не загрузилась»', buildDeadLoadScript({ theme, buildAssetsDir: '/_nuxt/' })],
+  [
+    '«Страница не загрузилась»',
+    buildDeadLoadScript({ theme, buildAssetsDir: '/_nuxt/', words: screenWords('deadLoad', undefined) }),
+  ],
   ['сторож загрузки', buildLoadWatchdogScript(45_000)],
-  ['«Браузер устарел»', buildImportmapCheckScript(theme)],
+  ['«Браузер устарел»', buildImportmapCheckScript(theme, screenWords('oldBrowser', undefined))],
   ['ранний отчёт Sentry', buildEarlyBeaconScript(beacon)],
   ['запрос «кто вошёл»', buildEarlySessionScript({ baseURL: '/"</script><!--/', skip: '^/"</script><!--/$' })],
 ])('%s', (_name, script) => {

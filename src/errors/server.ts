@@ -7,6 +7,7 @@
 
 import { HTTPError } from 'nitro/h3'
 
+import { say } from '../words/errors/index.ts'
 import { isFields } from './fields.ts'
 import type { AppErrorData } from './index.ts'
 
@@ -41,11 +42,11 @@ export function badRequestAppError(message: string, options: ExtraOptions = {}) 
   return createAppError({ statusCode: 400, message, code: 'BAD_REQUEST', ...options })
 }
 
-export function unauthorizedAppError(message = 'Требуется авторизация', options: ExtraOptions = {}) {
+export function unauthorizedAppError(message = say.signInFirst, options: ExtraOptions = {}) {
   return createAppError({ statusCode: 401, message, code: 'UNAUTHORIZED', ...options })
 }
 
-export function forbiddenAppError(message = 'Недостаточно прав для выполнения операции', options: ExtraOptions = {}) {
+export function forbiddenAppError(message = say.notAllowed, options: ExtraOptions = {}) {
   return createAppError({ statusCode: 403, message, code: 'FORBIDDEN', ...options })
 }
 
@@ -73,12 +74,12 @@ export function assertNotStale(
 }
 
 export function staleRecordError() {
-  return conflictAppError('Запись была изменена другим пользователем. Обновите данные и попробуйте снова.', {
+  return conflictAppError(say.refusals.STALE_RECORD, {
     code: 'STALE_RECORD',
   })
 }
 
-export function validationAppError(message = 'Ошибка валидации', options: ExtraOptions = {}) {
+export function validationAppError(message = say.invalid, options: ExtraOptions = {}) {
   return createAppError({ statusCode: 422, message, code: 'VALIDATION_ERROR', ...options })
 }
 
@@ -86,7 +87,7 @@ export function validationAppError(message = 'Ошибка валидации', 
 export function internalAppError(
   logger: { error: (message: string, ...args: unknown[]) => void },
   error: unknown,
-  message = 'Произошла внутренняя ошибка. Попробуйте позже.',
+  message = say.internal,
   options: Omit<ExtraOptions, 'causeId' | 'code'> = {},
 ) {
   const causeId = crypto.randomUUID()
@@ -113,8 +114,6 @@ function uniqueViolation(error: unknown): { constraint: string } | undefined {
 export function conflictFromUnique(error: unknown, messages: Record<string, string> = {}) {
   const violation = uniqueViolation(error)
   if (!violation) return undefined
-  const message = Object.hasOwn(messages, violation.constraint)
-    ? messages[violation.constraint]!
-    : 'Такая запись уже есть'
+  const message = Object.hasOwn(messages, violation.constraint) ? messages[violation.constraint]! : say.exists
   return createAppError({ statusCode: 409, message, code: 'ALREADY_EXISTS', cause: error })
 }

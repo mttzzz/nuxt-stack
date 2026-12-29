@@ -33,6 +33,7 @@ import { formatConfigGuard, lintConfigGuard } from './lint-config.ts'
 import { liveQueriesGuard } from './live-queries.ts'
 import { liveReadsGuard } from './live-reads.ts'
 import { liveTablesGuard } from './live-tables.ts'
+import { messagesGuard } from './messages.ts'
 import { migrationsGuard } from './migrations.ts'
 import { clientDataGuard, routeShapeGuard, serverModulesGuard } from './modules.ts'
 import { pgBossOnlyGuard, searchGuard, selfHostedFontsGuard, sentryIgnoreGuard } from './nuxt-config.ts'
@@ -80,6 +81,7 @@ export * from './lint-config.ts'
 export * from './live-queries.ts'
 export * from './live-reads.ts'
 export * from './live-tables.ts'
+export * from './messages.ts'
 export * from './migrations.ts'
 export * from './modules.ts'
 export * from './nuxt-config.ts'
@@ -131,6 +133,7 @@ export const STANDARD_GUARDS = {
   liveTables: liveTablesGuard,
   lockedCommits: lockedCommitsGuard,
   manifestReload: manifestReloadGuard,
+  messages: messagesGuard,
   migrationJob: migrationJobGuard,
   migrations: migrationsGuard,
   mutationFrames: mutationFramesGuard,

@@ -5,10 +5,12 @@ import { addNitroPlugin, addPlugin, addRendererPlugin, addTemplate, createResolv
 import type { Nuxt } from 'nuxt/schema'
 
 import { addInlineScript } from '../inline-scripts/setup.ts'
+import { languagesOf } from '../words/languages.ts'
 import { buildDeadLoadScript } from './inline/dead-load.ts'
 import { buildImportmapCheckScript } from './inline/importmap-check.ts'
 import { buildLoadWatchdogScript } from './inline/load-watchdog.ts'
 import { buildLoadingScreen } from './inline/loading-screen.ts'
+import { screenWords } from './inline/words.ts'
 import { assertBucketAddress, CHUNK_PATHS, setupOldChunks } from './old-chunks.ts'
 import { keepPublicFilesAtHome } from './public-files.ts'
 import type { DeployGuardOptions } from './types.ts'
@@ -28,7 +30,7 @@ function setupLoadingScreen(theme: DeployGuardOptions['theme'], nuxt: Nuxt): voi
   const { dst } = addTemplate({
     filename: 'nuxt-stack/loading-screen.html',
     write: true,
-    getContents: () => buildLoadingScreen(theme),
+    getContents: () => buildLoadingScreen(theme, screenWords('start', languagesOf(nuxt))),
   })
   options.spaLoadingTemplate = dst
   /* The project added its own template while `nuxt dev` is running: Nuxt already points at our file, so a restart is needed. */
@@ -70,7 +72,13 @@ export function setupDeployGuard(options: DeployGuardOptions, nuxt: Nuxt): void 
   const { loadTimeoutMs = DEFAULT_LOAD_TIMEOUT_MS } = options
   const { buildAssetsDir } = nuxt.options.app
   addInlineScript(
-    { name: 'deploy-guard-dead-load', code: buildDeadLoadScript({ theme, buildAssetsDir }), position: 'head' },
+    {
+      name: 'deploy-guard-dead-load',
+      get code() {
+        return buildDeadLoadScript({ theme, buildAssetsDir, words: screenWords('deadLoad', languagesOf(nuxt)) })
+      },
+      position: 'head',
+    },
     nuxt,
   )
   if (loadTimeoutMs > 0) {
@@ -80,7 +88,13 @@ export function setupDeployGuard(options: DeployGuardOptions, nuxt: Nuxt): void 
     )
   }
   addInlineScript(
-    { name: 'deploy-guard-importmap-check', code: buildImportmapCheckScript(theme), position: 'bodyClose' },
+    {
+      name: 'deploy-guard-importmap-check',
+      get code() {
+        return buildImportmapCheckScript(theme, screenWords('oldBrowser', languagesOf(nuxt)))
+      },
+      position: 'bodyClose',
+    },
     nuxt,
   )
 }

@@ -2,6 +2,7 @@ import { createError, defineNuxtRouteMiddleware, navigateTo } from 'nuxt/app'
 
 import { deniedRedirect } from '#nuxt-stack/access/config'
 
+import { nowSaid } from '../../words/index.ts'
 import { can } from '../client/can.ts'
 import { fatalError } from '../client/fatal-error.ts'
 import { abilityNamed } from '../client/store.ts'
@@ -50,5 +51,5 @@ export default defineNuxtRouteMiddleware(async (to) => {
     redirected.add(origin)
     return navigateTo(deniedRedirect)
   }
-  throw createError({ statusCode: 403, message: ability.message, data: { code: 'FORBIDDEN' }, fatal: true })
+  throw createError({ statusCode: 403, message: nowSaid(ability.message), data: { code: 'FORBIDDEN' }, fatal: true })
 })

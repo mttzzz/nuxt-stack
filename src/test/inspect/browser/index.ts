@@ -5,7 +5,7 @@ import * as act from './act.ts'
 import type { Finding, PageApi } from './api.ts'
 import { axeFindings } from './axe.ts'
 import { findingOn, isForeign, keepingScroll, sceneOf } from './boxes.ts'
-import { CONTENT, LOADED, nuxtApp } from './content.ts'
+import { CONTENT, hasLanguages, LOADED, nuxtApp } from './content.ts'
 import { captionTorn, LAYOUT, type Rule } from './layout.ts'
 import * as planting from './plants.ts'
 
@@ -21,10 +21,12 @@ const api: PageApi = {
   ...planting,
   axe: axeFindings,
 
-  measure(what) {
+  hasLanguages,
+
+  measure(what, unmarked) {
     const found: Finding[] = []
     keepingScroll(() => {
-      const scene = sceneOf({ toasts: what !== 'test' })
+      const scene = sceneOf({ toasts: what !== 'test', ...(unmarked && { unmarked }) })
       for (const rule of RULES[what]) {
         rule(scene, (name, element, details) => {
           if (!isForeign(element)) found.push(findingOn(name, element, details))

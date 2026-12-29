@@ -126,7 +126,10 @@ export async function walk<Who>(
     const window = await windowOf('телефон с часами', main)
     await window.open('/no-such-page-of-inspect')
     const text = (await window.call('lines')).join(' ')
-    if (!/[а-яё]{4}/iu.test(text) || /page not found|not found:/iu.test(text)) {
+    /* Nuxt's own page names the address; in a portal with languages English is no fault by itself. */
+    const isNuxts = /page not found: |not found: \//iu.test(text)
+    const isForeign = !/[а-яё]{4}/iu.test(text) || /page not found|not found:/iu.test(text)
+    if ((await window.call('hasLanguages')) ? isNuxts : isForeign) {
       note('адрес, которого нет', 'раз на портал', [
         ofPage('страница «не найдено» не по-русски', '', text.slice(0, 80)),
       ])

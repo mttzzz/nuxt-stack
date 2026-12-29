@@ -13,6 +13,7 @@ import { createAppError } from '../errors/server.ts'
 import { isLockTimeout } from '../postgres/sql-state.ts'
 import { createLogger } from '../sentry/runtime/logger.ts'
 import { EXPIRED, withDeadline } from '../server/deadline.ts'
+import { say } from '../words/errors/index.ts'
 import { KEY_HEADER, OUTCOME_HEADER } from './headers.ts'
 import { operations, type Refusal } from './schema.ts'
 
@@ -105,16 +106,16 @@ export function operationKey(event: OperationEvent): string | undefined {
   if (key.length > MAX_KEY_LENGTH) {
     throw asOutcome(
       event,
-      createAppError({ statusCode: 400, message: 'Негодный ключ операции', code: 'OPERATION_KEY_INVALID' }),
+      createAppError({ statusCode: 400, message: say.refusals.OPERATION_KEY_INVALID, code: 'OPERATION_KEY_INVALID' }),
     )
   }
   return key
 }
 
-const conflict = (code: string, message: string) => createAppError({ statusCode: 409, code, message })
-const stillRunning = () => conflict('OPERATION_RUNNING', 'Это действие ещё выполняется, подождите')
-const outcomeUnknown = () =>
-  conflict('OPERATION_UNKNOWN', 'Неизвестно, выполнилось ли действие: проверьте, прежде чем повторять')
+const conflict = (code: 'OPERATION_DONE' | 'OPERATION_KEY_REUSED' | 'OPERATION_RUNNING' | 'OPERATION_UNKNOWN') =>
+  createAppError({ statusCode: 409, code, message: say.refusals[code] })
+const stillRunning = () => conflict('OPERATION_RUNNING')
+const outcomeUnknown = () => conflict('OPERATION_UNKNOWN')
 
 function refusalOf(error: unknown): Refusal {
   if (HTTPError.isError(error) && !error.unhandled) {
@@ -123,7 +124,7 @@ function refusalOf(error: unknown): Refusal {
     return { status: error.status, message: error.message, ...(typeof code === 'string' && { code }) }
   }
   /* A failure of the code or of a foreign API: its text is not meant for people and is not written to the database. */
-  return { status: 500, code: 'INTERNAL_ERROR', message: 'Произошла внутренняя ошибка. Попробуйте позже.' }
+  return { status: 500, code: 'INTERNAL_ERROR', message: say.internal }
 }
 
 const replayed = ({ status, message, code }: Refusal) =>
@@ -320,7 +321,7 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
       /* Only the daily cleanup could have removed the row. */
       if (!found) throw asOutcome(event, outcomeUnknown())
       if (isOtherBody(found, print)) {
-        const reused = conflict('OPERATION_KEY_REUSED', 'Под этим ключом уже отправляли другие данные')
+        const reused = conflict('OPERATION_KEY_REUSED')
         /* While the first one is alive, we don't release the key: with a new key a second one would run next to it. */
         throw found.state === 'running' && !found.stale ? reused : asOutcome(event, reused)
       }
@@ -331,7 +332,7 @@ export function createOperations<Db extends OperationsDatabase>({ db }: { db: Db
       }
       if (found.state === 'done') {
         if (reply) return answer(event, reply, found.result?.ref)
-        throw asOutcome(event, conflict('OPERATION_DONE', 'Действие уже выполнено'))
+        throw asOutcome(event, conflict('OPERATION_DONE'))
       }
       if (found.state === 'failed') throw asOutcome(event, replayed(found.failure!))
       if (found.stale) throw asOutcome(event, outcomeUnknown())

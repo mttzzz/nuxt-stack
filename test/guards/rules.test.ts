@@ -101,6 +101,30 @@ const live = (reads: string): Changes => ({
   'app/queries/orders.ts': reads,
 })
 
+const MESSAGES = 'i18n/locales/es.json'
+/** A portal in two languages; `changes` go on top of it. */
+const languages = (changes: Changes = {}): Changes => ({
+  ...edit('package.json', '"@nuxt/ui": "^4.0.0"', '"@nuxt/ui": "^4.0.0", "@nuxtjs/i18n": "^10.8.0"'),
+  ...edit(
+    'nuxt.config.ts',
+    '  stack: {\n',
+    "  i18n: { locales: [{ code: 'en', file: 'en.json' }, { code: 'es', files: ['es.json'] }] },\n  stack: {\n",
+  ),
+  'i18n/locales/en.json':
+    '{ "orders": { "title": "Orders", "count": "{n} order | {n} orders" }, "stack": { "query": { "again": "Retry" } } }',
+  [MESSAGES]: '{ "orders": { "title": "Pedidos", "count": "{n} pedido | {n} pedidos" } }',
+  [SCREEN]: `<script setup lang="ts">
+const { t } = useI18n()
+const title = t('orders.title')
+const state = t(\`orders.\${name}\`)
+emit('orders.gone')
+</script>
+
+<template><p>{{ $t("orders.count", 2) }}</p><!-- $t('orders.old') --></template>
+`,
+  ...changes,
+})
+
 interface Red {
   rule: string
   changes: Changes
@@ -1696,6 +1720,23 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: 'server/utils/sign-in.ts:1: logger.level у betterAuth',
     },
   ],
+  messages: [
+    {
+      rule: 'every language has the same keys',
+      changes: languages({ [MESSAGES]: '{ "orders": { "title": "Pedidos" } }' }),
+      says: 'es: no «orders.count», another language has it',
+    },
+    ...["$t('orders.gone')", '$t("orders.gone", { n: 1 })'].map((call) => ({
+      rule: 'a key in the code exists',
+      changes: languages(screen(`<p>{{ ${call} }}</p>`)),
+      says: `${SCREEN}: «orders.gone» is in no message file`,
+    })),
+    {
+      rule: 'a key in the code exists',
+      changes: languages(screen('<i18n-t keypath="orders.gone" />')),
+      says: `${SCREEN}: «orders.gone» is in no message file`,
+    },
+  ],
   readNotice: [
     {
       rule: 'в каркасе есть полоска «Не удалось загрузить»',
@@ -2470,6 +2511,11 @@ it.each([
 ])('readNotice молчит: %s', async (_, page) => {
   const project = broken.change({ ...QUERY_CLIENT, 'app/layouts/default.vue': page })
   for (const check of Object.values(rulesOf('readNotice', project))) expect(await check()).toEqual([])
+})
+
+it('messages is silent about keys that are there, put together at run time or in a comment, and about our words in one language', async () => {
+  const project = broken.change(languages())
+  for (const check of Object.values(rulesOf('messages', project))) expect(await check()).toEqual([])
 })
 
 it.each<[string, Changes, Record<string, string>?]>([

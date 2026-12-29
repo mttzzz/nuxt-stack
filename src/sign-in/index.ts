@@ -4,6 +4,7 @@
 import { computed, getCurrentScope, onScopeDispose, reactive, type Ref, ref, watch } from 'vue'
 
 import { createFailureText, describeFailure, type Failure, MalformedResponseError } from '../errors/index.ts'
+import { say } from '../words/sign-in/index.ts'
 
 export interface AuthFailure extends Failure {
   /** Seconds until the server allows a retry: `X-Retry-After` of the Better Auth limiter or `Retry-After` of our own limit. */
@@ -103,20 +104,12 @@ export interface OtpSignIn {
 }
 
 /* Not a word about where the code was sent: it is not always email. */
-const failureText = createFailureText({
-  codes: {
-    INVALID_EMAIL: 'Проверьте адрес: в нём ошибка',
-    INVALID_OTP: 'Неверный код',
-    OTP_EXPIRED: 'Код истёк, запросите новый',
-    TOO_MANY_ATTEMPTS: 'Слишком много попыток, запросите новый код',
-    BANNED_USER: 'Пользователь деактивирован',
-  },
-})
-const FALLBACK: Record<SignInStep, string> = { email: 'Не удалось отправить код', code: 'Не удалось войти' }
+const failureText = createFailureText({ codes: say.codes })
+const FALLBACK: Record<SignInStep, string> = say.failed
 
 function defaultText(failure: AuthFailure, step: SignInStep): string {
   /* The Better Auth rate limiter responds in English and without `code`. */
-  if (failure.status === 429 && failure.text === undefined) return 'Слишком много запросов, попробуйте позже'
+  if (failure.status === 429 && failure.text === undefined) return say.tooOften
   /* Only a cancellation is left without text, and `authCall` has none. */
   return failureText(failure, { fallback: FALLBACK[step] }) ?? FALLBACK[step]
 }

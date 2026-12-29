@@ -2,6 +2,8 @@
    The package shows nothing itself: the project renders the toast or the text on the page. No dependencies: the file goes into the app
    entry and is loaded in `bun test`. */
 
+import { say } from '../words/errors/index.ts'
+import { HAS_LANGUAGES, nowSaid, refusalOf } from '../words/index.ts'
 import { type Fields, isFields } from './fields.ts'
 import { rememberSaid } from './said.ts'
 
@@ -192,6 +194,15 @@ function textOf(body: Fields | undefined, payload: Fields | undefined): string |
   return undefined
 }
 
+/** In a portal with languages the letters of a text prove nothing: a text is written for a person when it is marked by `data.code`, in whatever
+ *  language. A refusal of the package is said in the present one: by its code, and where projects use the code too, by the text. */
+function markedText(body: Fields | undefined, code: unknown, details: unknown): string | undefined {
+  const own = refusalOf(code, details)
+  if (own !== undefined) return own
+  const isMarked = typeof asFields(body?.data)?.code === 'string'
+  return isMarked && typeof body?.message === 'string' && body.message !== '' ? nowSaid(body.message) : undefined
+}
+
 /** What happened to the request. Accepts anything, including a ready `Failure` (your own error class on top of it). */
 export function describeFailure(error: unknown): Failure {
   const fields = asFields(error) ?? {}
@@ -210,7 +221,8 @@ export function describeFailure(error: unknown): Failure {
   /* The words of our own `throw new Error('…')`. Only for a plain `Error`: into `TypeError` and
      `DOMException` Safari puts the system's words in the system's language. */
   const isOwn = error instanceof Error && error.name === 'Error'
-  const text = textOf(isOwn ? fields : body, payload)
+  const words = isOwn ? fields : body
+  const text = HAS_LANGUAGES ? markedText(words, code, details) : textOf(words, payload)
   /* Everything except POST can be repeated without harm. */
   const isPost = asFields(fields.options)?.method === 'POST'
   /* Not a boolean: outside the browser `onLine` does not exist at all. */
@@ -258,14 +270,10 @@ export interface FailureTextOptions {
   isWrite?: boolean
 }
 
-const DEFAULT_KINDS: FailureDictionary['kinds'] = {
-  network: 'Нет связи, попробуйте ещё раз',
-  timeout: 'Сервер не отвечает, попробуйте ещё раз',
-  unavailable: 'Сервис недоступен, попробуйте через минуту',
-  unauthorized: 'Сессия кончилась, войдите заново',
-}
+const DEFAULT_KINDS: FailureDictionary['kinds'] = say.kinds
 
-const UNKNOWN_OUTCOME = 'Связь оборвалась. Неизвестно, выполнилось ли действие: проверьте, прежде чем повторять'
+/* Read once, before the app, so in the default language: `nowSaid` turns it into the present one. */
+const UNKNOWN_OUTCOME = say.unknownOutcome
 
 /** The project's dictionary, once per application. An `undefined` result means cancellation: there is nothing to show. */
 export function createFailureText({ kinds, codes, unknownOutcome = UNKNOWN_OUTCOME }: FailureDictionary = {}) {
@@ -279,7 +287,8 @@ export function createFailureText({ kinds, codes, unknownOutcome = UNKNOWN_OUTCO
     if (codes && code !== undefined && Object.hasOwn(codes, code)) return codes[code]
     if (text !== undefined) return text
     const unknown = isWrite === undefined ? failure.isOutcomeUnknown : isWrite && mayHaveRun(failure)
-    return unknown ? unknownOutcome : (words[kind] ?? fallback)
+    if (unknown) return nowSaid(unknownOutcome)
+    return (HAS_LANGUAGES ? { ...DEFAULT_KINDS, ...kinds } : words)[kind] ?? fallback
   }
 }
 
@@ -290,7 +299,7 @@ export function createFailureText({ kinds, codes, unknownOutcome = UNKNOWN_OUTCO
  */
 export function timeoutSignal(ms: number, signal?: AbortSignal): AbortSignal {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(new DOMException('Сервер не ответил в срок', 'TimeoutError')), ms)
+  const timer = setTimeout(() => controller.abort(new DOMException(say.timedOut, 'TimeoutError')), ms)
   const cancel = () => {
     clearTimeout(timer)
     controller.abort(signal?.reason)

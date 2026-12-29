@@ -1,4 +1,5 @@
 import { loadState } from '../../deploy-guard/runtime/load-state.ts'
+import { say } from '../../words/access/index.ts'
 import { fatalError } from './fatal-error.ts'
 import { currentAccess, isReadFailure, isSignedIn, whenAnswered } from './store.ts'
 
@@ -14,7 +15,7 @@ const SILENT_MS = 30_000
    fire after it. */
 const SIGNAL_LAG_MS = 20
 
-const unavailable = (): Error => fatalError(503, 'Сервис временно недоступен. Обновите страницу через минуту.')
+const unavailable = (): Error => fatalError(503, say.unavailable)
 
 const delay = (ms: number): Promise<void> =>
   new Promise((resolve) => {

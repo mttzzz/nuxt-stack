@@ -2,6 +2,7 @@ import { useToast } from '@nuxt/ui/composables/useToast'
 import { defineNuxtPlugin, useRouter } from 'nuxt/app'
 
 import { NoAnswerIcon } from '../../icons.ts'
+import { say } from '../../words/deploy-guard/index.ts'
 import { PAGE_UNREACHABLE_EVENT, type PageUnreachableDetail } from '../events.ts'
 import { firstScreen } from './first-screen.client.ts'
 
@@ -48,14 +49,10 @@ export default defineNuxtPlugin((nuxtApp) => {
       id,
       color: 'error',
       icon: NoAnswerIcon,
-      title: 'Страница не открылась',
-      description: isHeld
-        ? 'Вышла новая версия. Отправьте или уберите неотправленное, и страница откроется.'
-        : navigator.onLine
-          ? 'Сервер не отвечает.'
-          : 'Нет сети.',
+      title: say.notOpened,
+      description: isHeld ? say.held : navigator.onLine ? say.silent : say.offline,
       /* A button closes its toast by default, and the words about the next failure would be dropped with it: success closes it below. */
-      actions: [{ label: 'Повторить', color: 'neutral', variant: 'outline', closeOnClick: false, onClick: retry }],
+      actions: [{ label: say.again, color: 'neutral', variant: 'outline', closeOnClick: false, onClick: retry }],
       duration: 0,
     })
   })

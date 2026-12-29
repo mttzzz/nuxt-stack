@@ -118,8 +118,9 @@ export async function form(
   }
 
   if (writesOf(window, from).length === 0) {
-    /* The form refused to submit: the messages at the fields must be in Russian. */
-    for (const finding of await window.call('measure', 'open')) if (finding.rule === 'ошибка не по-русски') add(finding)
+    /* The form refused to submit: the messages at the fields must be for a person. */
+    const words = new Set(['ошибка не по-русски', 'текст сервера без метки'])
+    for (const finding of await window.call('measure', 'open')) if (words.has(finding.rule)) add(finding)
     return found
   }
   let said = await listen(window, usual, 1_500)

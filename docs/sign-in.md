@@ -73,6 +73,7 @@ await mailer.send({ from, to: email, subject, html, text })
 - `colors` are the primary and the secondary: the secondary one colors the dots of the name and the first half of the code. The card is dark, and both must be readable on it; its color is `brand.card`.
 - `expiresInSeconds` must be set to the same value as `expiresIn` of `emailOTP`; 300 by default. The email does not know the lifetime by itself.
 - For a code with another purpose: `title`, `subject`, `unasked`: `title: 'Код для смены адреса'`.
+- `language` is the person's language, `en` or `es-MX`: English, Russian and Spanish. Without it the letter is in the portal's own ([docs/languages.md](languages.md)).
 - `previewCode: false` removes the code from the preview line: otherwise it is visible in the notification on a locked screen.
 
 ## What responds to the outside — `portal()`
@@ -214,7 +215,7 @@ it in the Spam folder. `portal()` (and without it `refuseUnknownEmail`) responds
 ## Your own form — `/sign-in`
 
 A Better Auth refusal without exceptions, and the state of a two-step form: address and code. The package shows nothing and does not call Better Auth itself:
-`send` and `verify` are calls of your client, `error` is a ready-made Russian text.
+`send` and `verify` are calls of your client, `error` is a ready-made text, Russian or, with `@nuxtjs/i18n`, in the language of the page at that moment.
 
 ```vue
 <!-- app/pages/auth/signin.vue -->

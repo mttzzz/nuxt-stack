@@ -16,6 +16,7 @@ import { authenticate, protect, refuseUnstorable } from '../../access/server/ind
 import { isSessionKnown, type RequestSession } from '../../access/server/session.ts'
 import { badRequestAppError, createAppError } from '../../errors/server.ts'
 import { hasSqlState } from '../../postgres/sql-state.ts'
+import { say } from '../../words/errors/index.ts'
 import { answerFrom } from '../answer.ts'
 import { type ChangesDatabase, HERE, rowOf } from '../changes/reader.ts'
 import { merged, stateOf, type State } from '../difference.ts'
@@ -281,7 +282,7 @@ export function defineLiveRead<
       /* oxlint-enable no-await-in-loop */
       if (allowed.scope === asked.scope) return { ...answerOf(allowed), key, asked: allowed }
     }
-    throw createAppError({ statusCode: 503, message: 'Права меняются прямо сейчас, попробуйте ещё раз' })
+    throw createAppError({ statusCode: 503, code: 'RIGHTS_CHANGING', message: say.refusals.RIGHTS_CHANGING })
   }
 
   async function answerPerson(event: H3Event): Promise<ReturnType<AnswerOf> & { key: string; asked: Item }> {

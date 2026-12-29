@@ -1,7 +1,7 @@
 import { defineHandler } from 'nitro/h3'
 import { getRouteRules } from 'nuxt/server'
 
-import { forms, guests, renderer } from '#nuxt-stack/open-pages'
+import { forms, guests, languages, renderer } from '#nuxt-stack/open-pages'
 
 import { SIGN_IN_PATH } from '../../access/sign-in-page.ts'
 import { RETRY_MARKER } from '../../deploy-guard/retry-marker.ts'
@@ -36,11 +36,12 @@ function report(path: string, error: unknown): void {
   if (isNews(path) !== undefined) logger.error(`сервер не нарисовал ${path}: гости ждут форму от приложения`, error)
 }
 
-/* With a request of our own, without a single word from the guest: no cookies, no headers, no server name.
+/* With a request of our own, without a single word from the guest: no cookies but the language, one of those listed, no headers, no server name.
    The page will go to everyone, and there is nowhere for anything of someone else's to come from. Nothing
    single-use belongs in it either: with a `nonce` in CSP it could no longer be stored. */
-async function draw(path: string): Promise<string> {
+async function draw(path: string, language: string): Promise<string> {
   const request = new Request(`http://localhost${path}`)
+  if (languages?.cookie !== undefined) request.headers.set('cookie', `${languages.cookie}=${language}`)
   /* The failure itself is needed: without the mark Nuxt would render `error.vue` instead. */
   Object.assign(request, { context: { nuxt: { '~rendering-error': true } } })
   const response = await renderer.fetch(request)
@@ -50,27 +51,46 @@ async function draw(path: string): Promise<string> {
   return new HTMLRewriter().on('body', firstFrame).transform(html)
 }
 
+/* Each form once per language; without `@nuxtjs/i18n` there is one, and it has no name. */
 const pages = new Map(
-  forms.map((path) => [
-    path,
-    storedPage(
-      () => draw(path),
-      (error) => {
-        report(path, error)
-      },
-    ),
-  ]),
+  forms.flatMap((path) =>
+    Object.keys(languages?.each ?? { '': true }).map((language) => [
+      language + path,
+      storedPage(
+        () => draw(path, language),
+        (error) => {
+          report(path, error)
+        },
+      ),
+    ]),
+  ),
 )
+
+const LANGUAGE = languages?.cookie === undefined ? undefined : new RegExp(`(?:^|;)\\s*${languages.cookie}=([^;]*)`, 'u')
+/** The one the module will take in the tab: a page drawn in another would keep its attributes when the app starts over it. */
+function languageOf(headers: Headers): string {
+  if (languages === undefined) return ''
+  const { each, first } = languages
+  if (LANGUAGE === undefined) return first
+  const chosen = LANGUAGE.exec(headers.get('cookie') ?? '')?.[1] ?? ''
+  if (Object.hasOwn(each, chosen)) return chosen
+  const wanted = (headers.get('accept-language') ?? '').toLowerCase().matchAll(/(?<=^|,)\s*(?<name>[a-z]+)/gu)
+  for (const { groups } of wanted) {
+    const found = Object.keys(each).find((code) => each[code]!.language.toLowerCase().split('-')[0] === groups!.name)
+    if (found !== undefined) return found
+  }
+  return first
+}
 
 let drawing = 0
 /** The page for one request alone; `undefined` — too many at once, or it failed. */
-async function drawOwn({ pathname, search }: URL): Promise<string | undefined> {
+async function drawOwn({ pathname, search }: URL, language: string): Promise<string | undefined> {
   if (drawing >= MAX_DRAWS) return undefined
   drawing += 1
   try {
     /* A draw is one synchronous stretch: without a turn of the loop the requests that came together would not be counted. */
     await new Promise<void>((resolve) => setImmediate(resolve))
-    return await draw(pathname + search)
+    return await draw(pathname + search, language)
   } catch (error) {
     report(`${pathname}?…`, error)
     return undefined
@@ -79,17 +99,17 @@ async function drawOwn({ pathname, search }: URL): Promise<string | undefined> {
   }
 }
 
-async function formPage(url: URL): Promise<string | undefined> {
+async function formPage(url: URL, language: string): Promise<string | undefined> {
   if (!isDrawn(url)) return undefined
-  const page = await pages.get(url.pathname)?.()
+  const page = await pages.get(language + url.pathname)?.()
   if (page === undefined) return undefined
-  return url.searchParams.has(SIGNED) ? patiently(drawOwn(url)) : page
+  return url.searchParams.has(SIGNED) ? patiently(drawOwn(url, language)) : page
 }
 
 /* 302, not 301: the browser would remember a permanent one, and a signed-in user would not get to their own pages. */
-function toSignIn({ pathname, search }: URL): Response {
+function toSignIn({ pathname, search }: URL, language: string): Response {
   /* The browser will come back for the form in a moment: even the first guest will not have to wait for it. */
-  void pages.get(SIGN_IN_PATH)?.()
+  void pages.get(language + SIGN_IN_PATH)?.()
   const target = pathname + search
   /* As the router of the app writes it, letter for letter. */
   const redirect = encodeURIComponent(target).replaceAll(/%(?:24|2C|2F|3A|3B|3D|3F|40|5B|5D|7C)/gu, decodeURIComponent)
@@ -107,13 +127,14 @@ export default defineHandler(async (event) => {
   if (isRead(req) && isGuest) {
     /* In dev nothing is stored, and a failure of the page reaches the developer as it is. */
     if (import.meta.dev && forms.includes(url.pathname) && isDrawn(url)) return renderer.fetch(req)
-    const html = await formPage(url)
+    const language = languageOf(req.headers)
+    const html = await formPage(url, language)
     if (html !== undefined) return new Response(html, { headers: { 'content-type': 'text/html;charset=utf-8' } })
     const isNavigation = req.headers.get('accept')?.includes('text/html') === true
     /* `?error=` is how Better Auth brings back a refusal it has nobody else to tell: the words for it are in the project's own code in the tab. */
     const isRefusal = url.searchParams.has('error')
     if (isNavigation && !isRefusal && guests?.closed.test(url.pathname) && !guests.open.test(url.pathname))
-      return toSignIn(url)
+      return toSignIn(url, language)
   }
 
   /* The browser renders the rest, the error too. With server-side rendering on, Nuxt would render it here:

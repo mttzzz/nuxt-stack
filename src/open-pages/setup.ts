@@ -6,6 +6,7 @@ import type { Nuxt } from 'nuxt/schema'
 
 import { closedPages, type RoutedPage, sessionlessPages, walkPages } from '../access/public-pages.ts'
 import { SIGN_IN_PATH } from '../access/sign-in-page.ts'
+import { languagesOf } from '../words/languages.ts'
 
 /** `'document'` — finished HTML without a single script; `'form'` — the form is in the finished HTML, and the app starts on top of it. */
 export type OpenPage = 'document' | 'form'
@@ -91,6 +92,7 @@ export function setupOpenPages(openPages: OpenPages, hasAccess: boolean, nuxt: N
         `export { default as renderer } from ${JSON.stringify(nuxtRenderer)}`,
         `export const forms = ${JSON.stringify(forms)}`,
         `export const guests = ${leadsGuests ? guests : 'undefined'}`,
+        `export const languages = ${JSON.stringify(languagesOf(nuxt))}`,
       ].join('\n')
     }
 

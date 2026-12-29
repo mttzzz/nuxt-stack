@@ -328,7 +328,7 @@ describe('write', () => {
       await refusalOf(save({ keys: [key], by: open(database.db, openStorage('private', '127.0.0.1:1')) })),
     ).toEqual({
       status: 502,
-      code: undefined,
+      code: 'STORAGE_UNAVAILABLE',
       message: 'Хранилище временно недоступно, попробуйте ещё раз',
     })
     expect(await waiting()).toEqual([key])

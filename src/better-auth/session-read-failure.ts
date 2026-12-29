@@ -1,9 +1,6 @@
 import { isDatabaseFailure } from '../access/server/database-failure.ts'
-import {
-  SESSION_UNAVAILABLE,
-  SESSION_UNAVAILABLE_MESSAGE,
-  SESSION_UNAVAILABLE_RETRY_AFTER,
-} from '../access/session-problem.ts'
+import { SESSION_UNAVAILABLE, SESSION_UNAVAILABLE_RETRY_AFTER } from '../access/session-problem.ts'
+import { say } from '../words/errors/index.ts'
 
 /**
  * `.catch` for reading the user inside `customSession`. Better Auth calls this callback outside its own
@@ -14,11 +11,11 @@ import {
 export function rethrowSessionReadFailure(error: unknown): never {
   if (!isDatabaseFailure(error)) throw error
   /* Better Auth recognizes its own error by name: importing its class would pull `better-auth` into the package's dependencies. */
-  throw Object.assign(new Error(SESSION_UNAVAILABLE_MESSAGE, { cause: error }), {
+  throw Object.assign(new Error(say.refusals.SESSION_UNAVAILABLE, { cause: error }), {
     name: 'APIError',
     status: 'SERVICE_UNAVAILABLE',
     statusCode: 503,
-    body: { message: SESSION_UNAVAILABLE_MESSAGE, code: SESSION_UNAVAILABLE },
+    body: { message: say.refusals.SESSION_UNAVAILABLE, code: SESSION_UNAVAILABLE },
     headers: { 'retry-after': SESSION_UNAVAILABLE_RETRY_AFTER },
   })
 }

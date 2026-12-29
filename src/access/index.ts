@@ -1,3 +1,4 @@
+import { say } from '../words/access/index.ts'
 import { abilitiesByName } from './by-name.ts'
 
 export { sessionProblem, type UnavailableKind, unavailableKind } from './session-problem.ts'
@@ -73,7 +74,8 @@ export interface Permission extends Ability {
   readonly permission: string
 }
 
-const DENIED_MESSAGE = 'У вас нет доступа к этому ресурсу'
+/* Read before the app starts, so in the portal's default language; the page gate turns it into the present one. */
+const DENIED_MESSAGE = say.denied
 
 export function defineAbility<Args extends unknown[]>(
   check: (user: SessionUser, ...args: Args) => boolean,

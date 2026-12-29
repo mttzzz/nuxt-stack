@@ -18,6 +18,7 @@ import { createOperations, type OperationEvent, type OperationsDatabase } from '
 import { createLogger } from '../sentry/runtime/logger.ts'
 import { type Storage, StorageError } from '../storage/index.ts'
 import { settlePooled } from '../storage/pooled.ts'
+import { say } from '../words/errors/index.ts'
 import { formatOf, readStart } from './content.ts'
 import { type FileFacts, type FileRule, fileTypeOf, formatList, mimeOf, type UploadTicket } from './rules.ts'
 import { tickets } from './schema.ts'
@@ -107,7 +108,7 @@ const LOST = 'Файл уже сохранён или ждал дольше су
 const lost = (message = LOST) => createAppError({ statusCode: 422, code: 'UPLOAD_NOT_FOUND', message })
 
 const unavailable = (cause: unknown) =>
-  createAppError({ statusCode: 502, message: 'Хранилище временно недоступно, попробуйте ещё раз', cause })
+  createAppError({ statusCode: 502, code: 'STORAGE_UNAVAILABLE', message: say.refusals.STORAGE_UNAVAILABLE, cause })
 
 /* The body of a ticket request as it came: nobody has checked it. */
 function factsOf(file: unknown): FileFacts {

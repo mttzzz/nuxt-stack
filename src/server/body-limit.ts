@@ -2,6 +2,8 @@ import type { ServerRequest } from 'srvx'
 import { limitRequestBody } from 'srvx/body-limit'
 
 import { createAppError } from '../errors/server.ts'
+import { say } from '../words/errors/index.ts'
+import { HAS_LANGUAGES } from '../words/index.ts'
 
 /* REQUEST BODY LIMIT is here, not in Bun: at 128 MB Bun returns an empty 413 before any code, and the person never learns why. */
 
@@ -20,7 +22,9 @@ export function limitBody(
     createAppError({
       statusCode: 413,
       code: 'BODY_TOO_LARGE',
-      message: `Слишком большой запрос: сервер принимает до ${String(limitMb)} МБ`,
+      message: say.refusals.BODY_TOO_LARGE({ limitMb }),
+      /* The tab says it in its own language. */
+      ...(HAS_LANGUAGES && { details: { limitMb } }),
     })
   /* Chunked body: its size is seen only along the way, and whoever reads it gets the refusal. */
   if (length === null) return limitRequestBody(request, limitMb * MEGABYTE, { createError: refusal })

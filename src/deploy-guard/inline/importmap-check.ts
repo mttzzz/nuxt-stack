@@ -1,6 +1,7 @@
 import { CHUNK_RELOAD_BLOCKED_EVENT } from '../events.ts'
 import type { DeployGuardOptions } from '../types.ts'
 import { EMIT_HELPER, screenHelpers } from './helpers.ts'
+import type { ScreenWords } from './words.ts'
 
 /* A browser without import maps (iOS < 16.4). Nuxt puts the entry into `<script type="importmap">` under
    the name `#entry`, and such a browser would show a 500 «Module specifier '#entry'…» that a person won't
@@ -13,8 +14,11 @@ import { EMIT_HELPER, screenHelpers } from './helpers.ts'
    - The event is sent AFTER: a report started earlier by a listener would be aborted by the stop along with
      everything else.
    - We also copy via field selection: old browsers and in-app windows have no `navigator.clipboard`. */
-export function buildImportmapCheckScript(theme: DeployGuardOptions['theme']): string {
-  return String.raw`(function () {${EMIT_HELPER}${screenHelpers(theme)}
+export function buildImportmapCheckScript(
+  theme: DeployGuardOptions['theme'],
+  { choice, say }: ScreenWords<'oldBrowser'>,
+): string {
+  return String.raw`(function () {${EMIT_HELPER}${screenHelpers(theme)}${choice}
   var Script = window.HTMLScriptElement;
   if (!document.querySelector('script[type="importmap"]') || (Script.supports && Script.supports('importmap'))) {
     return;
@@ -27,15 +31,15 @@ export function buildImportmapCheckScript(theme: DeployGuardOptions['theme']): s
 
   var agent = navigator.userAgent;
   var ios = /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1);
-  var screen = openScreen('data-sdg-unsupported', ios ? 'Версия iOS устарела' : 'Браузер устарел');
+  var screen = openScreen('data-sdg-unsupported', ios ? ${say.ios} : ${say.browser});
   if (ios) {
     addText(
       screen,
-      'Нужна iOS 16.4 или новее: Настройки → Основные → Обновление ПО. Другой браузер на этом устройстве не поможет.'
+      ${say.updateIos}
     );
-    addText(screen, 'Если обновление недоступно, скопируйте ссылку и откройте её на компьютере.');
+    addText(screen, ${say.noUpdate});
   } else {
-    addText(screen, 'Обновите браузер или откройте эту ссылку в другом браузере.');
+    addText(screen, ${say.updateBrowser});
   }
   var field = add(
     screen.card,
@@ -46,8 +50,8 @@ export function buildImportmapCheckScript(theme: DeployGuardOptions['theme']): s
   );
   field.readOnly = true;
   field.value = location.href;
-  field.setAttribute('aria-label', 'Адрес страницы');
-  addButton(screen, 'Скопировать ссылку', function () {
+  field.setAttribute('aria-label', ${say.address});
+  addButton(screen, ${say.copy}, function () {
     if (navigator.clipboard) {
       navigator.clipboard.writeText(location.href).then(function () {
         report(true);
@@ -60,7 +64,7 @@ export function buildImportmapCheckScript(theme: DeployGuardOptions['theme']): s
   note.setAttribute('aria-live', 'polite');
 
   function report(copied) {
-    note.textContent = copied ? 'Ссылка скопирована' : 'Не удалось скопировать — выделите адрес вручную';
+    note.textContent = copied ? ${say.copied} : ${say.notCopied};
   }
 
   function copySelected() {

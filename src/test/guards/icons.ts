@@ -46,7 +46,7 @@ interface Usage {
 }
 
 /* Text without comments: a wrong name shown as an example in a comment is not a breakage. `.vue` markup is taken along with the scripts. */
-function codeText(project: Checkout, file: string): string {
+export function codeText(project: Checkout, file: string): string {
   if (!file.endsWith('.vue')) return project.source(file).code
   const text = project.text(file)
   const markup = text.replaceAll(/<!--[\s\S]*?-->|<(?<tag>script|style)\b[\s\S]*?<\/\k<tag>>/gu, '')

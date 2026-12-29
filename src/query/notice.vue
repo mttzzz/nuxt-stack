@@ -6,13 +6,14 @@ import UAlert from '@nuxt/ui/components/Alert.vue'
 import { computed } from 'vue'
 
 import { NoAnswerIcon } from '../icons.ts'
+import { say } from '../words/query/index.ts'
 import { useReadNotice } from './use-read-notice.ts'
 
 const { words, isRetrying, retry } = useReadNotice()
 
 const actions = computed(() => [
   {
-    label: 'Повторить',
+    label: say.again,
     color: 'neutral' as const,
     variant: 'outline' as const,
     loading: isRetrying.value,

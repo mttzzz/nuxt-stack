@@ -3,6 +3,7 @@ import { RETRY_MARKER, RETRY_MARKER_IN_SEARCH } from '../retry-marker.ts'
 import { STALE_CHUNK_PATTERNS } from '../stale-chunk.ts'
 import type { DeployGuardOptions } from '../types.ts'
 import { EMIT_HELPER, screenHelpers, toInlineLiteral } from './helpers.ts'
+import type { ScreenWords } from './words.ts'
 
 /* The page failed to load: a chunk or the entry failed BEFORE mounting. The Nuxt router starts the first navigation before any plugins,
    so only a script from <head> can catch such a failure: without it one lost packet means a dead tab with an English 500 page.
@@ -19,8 +20,13 @@ import { EMIT_HELPER, screenHelpers, toInlineLiteral } from './helpers.ts'
      indistinguishable from a stopped one. Safari on iOS doesn't send `beforeunload`, and there the document learns it is being left on
      `pagehide` — when the new site has already responded. A chunk that fails on its own exactly in this interval will send the person back
      to the previous link: a rarity we build nothing for. */
-export function buildDeadLoadScript(options: { theme: DeployGuardOptions['theme']; buildAssetsDir: string }): string {
-  return String.raw`(function () {${EMIT_HELPER}${screenHelpers(options.theme)}
+export function buildDeadLoadScript(options: {
+  theme: DeployGuardOptions['theme']
+  buildAssetsDir: string
+  words: ScreenWords<'deadLoad'>
+}): string {
+  const { choice, say } = options.words
+  return String.raw`(function () {${EMIT_HELPER}${screenHelpers(options.theme)}${choice}
   var STALE_CHUNK = [${STALE_CHUNK_PATTERNS.join(', ')}];
   var ASSETS_DIR = ${toInlineLiteral(options.buildAssetsDir)};
   var state = (window.__sdg = {
@@ -53,7 +59,7 @@ export function buildDeadLoadScript(options: { theme: DeployGuardOptions['theme'
     var screen = openScreen('data-sdg-dead-load');
     screen.root.setAttribute('data-sdg-state', 'loading');
     screen.root.setAttribute('role', 'status');
-    add(screen.card, 'p', 'margin:0;font-size:18px;font-weight:600;text-align:center', 'Загружаем страницу…');
+    add(screen.card, 'p', 'margin:0;font-size:18px;font-weight:600;text-align:center', ${say.loading});
   }
 
   function fail(kind, error, url) {
@@ -69,10 +75,10 @@ export function buildDeadLoadScript(options: { theme: DeployGuardOptions['theme'
       return;
     }
     state.phase = 'failed';
-    var screen = openScreen('data-sdg-dead-load', 'Страница не загрузилась');
+    var screen = openScreen('data-sdg-dead-load', ${say.failed});
     screen.root.setAttribute('data-sdg-state', 'failed');
-    addText(screen, 'Проверьте подключение к интернету и нажмите «Обновить».');
-    addButton(screen, 'Обновить', function () {
+    addText(screen, ${say.check});
+    addButton(screen, ${say.reload}, function () {
       location.replace(retryUrl(location.href, kind));
     }).focus();
     var detail = { reason: 'retry-failed', kind: kind };

@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { createAppError } from '../../errors/server.ts'
 import { EXPIRED, withDeadline } from '../../server/deadline.ts'
 import { isShuttingDown } from '../../server/shutdown.ts'
+import { say } from '../../words/errors/index.ts'
 import type { Slots } from '../slots.ts'
 
 export const RUN_MS = 30_000
@@ -48,7 +49,7 @@ export function createLine<Item, Value>({
     try {
       const value = await withDeadline(run(items, key), runMs)
       if (value === EXPIRED) {
-        throw createAppError({ statusCode: 503, message: 'Данные собираются слишком долго, попробуйте ещё раз' })
+        throw createAppError({ statusCode: 503, code: 'READ_TOO_SLOW', message: say.refusals.READ_TOO_SLOW })
       }
       answer.resolve(value)
     } catch (error) {

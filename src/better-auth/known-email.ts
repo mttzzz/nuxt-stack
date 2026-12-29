@@ -4,6 +4,7 @@
 import { isFields } from '../errors/fields.ts'
 import { isBanned } from '../people/banned.ts'
 import { createLogger } from '../sentry/runtime/logger.ts'
+import { say } from '../words/sign-in/index.ts'
 import { codeRequestAddress } from './code-request.ts'
 
 const logger = createLogger('sign-in')
@@ -28,12 +29,9 @@ export async function refuseUnknownEmail({ path, body, context, error }: KnownEm
   if (found === null) {
     /* A typo is most often in the domain, and the address itself is personal data. */
     logger.info('код не отправлен: адреса нет в портале', { domain: address.split('@')[1] })
-    throw error('FORBIDDEN', {
-      code: 'EMAIL_NOT_ALLOWED',
-      message: 'Этой почты нет в портале. Проверьте, нет ли опечатки, или попросите доступ у администратора',
-    })
+    throw error('FORBIDDEN', { code: 'EMAIL_NOT_ALLOWED', message: say.refusals.EMAIL_NOT_ALLOWED })
   }
   if (isFields(found.user) && isBanned(found.user)) {
-    throw error('FORBIDDEN', { code: 'BANNED_USER', message: 'Пользователь деактивирован' })
+    throw error('FORBIDDEN', { code: 'BANNED_USER', message: say.codes.BANNED_USER })
   }
 }

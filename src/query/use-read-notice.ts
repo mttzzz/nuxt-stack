@@ -2,6 +2,7 @@ import { type Query, type QueryClient, VUE_QUERY_CLIENT } from '@tanstack/vue-qu
 import { getCurrentInstance, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { type DirectRead, directReads } from '../errors/direct-reads.ts'
+import { say } from '../words/query/index.ts'
 import { failedReads, isHung, isWaiting, type ReadTrouble, readTrouble } from './trouble.ts'
 
 /* The page gets time to report the failure itself, and the strip time to notice that a read has recovered. The
@@ -22,21 +23,21 @@ const hosts = new Set<() => boolean>()
 
 function timeOf(at: number): string {
   const date = new Date(at)
-  const time = date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+  const time = date.toLocaleTimeString(say.language, { hour: '2-digit', minute: '2-digit' })
   if (date.toDateString() === new Date().toDateString()) return time
-  return `${date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}, ${time}`
+  return `${date.toLocaleDateString(say.language, { day: 'numeric', month: 'long' })}, ${time}`
 }
 
 function titleOf({ staleSince, isPartial, isSlow }: ReadTrouble): string {
-  if (isSlow) return navigator.onLine ? 'Сервер отвечает дольше обычного' : 'Не удалось загрузить данные'
-  if (staleSince !== undefined) return `Данные не обновляются с ${timeOf(staleSince)}`
-  return isPartial ? 'Часть данных не загрузилась' : 'Не удалось загрузить данные'
+  if (isSlow) return navigator.onLine ? say.slow : say.failed
+  if (staleSince !== undefined) return say.stale(timeOf(staleSince))
+  return isPartial ? say.partial : say.failed
 }
 
 function detailOf({ staleSince, isSlow }: ReadTrouble): string | undefined {
-  if (!navigator.onLine) return 'Нет сети. Загрузим сами, когда она появится.'
-  if (isSlow) return 'Ждём. Можно спросить ещё раз.'
-  return staleSince === undefined ? 'Это не значит, что их нет. Попробуем ещё раз сами.' : undefined
+  if (!navigator.onLine) return say.offline
+  if (isSlow) return say.waiting
+  return staleSince === undefined ? say.notEmpty : undefined
 }
 
 function ask(query: Query, isCut: boolean): Promise<unknown> {

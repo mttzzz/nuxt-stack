@@ -34,6 +34,8 @@ of our server (with the `data.code` mark or in Russian, otherwise the first Russ
 the text of the kind → `fallback`. A zod JSON list from `message` (`schema.parse` in `readValidatedBody`, `message: error.message`) is not shown
 to a person: the same hint is taken from it.
 
+In a portal with `@nuxtjs/i18n` the letters of a text mean nothing, and our refusals are said in the language of the page: [docs/languages.md](languages.md#refusals).
+
 | `kind`         | When                                                  | Wording without a project dictionary                       |
 | -------------- | ----------------------------------------------------- | ---------------------------------------------------------- |
 | `aborted`      | cancelled by ourselves: the request signal is aborted | none (`undefined`)                                         |

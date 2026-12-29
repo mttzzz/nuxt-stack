@@ -1,0 +1,15 @@
+{
+  "name": "nuxt-stack-words-fixture",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@iconify-json/lucide": "*",
+    "@mttzzz/nuxt-stack": "*",
+    "@nuxt/ui": "*",
+    "@nuxtjs/i18n": "*",
+    "@tanstack/vue-query": "*",
+    "nitro": "*",
+    "nuxt": "*",
+    "tailwindcss": "*"
+  }
+}

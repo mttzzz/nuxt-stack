@@ -164,15 +164,18 @@ export interface Scene {
   /** Toasts are an obstruction; otherwise they are considered to go away by themselves. */
   toasts: boolean
   texts: Text[]
+  /** Texts of the server's refusals without `data.code`, as far as the window has heard them. */
+  unmarked: readonly string[]
   /** What can be clicked or filled in. */
   controls: HTMLElement[]
 }
 
-export const sceneOf = ({ toasts }: { toasts: boolean }): Scene => ({
+export const sceneOf = ({ toasts, unmarked = [] }: { toasts: boolean; unmarked?: readonly string[] }): Scene => ({
   width: document.documentElement.clientWidth,
   height: innerHeight,
   touch: matchMedia('(hover: none)').matches,
   toasts,
+  unmarked,
   texts: visibleTexts(),
   controls: [...document.querySelectorAll<HTMLElement>(CONTROL)].filter(
     (element) => isShown(element) && !element.matches(':disabled'),

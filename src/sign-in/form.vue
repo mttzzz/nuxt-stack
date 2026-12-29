@@ -11,6 +11,8 @@ import { UAlert, UButton, UFormField, UInput, UPinInput, USeparator } from '#com
 
 import { useSignInReturn } from '../access/client/index.ts'
 import { pageAfterSignIn } from '../access/client/sign-in.ts'
+import { nowSaid } from '../words/index.ts'
+import { say } from '../words/sign-in/index.ts'
 import { ADDRESS } from './address.ts'
 import { type AuthAnswer, type AuthFailure, type AuthFetchOptions, type SignInStep, useOtpSignIn } from './index.ts'
 
@@ -21,8 +23,8 @@ const {
   notice,
   hint = '',
   placeholder = 'you@example.com',
-  sentText = (email: string) => `Код отправлен на ${email}`,
-  codeHint = 'Нет письма? Проверьте папку «Спам»',
+  sentText = (email: string) => say.sentTo(email),
+  codeHint = say.codeHint,
   devLogins = [],
   send,
   verify,
@@ -120,7 +122,7 @@ const addressError = ref<string>()
 watch(email, () => {
   addressError.value = undefined
 })
-const refusal = computed(() => addressError.value ?? error.value)
+const refusal = computed(() => nowSaid(addressError.value ?? error.value))
 /* A red field says "fix what you entered": a dropped connection, a rate limit and 5xx are not about it. */
 const isFieldWrong = computed(
   () => addressError.value !== undefined || (step.value === 'email' ? isEmailRejected.value : isCodeRejected.value),
@@ -141,7 +143,7 @@ const isRequesting = ref(false)
 async function requestCode(): Promise<void> {
   if (busy.value) return
   if (!ADDRESS.test(email.value)) {
-    addressError.value = 'Проверьте адрес: в нём ошибка'
+    addressError.value = say.codes.INVALID_EMAIL
     return
   }
   isRequesting.value = true
@@ -213,9 +215,9 @@ function changeEmail(): void {
 /* Our own pause is a minute, but the per-address email limit asks to wait up to a day: such a wait is unreadable in seconds. */
 const waitLabel = computed((): string => {
   const seconds = cooldown.value
-  if (seconds <= 60) return `Ещё раз через ${seconds} с`
+  if (seconds <= 60) return say.againInSeconds(seconds)
   const minutes = Math.ceil(seconds / 60)
-  return minutes < 60 ? `Ещё раз через ${minutes} мин` : `Ещё раз через ${Math.ceil(minutes / 60)} ч`
+  return minutes < 60 ? say.againInMinutes(minutes) : say.againInHours(Math.ceil(minutes / 60))
 })
 
 const isDev = import.meta.dev
@@ -299,7 +301,7 @@ const openDevLogin = (address: string): unknown =>
                 autocomplete="username"
                 autofocus
                 v-bind="drawnFocus"
-                aria-label="Электронная почта"
+                :aria-label="say.email"
                 :placeholder="placeholder"
               />
               <template
@@ -327,7 +329,7 @@ const openDevLogin = (address: string): unknown =>
                  and the user's address would end up in the server log. -->
             <UButton
               type="submit"
-              label="Получить код"
+              :label="say.getCode"
               block
               size="xl"
               :loading="busy"
@@ -338,7 +340,8 @@ const openDevLogin = (address: string): unknown =>
               v-if="!isStarted"
               class="line small late"
             >
-              Загрузка идёт дольше обычного. Подождите или <a href="">обновите страницу</a>.
+              {{ say.slow }} <a href="">{{ say.reload }}</a
+              >.
             </p>
           </form>
 
@@ -390,7 +393,7 @@ const openDevLogin = (address: string): unknown =>
             </p>
             <UButton
               type="submit"
-              label="Войти"
+              :label="say.signIn"
               block
               size="xl"
               :loading="busy"
@@ -411,12 +414,12 @@ const openDevLogin = (address: string): unknown =>
                 >
                   <path d="m12 19-7-7 7-7M19 12H5" />
                 </svg>
-                Другой email
+                {{ say.otherEmail }}
               </UButton>
               <UButton
                 variant="link"
                 size="sm"
-                :label="cooldown > 0 ? waitLabel : 'Отправить ещё раз'"
+                :label="cooldown > 0 ? waitLabel : say.sendAgain"
                 :disabled="busy || cooldown > 0"
                 @click="requestAgain"
               />
@@ -425,7 +428,7 @@ const openDevLogin = (address: string): unknown =>
               v-if="codeHint"
               class="line small"
             >
-              {{ codeHint }}
+              {{ nowSaid(codeHint) }}
             </p>
           </form>
         </div>

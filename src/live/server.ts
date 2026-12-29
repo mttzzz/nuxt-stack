@@ -7,14 +7,10 @@ import { defineWebSocketHandler, type EventHandler } from 'nitro/h3'
 
 import type { SessionUser } from '../access/index.ts'
 import { requestSession, type RequestSession } from '../access/server/session.ts'
-import {
-  SESSION_UNAVAILABLE,
-  SESSION_UNAVAILABLE_MESSAGE,
-  SESSION_UNAVAILABLE_RETRY_AFTER,
-  UNAUTHORIZED,
-} from '../access/session-problem.ts'
+import { SESSION_UNAVAILABLE, SESSION_UNAVAILABLE_RETRY_AFTER, UNAUTHORIZED } from '../access/session-problem.ts'
 import { createAppError } from '../errors/server.ts'
 import { createLogger, createLogThrottle } from '../sentry/runtime/logger.ts'
+import { say } from '../words/errors/index.ts'
 import { PING, PONG } from './protocol.ts'
 
 export interface LiveAuthorization {
@@ -107,7 +103,7 @@ function refuse(statusCode: number, code: string, message: string, headers = new
 
 function unavailable(headers = new Headers()): Response {
   headers.set('retry-after', SESSION_UNAVAILABLE_RETRY_AFTER)
-  return refuse(503, SESSION_UNAVAILABLE, SESSION_UNAVAILABLE_MESSAGE, headers)
+  return refuse(503, SESSION_UNAVAILABLE, say.refusals.SESSION_UNAVAILABLE, headers)
 }
 
 /* Host only: TLS terminates at the gateway, the pod sees http, while `Origin` arrives with https. */
@@ -174,8 +170,8 @@ export function defineLiveSocket<Data = unknown>({
         const state = await requestSession({ req: request, url, res: { headers: cookies }, context: {} })
         if (state.status !== 'user') {
           if (state.status === 'unavailable') return unavailable(cookies)
-          if (state.status === 'banned') return refuse(403, 'ACCOUNT_BANNED', 'Ваш аккаунт заблокирован', cookies)
-          return refuse(401, UNAUTHORIZED, 'Требуется авторизация')
+          if (state.status === 'banned') return refuse(403, 'ACCOUNT_BANNED', say.refusals.ACCOUNT_BANNED, cookies)
+          return refuse(401, UNAUTHORIZED, say.signInFirst)
         }
 
         const access = await authorize({ request, user: state.user, session: state.session })
@@ -186,7 +182,7 @@ export function defineLiveSocket<Data = unknown>({
         /* The session could have been revoked after we read it: such a socket would stay subscribed. */
         const isClosed = ({ channel, where }: Closed<Data>): boolean =>
           (channel === undefined || channels.has(channel)) && (where?.(data) ?? true)
-        if (closedMeanwhile.some(isClosed)) return refuse(401, UNAUTHORIZED, 'Требуется авторизация')
+        if (closedMeanwhile.some(isClosed)) return refuse(401, UNAUTHORIZED, say.signInFirst)
         const userId = state.user.id
         let ofUser = 0
         for (const seat of seats) if (seat.userId === userId) ofUser += 1

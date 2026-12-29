@@ -1,4 +1,5 @@
 import { createAppError } from '../errors/server.ts'
+import { say } from '../words/access/index.ts'
 
 /* List refusals: text for a person, and a `code` on the strength of which the tab trusts that text. */
 
@@ -17,5 +18,5 @@ export function refuseDepth(maxDepth: number): never {
 }
 
 export function refuseScope(): never {
-  throw createAppError({ statusCode: 403, message: 'У вас нет доступа к этому ресурсу', code: 'FORBIDDEN' })
+  throw createAppError({ statusCode: 403, message: say.denied, code: 'FORBIDDEN' })
 }

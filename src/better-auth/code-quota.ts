@@ -9,6 +9,7 @@ import type { PgAsyncDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core'
 
 import { hasSqlState } from '../postgres/sql-state.ts'
 import { createLogger } from '../sentry/runtime/logger.ts'
+import { say } from '../words/sign-in/index.ts'
 import { codeQuotas } from './code-quota-table.ts'
 import { codeRequestAddress } from './code-request.ts'
 
@@ -156,7 +157,7 @@ export function createCodeQuota({ perHour = 10, perDay = 30, redis, db }: CodeQu
     if (retryAfter === undefined) return
     throw context.error(
       'TOO_MANY_REQUESTS',
-      { message: 'Слишком много запросов кода для этого адреса, попробуйте позже', code: 'CODE_QUOTA_EXCEEDED' },
+      { message: say.refusals.CODE_QUOTA_EXCEEDED, code: 'CODE_QUOTA_EXCEEDED' },
       { 'Retry-After': String(retryAfter) },
     )
   }
