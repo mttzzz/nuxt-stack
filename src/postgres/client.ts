@@ -1,5 +1,7 @@
 import postgres from 'postgres'
 
+import { inOneTrip } from './one-trip.ts'
+
 export interface PostgresClientOptions<Types extends Record<string, postgres.PostgresType>> {
   /** Name in `pg_stat_activity`: it shows whose connections these are. */
   applicationName: string
@@ -23,7 +25,7 @@ export function createPostgresClient<Types extends Record<string, postgres.Postg
   types,
 }: PostgresClientOptions<Types>) {
   if (!url) throw new Error('не задан адрес базы: переменная POSTGRES_URL или опция url')
-  return postgres(url, {
+  const client = postgres(url, {
     max,
     /* After every transaction the pooler hands the server connection to another client: a named prepared statement would stay there. */
     prepare: false,
@@ -40,4 +42,5 @@ export function createPostgresClient<Types extends Record<string, postgres.Postg
     onnotice: () => {},
     types,
   })
+  return inOneTrip(client)
 }
