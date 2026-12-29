@@ -5,7 +5,7 @@ import { CancelledError, type Query, type QueryClient, type QueryFunction } from
 
 import { describeFailure, isOutage } from '../../errors/index.ts'
 import type { LabelsOf } from '../sums.ts'
-import { isLiveQuery, pauseOf } from './live.ts'
+import { isLiveQuery, isSeenHidden, pauseOf } from './live.ts'
 import { sums } from './sums.ts'
 
 /* What comes together is one read. */
@@ -100,6 +100,8 @@ export const isShownAhead = (client: QueryClient): boolean =>
   client.isMutating({ predicate: ({ options }) => options.onMutate !== undefined }) > 0
 
 const isWatched = (): boolean => document.visibilityState !== 'hidden'
+
+const isLookedAt = (query: Query): boolean => isWatched() || (query.isActive() && isSeenHidden(query))
 
 export function createRereads(client: QueryClient, { now }: Clock = CLOCK, changed = (): void => {}): Rereads {
   const cache = client.getQueryCache()
@@ -313,7 +315,7 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
     const at = now()
     const due = new Set<Query>()
     for (const [query, one] of waiting) {
-      if (momentOf(one, at) > at) continue
+      if (momentOf(one, at) > at || !isLookedAt(query)) continue
       due.add(query)
       waiting.delete(query)
       if (query.isActive()) caused.add(query)
@@ -326,9 +328,10 @@ export function createRereads(client: QueryClient, { now }: Clock = CLOCK, chang
     clearTimeout(timer)
     timer = undefined
     /* Nobody looks. The moments drawn stay as they are: what is overdue is read when the tab is shown. */
-    if (waiting.size === 0 || document.visibilityState === 'hidden' || isHeld || isShownAhead(client)) return
+    const awaited = [...waiting].filter(([query]) => isLookedAt(query))
+    if (awaited.length === 0 || isHeld || isShownAhead(client)) return
     const at = now()
-    const dueAt = Math.min(...Array.from(waiting.values(), (one) => momentOf(one, at)))
+    const dueAt = Math.min(...awaited.map(([, one]) => momentOf(one, at)))
     timer = setTimeout(readDue, Math.max(0, dueAt - at))
   }
 

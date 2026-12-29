@@ -286,6 +286,7 @@ silent while the tab itself changes the person.
 | `'changes with a release'`                                 | never: a sentence says why the query is not live                                       |
 | with `every: 300` beside                                   | the same, but not more often than once in 300 s                                        |
 | with `outside: 'the balance is asked of the bank'` beside  | the same, and by the project's own `staleTime` and `refetchOnReturn`                   |
+| with `isSeenHidden: true` beside                           | the same, in a tab out of sight too: a number in its title                             |
 
 - **Name every table the endpoint reads**: joins, relations of `db.query`, permission checks, the tables of a view. What is not named stays old on the screen:
   while the connection is on and nothing was missed, a live query is read for no other reason. Only data older than ten minutes are asked for anew on return to the
@@ -537,7 +538,9 @@ export async function notify(userId: string, notice: Topics['notice'], other: ()
   (`item/…`) rings in each tab that has it open.
 - **A system notification needs permission,** asked from a click of the person (`Notification.requestPermission()`). On a phone a real one is shown by a service
   worker (`showNotification`), on an iPhone only for a site on the Home Screen: the package brings neither a worker nor Web Push.
-- **The number in the title:** `useUnread(useQuery({ ...unreadQuery, select: ({ unread }) => unread }))`, the newest number any tab of the browser knows.
+- **The number in the title:** `useUnread(useQuery({ ...unreadQuery, select: ({ unread }) => unread }))`, the newest number any tab of the browser knows. A tab
+  out of sight reads nothing, so where all of them are, the number stands still: `isSeenHidden: true` beside `live` has it read there too, by the tab that keeps
+  the connection. For one small number, not for a list.
 
 ## Opened records
 

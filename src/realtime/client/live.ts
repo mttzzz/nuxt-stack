@@ -14,6 +14,9 @@ declare module '@tanstack/vue-query' {
       /** With `live`: the answer is also made of something no message comes of (a bank, another program), in a sentence. Changes of the
        *  tables are heard, and `staleTime` and the reading on return stay as the project has set them. */
       outside?: string
+      /** With `live`: seen while the tab is not, as a number in its title. The tab that keeps the connection of the browser reads it out of
+       *  sight too. */
+      isSeenHidden?: boolean
       [other: string]: unknown
     }
   }
@@ -51,6 +54,8 @@ export function isLostWith(query: Query, way: Way): boolean {
 /** Does it name this very row? */
 export const isOfRow = (query: Query, table: string, id: string): boolean =>
   partsOf(query).some((part) => typeof part !== 'string' && !isNarrow(part) && part[0] === table && part[1] === id)
+
+export const isSeenHidden = (query: Query): boolean => metasOf(query).some((meta) => meta?.isSeenHidden === true)
 
 /** The wish of the project, in ms. */
 export const pauseOf = (query: Query): number =>

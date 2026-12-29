@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, spyOn, test } from 'bun:test'
+import { afterAll, beforeEach, describe, expect, setSystemTime, spyOn, test } from 'bun:test'
 
 import { integer, pgTable } from 'drizzle-orm/pg-core'
 
@@ -19,6 +19,7 @@ interface Topics {
 const gate = startFakeGate()
 const errors = spyOn(logger, 'error').mockImplementation(() => {})
 const warnings = spyOn(logger, 'warn').mockImplementation(() => {})
+const notes = spyOn(logger, 'info').mockImplementation(() => {})
 
 const portal = () => defineRealtime<Topics, 'settings'>({ toAll: { settings: 'the menu of everybody' } })
 
@@ -37,12 +38,14 @@ beforeEach(() => {
   gate.requests.length = 0
   errors.mockClear()
   warnings.mockClear()
+  notes.mockClear()
 })
 afterAll(() => {
   delete process.env.REALTIME_GATE_URL
   delete process.env.REALTIME_GATE_KEY
   errors.mockRestore()
   warnings.mockRestore()
+  notes.mockRestore()
   return gate.stop()
 })
 
@@ -120,8 +123,32 @@ test('what was lost is owed once for each circle, a mark of everybody as it was'
     'user/anna {"t":"@resync"}',
   ])
   expect(errors).not.toHaveBeenCalled()
-  /* One line for a silence, not one for a message. */
-  expect(warnings).toHaveBeenCalledTimes(1)
+  /* One line for a silence, not one for a message, and no alarm: a gate that is being replaced is back in seconds. */
+  expect(notes).toHaveBeenCalledTimes(1)
+  expect(warnings).not.toHaveBeenCalled()
+})
+
+test('a silence of more than a minute is an alarm', async () => {
+  const realtime = portal()
+  gate.state.mood = 503
+  const start = Date.now()
+  try {
+    for (const seconds of [0, 40, 80]) {
+      setSystemTime(start + seconds * 1000)
+      const from = gate.requests.length
+      void realtime.tell('group/7', 'shifts', { days: [] })
+
+      await until('a call', async () => (gate.requests.length > from ? true : undefined))
+
+      await Bun.sleep(50)
+      if (seconds < 60) expect(warnings).not.toHaveBeenCalled()
+    }
+    expect(warnings).toHaveBeenCalledTimes(1)
+  } finally {
+    setSystemTime()
+    gate.state.mood = 'up'
+    await realtime.idle()
+  }
 })
 
 test('a message lost while the debt is being paid is a debt of its own', async () => {

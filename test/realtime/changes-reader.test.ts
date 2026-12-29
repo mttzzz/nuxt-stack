@@ -1,4 +1,15 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  setSystemTime,
+  spyOn,
+  test,
+} from 'bun:test'
 import { join } from 'node:path'
 
 import { sql } from 'drizzle-orm'
@@ -17,6 +28,7 @@ import {
 import { type Fate, type LogRow, mergeChanges } from '../../src/realtime/changes/merge.ts'
 import { realtimeSchema } from '../../src/realtime/changes/migrate.ts'
 import { startStats } from '../../src/realtime/stats.ts'
+import { createLogger } from '../../src/sentry/runtime/logger.ts'
 import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
 import { until } from '../jobs/until.ts'
 import { claims, createTables, members, tables } from './changes-tables.ts'
@@ -614,6 +626,45 @@ describe('a place in the log', () => {
       isFree.resolve()
       await foreign
     }
+  })
+})
+
+describe('the log', () => {
+  const logger = createLogger('realtime')
+
+  /** Every statement of the pod fails with this. */
+  async function levels(error: Error, seconds: readonly number[]): Promise<string[]> {
+    const said: string[] = []
+    const spies = (['info', 'warn'] as const).map((level) =>
+      spyOn(logger, level).mockImplementation(() => said.push(level)),
+    )
+    const start = Date.now()
+    let asked = 0
+    try {
+      pod(take, tables, () => {
+        setSystemTime(start + (seconds[asked] ?? seconds.at(-1)!) * 1000)
+        asked += 1
+        return Promise.reject(error)
+      })
+      /* `until` goes by the clock that has been moved. */
+      while (asked < seconds.length) await Bun.sleep(10)
+      await Bun.sleep(20)
+      return said
+    } finally {
+      setSystemTime()
+      for (const spy of spies) spy.mockRestore()
+    }
+  }
+  const failure = (code: string, message: string) => Object.assign(new Error(message), { code })
+
+  test('a pooler that is being replaced is no alarm, one away for more than a minute is', async () => {
+    const gone = failure('57P01', 'terminating connection due to administrator command')
+    expect(await levels(gone, [0, 40])).toEqual(['info'])
+    expect(await levels(gone, [0, 40, 80])).toEqual(['info', 'warn'])
+  })
+
+  test('whatever does not pass by itself is one at once', async () => {
+    expect(await levels(failure('42501', 'permission denied for table log'), [0])).toEqual(['warn'])
   })
 })
 
