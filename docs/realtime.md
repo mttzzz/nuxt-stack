@@ -231,7 +231,8 @@ the drizzle table, the key in `defineTables` and the name in `meta.live`.
 - At least once. After a failover of the database, or ten minutes with nobody reading the log or a silent gate, everybody reads again. A dropped column makes every
   change «any row» until the migrator step has run.
 - **Rows a pod keeps in memory:** `realtime.onRows('claims', (ids) => …)` on every pod, without `ids` when any row may have changed (so at the start). A read
-  caused by a change waits for it; before another answer that must not be old, `await realtime.caughtUp()`.
+  caused by a change waits for it; before another answer that must not be old, `await realtime.caughtUp()`. The handler runs
+  outside of any request, whoever waits for it.
 - **A table of another application** in the same database, whose owner is another role, is watched as any other. The owner gives the migrator's role the right:
   `grant trigger on orders to my_portal` (and `grant usage on schema …` where it is not `public`); without it the step stops and names the grant.
   - For the owner: `TRIGGER` lets the portal run code of its own **with the rights of whoever writes** to that table. Give it only to a portal you trust so far.
@@ -360,6 +361,8 @@ export default defineLiveRead({
   `idIn(scope, 'group/office-')`; a scope that does not begin so fails the read.
 - **`read` does not get the person,** so an answer that depends on him does not compile: a right that changes what is shown belongs into `scope`. `own` adds fields
   beside the shared ones, never into the rows: the page joins them in `select`.
+- **A run belongs to no request:** nothing kept of one (an `AsyncLocalStorage`, the person and the trace of Sentry) is there. An error that
+  several people get is reported once, without a name.
 - **`db` of a run is one snapshot, read only.** Helpers take it as a parameter. A write inside fails with the name of the route.
 
 **Lists of one's own** take `readMany: ({ db, scopes, query }) => Map<scope, answer>` in place of `read` and `own`: up to a hundred scopes with one statement

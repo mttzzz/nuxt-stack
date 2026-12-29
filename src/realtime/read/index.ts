@@ -20,6 +20,7 @@ import { answerFrom } from '../answer.ts'
 import { type ChangesDatabase, HERE, rowOf } from '../changes/reader.ts'
 import { merged, stateOf, type State } from '../difference.ts'
 import { countRun, metered } from '../meter.ts'
+import { reportShared } from '../outside.ts'
 import { gapOf, gapOfPushes, isDear, keyOf, notePrice, noteReader, readersOf, timingOf } from '../pace.ts'
 import {
   CHANNEL_HEADER,
@@ -230,8 +231,11 @@ export function defineLiveRead<
   /* oxlint-enable typescript/no-unsafe-type-assertion */
 
   const max = options.readMany ? SCOPES_MAX : Number.POSITIVE_INFINITY
+  const failed = (error: unknown, items: readonly Item[]): void => {
+    if (error instanceof Error && new Set(items.map(({ user }) => user.id)).size > 1) reportShared(error)
+  }
   /* Whoever waits in person never waits for the pace of the crowd, and does not hurry the crowd either. */
-  const personal = createLine<Item, Run>({ run, max })
+  const personal = createLine<Item, Run>({ run, max, failed })
   const crowd = createLine<Item, Run>({
     async run(items, key) {
       const now = performance.now()
@@ -247,6 +251,7 @@ export function defineLiveRead<
       }
     },
     max,
+    failed,
     /* The next hundred is another one. */
     gapOf: options.readMany ? undefined : (key) => (hasPushed(key) ? gapOfPushes(key) : gapOf(key)),
     gatherOf: (key) => (readersOf(key) === 1 ? 0 : GATHER_MS),

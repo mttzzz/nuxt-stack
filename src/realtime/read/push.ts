@@ -8,6 +8,7 @@ import { createLogger } from '../../sentry/runtime/logger.ts'
 import type { ChangesMessage } from '../changes/merge.ts'
 import { differenceOf, type Print, printOf, type State } from '../difference.ts'
 import type { Reply } from '../gate-client.ts'
+import { outside } from '../outside.ts'
 import { isDear, readersOf } from '../pace.ts'
 import {
   type Circle,
@@ -119,7 +120,7 @@ export function channelFor(query: PushedQuery, state: State): string | undefined
     isTold: false,
     isLeft: false,
   })
-  counting ??= setInterval(() => void count(), COUNT_MS)
+  counting ??= outside(() => setInterval(() => void count(), COUNT_MS))
   return item
 }
 

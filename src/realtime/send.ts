@@ -10,6 +10,7 @@ import { createLogThrottle } from '../sentry/runtime/utils/log-throttle.ts'
 import { withDeadline } from '../server/deadline.ts'
 import type { Fate } from './changes/merge.ts'
 import { callGate, FULL, type Gate, gateFromEnv, isBarred, type Reply } from './gate-client.ts'
+import { outside } from './outside.ts'
 import { CALL_MS, DELIVER_MS, QUESTION_MS, WAIT_MS } from './patience.ts'
 import { type Circle, CIRCLES_MAX, type Frame, type GateCalls, isCircle, MESSAGE_BYTES_MAX } from './protocol.ts'
 import { count } from './stats.ts'
@@ -159,7 +160,7 @@ export function createSender() {
 
   function schedule(): void {
     if (timer !== undefined || paying !== undefined || size() === 0) return
-    timer = setTimeout(() => void pay(), Math.min(FIRST_PAUSE_MS * 2 ** failures, PAUSE_MAX_MS))
+    timer = outside(() => setTimeout(() => void pay(), Math.min(FIRST_PAUSE_MS * 2 ** failures, PAUSE_MAX_MS)))
     /* A script that has sent what it had to is not held by a gate that is down. */
     timer.unref()
   }
@@ -167,7 +168,8 @@ export function createSender() {
   function pay(ms = CALL_MS): Promise<void> {
     clearTimeout(timer)
     timer = undefined
-    paying ??= attempt(ms).finally(() => {
+    /* The debt is of all who have told something. */
+    paying ??= outside(attempt, ms).finally(() => {
       paying = undefined
       schedule()
     })
