@@ -543,6 +543,9 @@ names the row, `['claims', id]`, is read again on joining, since the circle keep
 - **`await settled(db)` after a test has made its people and rights** (`/test/realtime`; `db`: a drizzle instance on the database of the stand). The server tells 800
   circles a second and counts 200 for a message to everybody, so without it the change under test may be told ten seconds later. With it the log is told at once, and it
   resolves when the gate has taken everything committed before the call. For tests alone.
+- **A test that waits for a change right after the page has opened may see the read the page makes once connected, not a message:** two changes one after another, each
+  waited for, prove both.
+- **Tests with live messages belong outside the parallel crowd,** also with `settled(db)`: run them on their own (`--grep @serial`).
 - **A re-read may answer 204 or a difference.** A test that takes the body of such a request (`waitForResponse`, `route.fetch`) looks at `x-realtime-state` first,
   or at the page.
 - Guards: `liveQueries`, `liveTables`, `liveReads`. One change costs one read for each query that names the table: count the requests with `x-realtime-read`.

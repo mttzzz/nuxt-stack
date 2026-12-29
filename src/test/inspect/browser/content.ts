@@ -5,7 +5,7 @@ import type { Rule } from './layout.ts'
 
 interface Router {
   currentRoute: { value: { matched: { path: string }[] } }
-  resolve: (path: string) => { matched: { path: string }[] }
+  resolve: (path: string) => { matched: { path: string }[]; meta?: { ability?: unknown } }
   getRoutes: () => { path: string; redirect?: unknown }[]
   push: (path: string) => Promise<unknown>
 }

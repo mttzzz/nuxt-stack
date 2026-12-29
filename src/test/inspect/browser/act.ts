@@ -128,7 +128,17 @@ export const links: PageApi['links'] = (inside = 'body') =>
   })
 
 export const push: PageApi['push'] = async (path) => {
-  await nuxtApp()?.$router?.push(path)
+  const router = nuxtApp()?.$router
+  try {
+    await router?.push(path)
+    return true
+  } catch (error) {
+    /* The gate of the page fails the push itself: the page is not this person's. The same 403 from anywhere else is a defect. */
+    const { statusCode, data } = error as { statusCode?: number; data?: { code?: unknown } }
+    if (statusCode !== 403 || data?.code !== 'FORBIDDEN' || router!.resolve(path).meta?.ability === undefined)
+      throw error
+    return false
+  }
 }
 
 /* The real event bubbles: the query client listens for it on the window. */

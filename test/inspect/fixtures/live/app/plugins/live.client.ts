@@ -1,3 +1,4 @@
+import { defineAbility } from '@mttzzz/nuxt-stack/access'
 import { provideAccess, type SessionStore } from '@mttzzz/nuxt-stack/access/client'
 import { createQueryClient } from '@mttzzz/nuxt-stack/query'
 import { provideRealtime } from '@mttzzz/nuxt-stack/realtime/client'
@@ -9,7 +10,9 @@ export default defineNuxtPlugin((nuxtApp) => {
     const data = await $fetch('/api/auth/get-session')
     session.value = { ...session.value, data, isPending: false }
   }
-  provideAccess({ session, abilities: {} })
+  /* The page `/wages` is for the administrator alone: the gate turns a manager away. */
+  const viewWages = defineAbility((user) => user.id === 'admin')
+  provideAccess({ session, abilities: { wages: { viewWages } } })
   nuxtApp.vueApp.use(VueQueryPlugin, { queryClient: createQueryClient({ staleTime: 0, refetchOnReturn: true }) })
   if (!document.cookie.includes('deaf')) nuxtApp.runWithContext(() => provideRealtime())
   void refetch()

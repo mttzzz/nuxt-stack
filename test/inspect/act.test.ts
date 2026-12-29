@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { setTimeout as delay } from 'node:timers/promises'
 
 import { type Browser, chromium } from '@playwright/test'
 
-import { STEPS, visit, type Visit, WINDOWS } from '../../src/test/inspect/visit.ts'
-import { openWindow } from '../../src/test/inspect/window.ts'
+import { type Step, STEPS, visit, type Visit, WINDOWS } from '../../src/test/inspect/visit.ts'
+import { until } from '../../src/test/inspect/wait.ts'
+import { type InspectWindow, openWindow } from '../../src/test/inspect/window.ts'
 import { ACTED, ACTED_CORRECT } from './stand/act.ts'
 import { CORRECT } from './stand/look.ts'
 import { startStand } from './stand/server.ts'
@@ -72,6 +74,69 @@ describe.concurrent('правильные страницы', () => {
     const { seen, failures } = await inspect(path)
     expect(failures).toEqual([])
     expect(seen.map(({ step, rule, where, what }) => [step, rule, where, what])).toEqual([])
+  })
+})
+
+describe('a write that leaves long after its button', () => {
+  const buttons = STEPS.find(({ name }) => name === 'кнопки')!
+  const next: Step = {
+    name: 'the next step',
+    window: buttons.window,
+    /* Longer than the write takes to leave. */
+    run: () => delay(2_000, []),
+  }
+  async function walkPast(path: string, hold: (window: InspectWindow) => void): Promise<void> {
+    const step: Step = {
+      ...buttons,
+      async run(window, tools) {
+        hold(window)
+        return buttons.run(window, tools)
+      },
+    }
+    const { failures } = await inspect(path, [step, next])
+    expect(failures).toEqual([])
+    expect(stand.writes).not.toContain('POST /api/sign-out')
+  }
+
+  /* A busy machine: the walk is still finding the next button when the write of the previous one leaves. */
+  test('is refused between two buttons', async () => {
+    let isAsked = false
+    await walkPast('/late-write', (window) => {
+      const { call } = window
+      let found = 0
+      window.call = (async (name, ...args) => {
+        if (name === 'spot' && ++found === 2) {
+          isAsked = await until(() => window.asked.includes('POST /api/sign-out'), 10_000)
+        }
+        return call(name, ...args)
+      }) as InspectWindow['call']
+    })
+    expect(isAsked).toBe(true)
+  })
+
+  test('is refused while the next step is leaving its page', async () => {
+    let isAsked = false
+    await walkPast('/late-write', (window) => {
+      const { call, open } = window
+      let isPressed = false
+      window.call = (async (name, ...args) => {
+        isPressed ||= name === 'spot'
+        return call(name, ...args)
+      }) as InspectWindow['call']
+      window.open = async (path, options) => {
+        if (isPressed) isAsked ||= await until(() => window.asked.includes('POST /api/sign-out'), 10_000)
+        return open(path, options)
+      }
+    })
+    expect(isAsked).toBe(true)
+  })
+
+  test('does not outlive the page in a window its button has opened', async () => {
+    let isOpened = false
+    await walkPast('/late-popup', (window) => {
+      window.page.context().once('page', () => (isOpened = true))
+    })
+    expect(isOpened).toBe(true)
   })
 })
 

@@ -185,9 +185,8 @@ export async function search(window: InspectWindow): Promise<Finding[] | undefin
   const searched = window.path()
   /* Not in the address: whether a person loses it shows only on the way to a card and back. */
   if (searched === start) return word === undefined ? found : [...found, ...(await lostBehindCard(window, word))]
-  /* There is nowhere to leave the home page for: the step has no other page. */
-  if (start.split('?')[0] === '/') return found
-  await window.call('push', '/')
+  /* There is nowhere to leave the home page for, and a home page that turns the person away is no other page. */
+  if (start.split('?')[0] === '/' || !(await window.call('push', '/'))) return found
   await window.ready()
   await window.page.goBack({ waitUntil: 'commit' })
   await window.ready()
