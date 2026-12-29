@@ -8,11 +8,12 @@ import { computed, nextTick, onBeforeUnmount, onMounted, useTemplateRef } from '
 
 import { UDashboardSidebarCollapse, UTooltip } from '#components'
 
+import { say } from '../words/sidebar/index.ts'
 import ThemeButton from './theme-button.vue'
 
 const { collapsed = false } = defineProps<{ collapsed?: boolean }>()
 const side = computed(() => (collapsed ? 'right' : 'bottom'))
-const words = computed(() => (collapsed ? 'Развернуть меню' : 'Свернуть меню'))
+const words = computed(() => (collapsed ? say.expand : say.collapse))
 
 /* The drawer of a phone closes when the address changes. A link to the page already open changes nothing, and the drawer stayed over it, as
    if the press had been lost. Only a press counts: a page that writes its own address again must not take the menu away. */

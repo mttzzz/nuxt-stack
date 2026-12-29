@@ -8,6 +8,7 @@ import { computed, onMounted, shallowRef } from 'vue'
 import { UButton, UTooltip } from '#components'
 
 import { MoonIcon, SunIcon } from '../icons.ts'
+import { say } from '../words/sidebar/index.ts'
 
 defineOptions({ inheritAttrs: false })
 const { side = 'bottom' } = defineProps<{ side?: 'top' | 'right' | 'bottom' | 'left' }>()
@@ -19,7 +20,7 @@ onMounted(() => {
   isMounted.value = true
 })
 const isDark = computed(() => isMounted.value && $colorMode.value === 'dark')
-const words = computed(() => (isDark.value ? 'Светлая тема' : 'Тёмная тема'))
+const words = computed(() => (isDark.value ? say.light : say.dark))
 </script>
 
 <template>
