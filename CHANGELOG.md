@@ -1,5 +1,39 @@
 # Changes
 
+## 3.29.0
+
+Роботу: можно
+
+- **A page pays 1.4 KB (brotli) for live messages, the sign-in page of a guest included;** it was 7-11 KB. `provideRealtime` keeps what has to be there from the first moment, all the
+  rest comes in one file with the SDK, after the first screen and only for a signed-in person. Nothing to change. `firstScreenTest` is red for the
+  lighter pages: whoever raises the version by hand accepts them (`ACCEPT_FIRST_SCREEN=1`).
+- **`useRealtimeState()` tells «not yet» from «not here»:** `{ is: 'off', isStarting: true }` from the opening to the first connection or a refusal, ten seconds of the first attempt at most. A mark for «no live messages» is drawn
+  from `is === 'off' && !isStarting`. `is` itself is as before.
+- The file of the live messages that did not come (a rollout, a lost network) no longer has the tab reloaded: it is asked for again every half a minute.
+- A write that left in the same task as a live read no longer carries its mark (`x-realtime-read`) or its state.
+- `useUnread` follows the session: called before the sign-in, it shared one number with everybody signed out in the browser.
+- The session is asked for once, not twice, when the pass is answered before it.
+- **A `UPopover` higher than the window scrolls** (a month with buttons under it on a phone held sideways): its content is no higher than the room the window leaves. A list in it with its own `overflow-y-auto` shrinks instead, one scroll bar (`docs/defaults.md`). A list under a heading in a plain `div` gets the popover's bar beside its own: make that `div` `flex flex-col`. The content's scroll box cuts the focus ring of an element touching its edge and, with `relative` on the content, the arrow. Remove your own `max-h-…available-height… overflow-y-auto` from `ui.popover`.
+- **Answers of a model go over the common connection** (`stream/<id>`): `realtime.stream(id, data, { key, seq, patience })` tells the position of exactly that frame, or that it was `lost`, `off` or
+  `refused`; `realtime.streamPass(person, id)` and `joinStream(id, { since, getToken, joined, frame, left })` in the tab. History of 500 frames for 10 minutes, frames up to 256 KB. A tab that follows
+  one stays connected out of sight, two hours at most ([docs](docs/realtime.md#the-answer-of-a-model-streams)).
+- Who runs the gate: **`centrifugo.json` has changed** (the namespace `stream`, `recovery_max_publication_limit`, `queue_max_size`), a restart closes everybody's connections once. Only portals named in
+  `GATE_STREAMS=my-app:16` have streams. Order: Centrifugo, the gate, the portal. Metrics: `realtime_gate_streams_bytes`, `realtime_gate_given_up_total`; the dashboard is to be written anew.
+- A test of the package names every function that iOS 16.4 has not in what a tab loads (`test/package/old-browsers.test.ts`).
+- The gate holds at most 6 MiB of long bodies of a portal at one moment, and 12 of all: above it 429.
+- The gate: `move` into a circle that a tab of the person has joined already (one quick to come back with the new pass) no longer closes his connections: they came back by themselves with one more pass and one more read.
+- `nuxt-stack inspect`: the proof of live data no longer takes minutes a page, or never ends, where the database of the stand is behind a pooler in
+  transaction mode. The proof holds locks of a session, and behind such a pooler they stayed stuck. Give the direct address of the same Postgres by
+  `HOSTSTACK_DB_DIRECT_HOST` and `HOSTSTACK_DB_DIRECT_PORT` (in a lane, `[env]` of `lanes/lane.toml`): without them the proof refuses at once and names
+  both. `stack.directUrl` of `/test/stack` is that address.
+- `nuxt-stack inspect`: a page that writes its own defaults into its address is no longer taken for one that has led the person away. The proof of
+  live data passed such pages over without a word, the check of roles did not look at them, and a dialog whose state stood in the address was not
+  inspected; a list or a refused write that only changed the query was reported as leading away. The notes now name each page the proof leaves out.
+  New findings may appear on such pages.
+- `nuxt-stack inspect`: a dialog that loads what it shows is no longer reported as «вечная загрузка»: it was measured the moment it opened. A
+  placeholder in a dialog now has the time a page is given; one that stays is still found.
+- `docs/interface.md`: how one panel lets its header scroll away on a phone held sideways (not a default), and `UInput` not noticing a `#trailing` slot that appears later.
+
 ## 3.28.1
 
 Роботу: можно
