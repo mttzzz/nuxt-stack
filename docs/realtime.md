@@ -13,6 +13,7 @@ What all this does and costs is seen in Grafana: [realtime-metrics.md](realtime-
 - The package never tells the person of a lost connection. `useRealtimeState()` speaks of the screen, not of the socket, for a quiet «данные на 14:02»: `is` is
   `'live'`, `'off'` (no live messages here, or not yet) or `'behind'` with `since` (for 3 s or more the connection is lost, or what was missed is still being read,
   or the page cannot read).
+  A page that opens is `off` too until the first connection, half a second or more on a slow phone: let a mark drawn from it wait for some seconds.
 
 ## Turn it on
 
@@ -261,7 +262,7 @@ the drizzle table, the key in `defineTables` and the name in `meta.live`.
 - **The package's own parts.** `/voice` and `/telegram/link` are live once the portal has `stack.realtime` and the migrator has the step: not in `defineTables` or
   `circles`, and their `changed` is not needed. What `people` and `audiences` of `defineVoice` ask is the portal's: name those tables in its `live`, as in
   `meta.live`. `/avatars` says nothing by itself: ``changed: (owner) => realtime.tell(`user/${owner}`, 'profile')``, with
-  `profile: Changed` in `Topics`. A portal that watches no table of its own calls `realtimeSchema()` without `tables` and leaves `tables` and `db` out.
+  `profile: Changed` in `Topics`, or `realtime.end(owner)` where the menu takes the picture from the session: a topic does not renew that. A portal that watches no table of its own calls `realtimeSchema()` without `tables` and leaves `tables` and `db` out.
 
 ## When rights change
 

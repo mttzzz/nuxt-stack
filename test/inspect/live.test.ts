@@ -216,6 +216,29 @@ describe('стенд', () => {
     expect(await startGate(join(dir, 'app'), {})).toEqual({})
   })
 
+  test.each(['http_stream', 'sse'])('where the socket does not get through, the stand answers by %s', async (way) => {
+    const context = await browser.newContext()
+    const errors: string[] = []
+    try {
+      await context.addCookies(['user', 'turned'].map((name) => ({ name, value: 'manager', url: stack.host })))
+      const page = await context.newPage()
+      page.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
+      if (way === 'sse') await page.route('**/connection/http_stream', (route) => route.abort())
+      await page.routeWebSocket('**/connection/websocket', (socket) => socket.close())
+      const joined = page.waitForRequest((request) => new URL(request.url()).pathname === `/connection/${way}`)
+      await page.goto(`${stack.host}/`)
+      const response = await (await joined).response()
+      expect([response?.status(), response?.headers()['content-type']]).toEqual([
+        200,
+        expect.not.stringContaining('html'),
+      ])
+      await Bun.sleep(1000)
+      expect(errors.filter((text) => text.includes('MIME'))).toEqual([])
+    } finally {
+      await context.close()
+    }
+  })
+
   test('the gate goes down with the stand, after a kill of its holder too', async () => {
     expect(gates()).toBe(2)
     holder.kill('SIGKILL')

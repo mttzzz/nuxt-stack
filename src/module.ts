@@ -18,7 +18,7 @@ import { setupBootCheck } from './server/boot-check.ts'
 import { setupHeaders, setupSearch, setupServer } from './server/setup.ts'
 import type { HeadersOptions, ServerOptions } from './server/types.ts'
 import { setupTelegram } from './telegram/link/setup.ts'
-import { isStandBuild, RELAY, setupReads } from './test/stack/setup.ts'
+import { isStandBuild, RELAY, setupStand } from './test/stack/setup.ts'
 import { setupVersion } from './version/setup.ts'
 import { setupUnknownApi } from './version/unknown-api.ts'
 import { relayLimit, setupChatWords, setupVoice, type VoiceModuleOptions } from './voice/setup.ts'
@@ -136,7 +136,7 @@ export default defineNuxtModule<ModuleOptions>({
         nuxt,
         (['voice', 'telegram'] as const).filter((part) => options[part]),
       )
-      if (isStandBuild()) setupReads(nuxt)
+      if (isStandBuild()) setupStand(nuxt)
     }
   },
 })

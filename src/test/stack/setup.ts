@@ -12,13 +12,15 @@ export const isStandBuild = (): boolean => process.env[BUILD_KEY] !== undefined
 /** In place of the sockets of the server: see the file. */
 export const RELAY = fileURLToPath(new URL('./runtime/relay.ts', import.meta.url))
 
-/** The server remembers what each of its routes asks of the database: the page inspection compares it with `meta.live`. */
-export function setupReads(nuxt: Nuxt): void {
+/** The server remembers what each of its routes asks of the database (the page inspection compares it with `meta.live`), and leads the tab to
+ *  Centrifugo where the socket does not get through. */
+export function setupStand(nuxt: Nuxt): void {
+  const middleware = (route: string, file: string) => ({
+    route,
+    middleware: true,
+    handler: fileURLToPath(new URL(`./runtime/${file}`, import.meta.url)),
+  })
   nuxt.hook('nitro:init', ({ options }) => {
-    options.handlers.unshift({
-      route: '/**',
-      middleware: true,
-      handler: fileURLToPath(new URL('./runtime/reads.ts', import.meta.url)),
-    })
+    options.handlers.unshift(middleware('/connection/**', 'ways.ts'), middleware('/**', 'reads.ts'))
   })
 }
