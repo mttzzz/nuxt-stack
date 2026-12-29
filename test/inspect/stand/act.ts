@@ -648,6 +648,28 @@ const POPUPS: Record<string, Acted> = {
 
 export const ACTED: Record<string, Acted> = { ...READS, ...WRITES, ...INPUTS, ...POPUPS }
 
+/** Writes that leave after the walk has given their button its half second: a sign-out that ends something else first. */
+export const LATE_WRITES: Record<string, { html: string; script: () => unknown }> = {
+  '/late-write': {
+    html: page(
+      'Профиль',
+      '<button id="out" type="button">Выйти</button> <button type="button">Скопировать ссылку</button>',
+    ),
+    script: () =>
+      kit.on('out', 'click', () =>
+        setTimeout(() => void fetch('/api/sign-out', { method: 'POST' }).catch(() => {}), 1_500),
+      ),
+  },
+  '/late-popup': {
+    html: page('Накладная', '<button id="print" type="button">Распечатать</button>'),
+    script: () => kit.on('print', 'click', () => open('/late-popup-sheet')),
+  },
+  '/late-popup-sheet': {
+    html: page('Лист печати', '<p>Накладная № 7</p>'),
+    script: () => setTimeout(() => void fetch('/api/sign-out', { method: 'POST' }).catch(() => {}), 1_500),
+  },
+}
+
 /** Correct pages: all steps must be silent on them. */
 export const ACTED_CORRECT: Record<string, { html: string; script?: () => unknown }> = {
   '/ok-search-kept': {

@@ -94,7 +94,9 @@ the first line of the output says.
 | `ignore` | pages there is no point in inspecting: `['/start']` — a routing page that immediately redirects to another page                                                                                 |
 | `theme`  | the portal's only theme. Without it the phone is inspected in the light one, the computer in the dark one                                                                                       |
 
-- **Writes do not reach the server:** from the first click on, the inspection answers them with a refusal. The test stand's data stays intact, anything may be clicked.
+- **Writes do not reach the server:** from the first click on the inspection answers them with a refusal, until the page is left: a button may send its write long
+  after it was pressed. The test stand's data stays intact, anything may be clicked. Only what a page sends by `sendBeacon` or a `keepalive` request while it is
+  being left gets through: the browser lets nobody stop those.
 - The browser does not go outside: a foreign address is a finding.
 - Every step and the whole walk have a deadline. What could not be inspected is named at the end, and the exit code is then also 1.
 - «Проверять было нечего: поиск, вкладки» — these steps found nothing to do on any page. If the portal does have a search, the inspection did not recognize it, and
