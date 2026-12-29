@@ -297,8 +297,8 @@ test('through a failure of Redis `present` never says that a person with a tab i
       await Bun.sleep(20)
     }
   }
-  /* A count may be a second old, from before the tab. */
-  await until(async () => (await ask(kit, 'present', { user: 'there' })).body.isPresent, 'виден', 3000)
+  /* The nodes may still be finding each other after the failure of the test before: until then it is not known. */
+  await until(async () => (await ask(kit, 'present', { user: 'there' })).body.isPresent, 'виден', 20_000)
   redis.take()
   await Bun.sleep(12_000)
   redis.giveBack()

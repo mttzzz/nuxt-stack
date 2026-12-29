@@ -40,7 +40,7 @@ The rest are only for what you connect:
 | `/lists`                                                                                                     | `drizzle-orm`, `zod`                      |
 | `/sessions`, `/operations`                                                                                   | `drizzle-orm`                             |
 | `/checks`, `/flows`, `/uploads`                                                                              | `drizzle-orm`                             |
-| `/realtime`, `/realtime/read`, `/realtime/changes`, `/realtime/changes/migrate`                              | `drizzle-orm`                             |
+| `/realtime`, `/realtime/read`, `/realtime/changes`, `/realtime/changes/migrate`, `/test/realtime`            | `drizzle-orm`                             |
 | `/realtime/client`                                                                                           | `@tanstack/vue-query`, `centrifuge`       |
 | `/avatars`, `/avatars/migrate`                                                                               | `drizzle-orm`                             |
 | `/telegram/link`, `/telegram/link/migrate`                                                                   | `drizzle-orm`                             |
@@ -121,6 +121,7 @@ With `client: false` there is neither the Sentry script in `<head>` nor `/api/se
 | `/money`, `/money/byn.css`                               | [amount in Belarusian rubles and the ruble currency symbol](docs/money.md)                                                                                                                 |
 | `/live`, `/live/redis`                                   | [live connection, bridge between pods](docs/live.md)                                                                                                                                       |
 | `/realtime/…`, `stack.realtime`                          | [live data: a query on the screen is read again when a row it is made of changes](docs/realtime.md); [the gate and Centrifugo](docs/realtime-gate.md); [metrics](docs/realtime-metrics.md) |
+| `/test/realtime`                                         | [`settled`: a test waits until its changes are told](docs/realtime.md#tests-and-nuxt-dev)                                                                                                  |
 | `/operations`                                            | [retrying a write without duplicates](docs/operations.md)                                                                                                                                  |
 | `/checks`                                                | [nightly reconciliation: which rows must not be in the database](docs/data-checks.md)                                                                                                      |
 | `/flows`                                                 | [heartbeat of exchanges with external services](docs/flows.md)                                                                                                                             |

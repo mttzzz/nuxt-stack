@@ -1,6 +1,18 @@
 import { defineTables, watch } from '@mttzzz/nuxt-stack/realtime/changes'
 
-import { claims, comments, drafts, partners, payments, people, tasks, teams, visits } from './utils/schema'
+import {
+  claims,
+  comments,
+  drafts,
+  members,
+  partners,
+  payments,
+  people,
+  seats,
+  tasks,
+  teams,
+  visits,
+} from './utils/schema'
 
 export const tables = defineTables({
   people: watch(people, ['id'], () => ['group/staff']),
@@ -17,6 +29,9 @@ export const tables = defineTables({
   payments: watch(payments, ['id'], () => ['group/staff']),
   tasks: watch(tasks, ['id', 'person'], ({ person }) => [`user/${person}`]),
   teams: watch(teams, ['person'], ({ person }) => [`user/${person}`]),
+  /* Rights. Nobody is in the circle of the first; of the second the project itself says that it has changed, see `realtime.ts`. */
+  members: watch(members, ['person'], () => ['group/board']),
+  seats: watch(seats, ['person'], () => ['group/board']),
   drafts: watch(drafts, ['id'], () => ['group/staff']),
   visits: watch(visits, ['id', 'office'], ({ office }) => [`group/office-${office}`]),
   auditLog: 'nobody looks at it live',

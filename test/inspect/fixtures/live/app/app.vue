@@ -25,6 +25,7 @@ const pages = [
   '/teams',
   '/drafts',
   '/people',
+  '/rights',
   '/offices/north',
   '/offices/south',
   '/offices/west',

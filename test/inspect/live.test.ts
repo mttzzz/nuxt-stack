@@ -82,7 +82,20 @@ async function inspect(options: InspectOptions = {}, cookie = ''): Promise<Repor
 }
 
 const data = async (): Promise<unknown> => {
-  const names = ['people', 'partners', 'claims', 'comments', 'payments', 'tasks', 'teams', 'drafts', 'visits', 'audit']
+  const names = [
+    'people',
+    'partners',
+    'claims',
+    'comments',
+    'payments',
+    'tasks',
+    'teams',
+    'members',
+    'seats',
+    'drafts',
+    'visits',
+    'audit',
+  ]
   /* When a row was last written is the business of the trigger of the project. */
   const rows = names.map(async (name) => [
     name,
@@ -98,6 +111,8 @@ const LIES = [
   'страница не узнаёт об изменении | * | claims ← ["claims"]: менеджер',
   'страница не узнаёт об изменении | * | claims ← ["overview"]: менеджер',
   'страница не узнаёт об изменении | * | claims ← ["paid"]: менеджер',
+  /* A right: without it the person is nobody. The other one is answered with `realtime.end`, and that is heard. */
+  'страница не узнаёт об изменении | * | members ← ["rights"]: админ, менеджер',
   /* A circle nobody is in. */
   'страница не узнаёт об изменении | * | partners ← ["partners"]: админ, менеджер',
   'страница не узнаёт об изменении | * | people ← ["people"]: менеджер',
@@ -131,6 +146,7 @@ describe('живые данные', () => {
         expect.stringContaining(
           'ответ /api/offices/north?wrong уже другой, но сказали о ней через group/office-north, а в live назван group/office-south',
         ),
+        'страница не узнаёт об изменении: members ← ["rights"] — изменилась строка members admin, столбец slug: ответ /api/rights уже 401, а вкладке не сказали',
         'таблица не названа в live: payments ← ["paid"] — её читает GET /api/paid, функция paid: изменится — страница не узнает; впишите в meta.live',
       ]),
     )
@@ -141,9 +157,18 @@ describe('живые данные', () => {
         '["offices","west"]: ни одной из строк, взятых наугад, visits в ответе не видно, говорить о них и не надо',
         'drafts: на стенде нет ни одной строки, проверить нечем',
         '["tasks"]: названа people, а ответ её не читает — лишние перечитывания',
+        '["rights"]: ни одной из тронутых строк people в ответе не видно, говорить о них и не надо',
       ],
     })
     expect(await data()).toEqual(before)
+  })
+
+  test('a table that cannot be proven is named, and the others of its page are', async () => {
+    const report = await inspect({ only: '/rights' }, 'broken=1')
+    expect(report.failures).toEqual([
+      '/rights, живые данные: ["rights"], таблица tasks: /api/rights ответил 500 — не проверено',
+    ])
+    expect(linesOf(report)).toEqual(['страница не узнаёт об изменении | * | members ← ["rights"]: админ'])
   })
 
   test('a portal that listens to nobody is told so', async () => {

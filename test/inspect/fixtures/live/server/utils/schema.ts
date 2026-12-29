@@ -28,6 +28,8 @@ export const tasks = pgTable('tasks', {
   title: text().notNull(),
 })
 export const teams = pgTable('teams', { person: text().notNull(), team: text().notNull() })
+export const members = pgTable('members', { person: text().primaryKey(), slug: text().notNull() })
+export const seats = pgTable('seats', { person: text().primaryKey(), slug: text().notNull() })
 export const drafts = pgTable('drafts', { id: integer().primaryKey(), title: text().notNull() })
 export const visits = pgTable('visits', {
   id: integer().primaryKey(),

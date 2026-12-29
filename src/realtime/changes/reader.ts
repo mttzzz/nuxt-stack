@@ -9,6 +9,7 @@ import { rootCauseMessage } from '../../postgres/root-cause.ts'
 import { createLogger } from '../../sentry/runtime/logger.ts'
 import { createLogThrottle } from '../../sentry/runtime/utils/log-throttle.ts'
 import { EXPIRED, withDeadline } from '../../server/deadline.ts'
+import { outside } from '../outside.ts'
 import { CALL_MS, PASS_HELD_MS, PASS_MS } from '../patience.ts'
 import { type Frame, isOpenItems } from '../protocol.ts'
 import { count, observe } from '../stats.ts'
@@ -564,7 +565,7 @@ export function createChanges<List extends Tables>({
     start() {
       if (running !== undefined) return
       deafen = onWrite(wake)
-      running = run()
+      running = outside(run)
     },
     async stop() {
       isStopped = true
@@ -592,7 +593,7 @@ export function createChanges<List extends Tables>({
       hearers.push(hearer)
     },
     async caughtUp() {
-      if (isHeard()) await lookAnew()
+      if (isHeard()) await outside(lookAnew)
     },
     measure,
   }

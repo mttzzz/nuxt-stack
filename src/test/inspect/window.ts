@@ -1,7 +1,7 @@
 /* BROWSER WINDOW UNDER INSPECTION: its own sign-in, its own clock, and server responses can be broken. */
 import { setTimeout as delay } from 'node:timers/promises'
 
-import type { Browser, BrowserContext, BrowserContextOptions, Page, Route } from '@playwright/test'
+import type { Browser, BrowserContext, BrowserContextOptions, Page, Route, WebSocket } from '@playwright/test'
 
 import { type Circle, circleOf, REREAD_HEADER } from '../../realtime/protocol.ts'
 import type { Finding, PageApi } from './browser/api.ts'
@@ -53,8 +53,14 @@ export interface WindowOptions {
   isLive?: boolean
 }
 
+/** The person's circles have changed, or his connections are closed: the server says it before either, `realtime.move` and `realtime.end`. */
+export const RENEWED = '@pass'
+/** The connection was closed because of that. The tab comes back with a new pass and has no history of what was told meanwhile. */
+export const CLOSED = '@closed'
+
 /** What a live window has heard of: a table, which of its rows, and through which circle. */
 export interface Heard {
+  /** Or a word of the package, or one of the two above. */
   word: string
   circle: Circle
   ids: readonly string[] | undefined
@@ -105,8 +111,11 @@ export interface InspectWindow {
 
 /* A line of the protocol of Centrifugo. */
 interface ServerFrame {
-  connect?: { subs?: Record<string, object> }
-  push?: { channel?: string; pub?: { data?: { t?: string; d?: { ids?: string[] } } } }
+  connect?: { subs?: Record<string, { publications?: Publication[] }> }
+  push?: { channel?: string; pub?: Publication }
+}
+interface Publication {
+  data?: { t?: string; d?: { ids?: string[] } }
 }
 
 const REFUSAL = {
@@ -184,29 +193,38 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
   const circles = new Set<Circle>()
   const caused: InspectWindow['caused'] = []
   let order = 0
-  let isConnected = false
+  /** The socket that is connected. The browser says nothing of the one that goes with its page. */
+  let connected: WebSocket | undefined
+  let isRenewed = false
+  function hear(channel: string, { data }: Publication): void {
+    const circle = circleOf(channel)
+    if (data?.t === undefined || circle === undefined) return
+    if (data.t === RENEWED) isRenewed = true
+    heard.push({ word: data.t, circle, ids: data.d?.ids, at: (order += 1) })
+  }
   page.on('websocket', (socket) => {
     if (!new URL(socket.url()).pathname.endsWith('/connection/websocket')) return
     socket.on('framereceived', ({ payload }) => {
       for (const line of String(payload).split('\n')) {
         const { connect, push }: ServerFrame = JSON.parse(line)
         if (connect) {
-          isConnected = true
+          connected = socket
+          isRenewed = false
           circles.clear()
-          for (const channel of Object.keys(connect.subs ?? {})) {
+          for (const [channel, { publications = [] }] of Object.entries(connect.subs ?? {})) {
             const joined = circleOf(channel)
             if (joined !== undefined) circles.add(joined)
+            /* Told while the connection was down. */
+            for (const each of publications) hear(channel, each)
           }
         }
-        const frame = push?.pub?.data
-        const circle = circleOf(push?.channel ?? '')
-        if (frame?.t !== undefined && circle !== undefined) {
-          heard.push({ word: frame.t, circle, ids: frame.d?.ids, at: (order += 1) })
-        }
+        if (push?.pub) hear(push.channel ?? '', push.pub)
       }
     })
     socket.on('close', () => {
-      isConnected = false
+      if (connected !== socket) return
+      if (isRenewed) heard.push({ word: CLOSED, circle: 'all', ids: undefined, at: (order += 1) })
+      connected = undefined
     })
   })
 
@@ -276,7 +294,7 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     heard,
     circles,
     caused,
-    isConnected: () => isConnected,
+    isConnected: () => connected !== undefined,
     ready,
     isQuiet: () => waiting.size === 0,
     async moved(from) {
@@ -290,6 +308,7 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     },
     async open(path, { isReady = true } = {}) {
       await page.goto('about:blank')
+      connected = undefined
       waiting.clear()
       asked.length = 0
       complaints.length = 0

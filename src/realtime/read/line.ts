@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { createAppError } from '../../errors/server.ts'
 import { EXPIRED, withDeadline } from '../../server/deadline.ts'
 import { isShuttingDown } from '../../server/shutdown.ts'
+import { outside } from '../outside.ts'
 import { say } from '../../words/errors/index.ts'
 import type { Slots } from '../slots.ts'
 
@@ -29,6 +30,8 @@ export interface LineOptions<Item, Value> {
   max?: number
   /** A run that hangs lets the next one go after so long. */
   runMs?: number
+  /** Before those who waited for it learn of it. */
+  failed?: (error: unknown, items: readonly Item[]) => void
 }
 
 /** Answers `wait(key, item)`: the value of a run that starts after the call, for this item among others. */
@@ -39,6 +42,7 @@ export function createLine<Item, Value>({
   slotsOf,
   max = Number.POSITIVE_INFINITY,
   runMs = RUN_MS,
+  failed,
 }: LineOptions<Item, Value>): (key: string, item: Item) => Promise<Value> {
   const lines = new Map<string, Batch<Item, Value>[]>()
 
@@ -53,6 +57,7 @@ export function createLine<Item, Value>({
       }
       answer.resolve(value)
     } catch (error) {
+      failed?.(error, items)
       answer.reject(error)
     } finally {
       slots?.release()
@@ -87,7 +92,8 @@ export function createLine<Item, Value>({
     batch.items.push(item)
     if (known === undefined) {
       lines.set(key, batches)
-      void work(key, batches)
+      /* Of whoever came first it has nothing but the item: it is as much for the others. */
+      void outside(work, key, batches)
     }
     return batch.answer.promise
   }
