@@ -41,7 +41,7 @@ function report(path: string, error: unknown): void {
    single-use belongs in it either: with a `nonce` in CSP it could no longer be stored. */
 async function draw(path: string, language: string): Promise<string> {
   const request = new Request(`http://localhost${path}`)
-  if (languages?.cookie !== undefined) request.headers.set('cookie', `${languages.cookie}=${language}`)
+  if (languages?.detection) request.headers.set('cookie', `${languages.detection.cookie}=${language}`)
   /* The failure itself is needed: without the mark Nuxt would render `error.vue` instead. */
   Object.assign(request, { context: { nuxt: { '~rendering-error': true } } })
   const response = await renderer.fetch(request)
@@ -66,11 +66,11 @@ const pages = new Map(
   ),
 )
 
-const LANGUAGE = languages?.cookie === undefined ? undefined : new RegExp(`(?:^|;)\\s*${languages.cookie}=([^;]*)`, 'u')
+const LANGUAGE = languages?.detection && new RegExp(`(?:^|;)\\s*${languages.detection.cookie}=([^;]*)`, 'u')
 /** The one the module will take in the tab: a page drawn in another would keep its attributes when the app starts over it. */
 function languageOf(headers: Headers): string {
   if (languages === undefined) return ''
-  const { each, first } = languages
+  const { each, first, detection } = languages
   if (LANGUAGE === undefined) return first
   const chosen = LANGUAGE.exec(headers.get('cookie') ?? '')?.[1] ?? ''
   if (Object.hasOwn(each, chosen)) return chosen
@@ -79,7 +79,7 @@ function languageOf(headers: Headers): string {
     const found = Object.keys(each).find((code) => each[code]!.language.toLowerCase().split('-')[0] === groups!.name)
     if (found !== undefined) return found
   }
-  return first
+  return detection?.fallback ?? first
 }
 
 let drawing = 0

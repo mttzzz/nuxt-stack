@@ -4,6 +4,9 @@
 import { tryUseNuxtApp } from 'nuxt/app'
 import { type Ref, toValue } from 'vue'
 
+import { isFields } from '../errors/fields.ts'
+import type { Refusal } from './index.ts'
+
 type Word = string | ((...values: never[]) => string)
 interface Words {
   [key: string]: Word | Words
@@ -13,7 +16,7 @@ interface Words {
 interface I18n {
   locale: string | Ref<string>
   te: (key: string) => boolean
-  t: (key: string, values?: unknown[]) => string
+  t: (key: string, values?: unknown[] | Record<string, unknown>) => string
 }
 
 const present = (): I18n | undefined => {
@@ -48,7 +51,11 @@ function sayIn(name: string, words: Readonly<Record<string, Words>>, first: stri
       const i18n = present()
       if (i18n === undefined) return each[first]!
       /* The project's own word for it. */
-      if (i18n.te(path)) return typeof word === 'string' ? known(i18n.t(path)) : (...values) => i18n.t(path, values)
+      if (i18n.te(path)) {
+        if (typeof word === 'string') return known(i18n.t(path))
+        /* The `details` of a refusal have names: `{limitMb}`; other values have numbers: `{0}`. */
+        return (...values: unknown[]) => i18n.t(path, isFields(values[0]) ? values[0] : values)
+      }
       return each[toValue(i18n.locale)] ?? each[first]!
     }
     for (const text of Object.values<unknown>(each)) known(text)
@@ -69,8 +76,20 @@ export function nowSaid<Text extends string | undefined>(text: Text): Text {
   return text === undefined ? text : ((texts.get(text)?.() ?? text) as Text)
 }
 
-export function refusalOf(code: unknown, details: unknown = {}): string | undefined {
-  const word = refusals.get(String(code))?.()
-  if (typeof word === 'function') return String(Reflect.apply(word, undefined, [details]))
+/* A text of ours comes first, marked or not, then a word of ours that takes the values of `details`: its text in the language of the server is not
+   recognised. Any other marked text is the project's own, whatever its code. */
+export function saidRefusal({ code, details, text, isMarked }: Refusal): string | undefined {
+  const own = texts.get(text)?.()
+  if (typeof own === 'string') return own
+  const get = refusals.get(String(code))
+  const word = get?.()
+  if (typeof word === 'function') {
+    const say = (): string => String(Reflect.apply(Object(get?.()), undefined, [details ?? {}]))
+    const said = say()
+    /* A list keeps the refusal it has shown: after a switch it is found by this text. A server has nothing to keep. */
+    if (import.meta.client) texts.set(said, say)
+    return said
+  }
+  if (isMarked && text !== '') return text
   return typeof word === 'string' ? word : undefined
 }

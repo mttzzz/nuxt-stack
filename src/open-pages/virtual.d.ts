@@ -8,6 +8,10 @@ declare module '#nuxt-stack/open-pages' {
   export const guests: { closed: RegExp; open: RegExp } | undefined
   /** `undefined`: a portal without `@nuxtjs/i18n`. */
   export const languages:
-    | { each: Readonly<Record<string, { language: string }>>; first: string; cookie?: string }
+    | {
+        each: Readonly<Record<string, { language: string }>>
+        first: string
+        detection?: { cookie: string; fallback?: string }
+      }
     | undefined
 }

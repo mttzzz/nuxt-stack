@@ -1732,6 +1732,22 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       says: `${SCREEN}: «orders.gone» is in no message file`,
     })),
     {
+      rule: 'a word of the package said another way is one it has',
+      changes: languages({
+        [MESSAGES]: '{ "orders": { "title": "P", "count": "C" }, "stack": { "signin": { "codeHint": "Spam" } } }',
+      }),
+      says: 'es: the package has no word «stack.signin.codeHint»',
+    },
+    ...[
+      "$t(isNew ? 'orders.title' : 'orders.gone')",
+      "$t(isNew ? 'orders.gone' : 'orders.title')",
+      "i18n?.t('orders.gone')",
+    ].map((call) => ({
+      rule: 'a key in the code exists',
+      changes: languages(screen(`<p>{{ ${call} }}</p>`)),
+      says: `${SCREEN}: «orders.gone» is in no message file`,
+    })),
+    {
       rule: 'a key in the code exists',
       changes: languages(screen('<i18n-t keypath="orders.gone" />')),
       says: `${SCREEN}: «orders.gone» is in no message file`,
@@ -2511,6 +2527,22 @@ it.each([
 ])('readNotice молчит: %s', async (_, page) => {
   const project = broken.change({ ...QUERY_CLIENT, 'app/layouts/default.vue': page })
   for (const check of Object.values(rulesOf('readNotice', project))) expect(await check()).toEqual([])
+})
+
+it.each<[string, Changes]>([
+  ['in a file of code', { 'nuxt.config.ts': languages()['nuxt.config.ts']!.replace("'es.json'", "'es.ts'") }],
+  [
+    'in the settings of vue-i18n',
+    { 'i18n/i18n.config.ts': 'export default { messages: { en: { orders: { gone: "" } } } }' },
+  ],
+  [
+    'in the component',
+    screen('<p>{{ $t("orders.gone") }}</p>\n  <i18n>{ "en": { "orders": { "gone": "Gone" } } }</i18n>'),
+  ],
+])('messages does not judge messages it cannot read: %s', async (_, changes) => {
+  const unread = screen('<p>{{ $t("orders.gone") }}</p>')
+  const project = broken.change({ ...languages(unread), ...changes })
+  for (const check of Object.values(rulesOf('messages', project))) expect(await check()).toEqual([])
 })
 
 it('messages is silent about keys that are there, put together at run time or in a comment, and about our words in one language', async () => {

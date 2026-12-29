@@ -178,9 +178,11 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
     if (message.type() === 'error' && isOwn) complain('ошибка в консоли', message.text())
   })
   const unmarked = new Set<string>()
-  function hearRefusal(body: { message?: unknown; data?: { code?: unknown } | null } | null): void {
+  function hearRefusal(body: { message?: unknown; code?: unknown; data?: { code?: unknown } | null } | null): void {
     const text = body?.message
-    if (typeof text === 'string' && text.length > 3 && typeof body?.data?.code !== 'string') unmarked.add(text)
+    /* The mark of `createAppError`, or that of Better Auth. */
+    const isMarked = [body?.data?.code, body?.code].some((code) => typeof code === 'string')
+    if (typeof text === 'string' && text.length > 3 && !isMarked) unmarked.add(text)
   }
   page.on('response', (response) => {
     const { pathname, origin: from } = new URL(response.url())

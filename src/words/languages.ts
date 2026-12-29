@@ -11,8 +11,8 @@ export interface Languages {
   each: Readonly<Record<string, { language: string; words: Ours; tag: string }>>
   /** The code of the default one. */
   first: string
-  /** The cookie in which the module keeps a person's choice. */
-  cookie: string | undefined
+  /** How the module finds the language of a person; `undefined`: it does not look for one. `cookie` is read even where it is never written. */
+  detection: { cookie: string; fallback: string | undefined } | undefined
 }
 
 export const hasLanguages = (nuxt: Nuxt): boolean => hasNuxtModule('@nuxtjs/i18n', nuxt)
@@ -28,10 +28,15 @@ export function languagesOf(nuxt: Nuxt): Languages | undefined {
   })
   const first = typeof defaultLocale === 'string' && defaultLocale !== '' ? defaultLocale : listed[0]?.[0]
   if (first === undefined) throw new Error('[nuxt-stack] @nuxtjs/i18n: no languages in `i18n.locales`')
-  const { useCookie: isKept = true, cookieKey } = isFields(detect) ? detect : { useCookie: false }
+  const { cookieKey, fallbackLocale } = isFields(detect) ? detect : {}
   return {
     each: Object.fromEntries(listed.map(([code, language]) => [code, { language, ...ourWords(language) }])),
     first,
-    cookie: isKept === false ? undefined : typeof cookieKey === 'string' ? cookieKey : 'i18n_redirected',
+    detection: isFields(detect)
+      ? {
+          cookie: typeof cookieKey === 'string' ? cookieKey : 'i18n_redirected',
+          fallback: listed.map(([code]) => code).find((code) => code === fallbackLocale),
+        }
+      : undefined,
   }
 }

@@ -25,16 +25,16 @@ export interface ScreenWords<Name extends Screen> {
 export function screenWords<Name extends Screen>(name: Name, languages: Languages | undefined): ScreenWords<Name> {
   const own = WORDS[languages?.each[languages.first]?.words ?? 'ru'][name]
   const said = Object.entries(languages?.each ?? {}).map(([code, { words }]) => [code, WORDS[words][name]] as const)
-  const isChosen = languages?.cookie !== undefined && new Set(said.map(([, words]) => words)).size > 1
+  const detection = new Set(said.map(([, words]) => words)).size > 1 ? languages?.detection : undefined
   const say = Object.fromEntries(
-    Object.entries(own).map(([key, text]) => [key, isChosen ? `SAY.${key}` : toInlineLiteral(text)]),
+    Object.entries(own).map(([key, text]) => [key, detection ? `SAY.${key}` : toInlineLiteral(text)]),
   )
   return {
     own,
-    choice: isChosen
+    choice: detection
       ? `
   var SAY = ${toInlineLiteral(Object.fromEntries(said))};
-  SAY = SAY[(document.cookie.match(/(?:^|; )${languages.cookie}=([^;]*)/) || [])[1]] || SAY[${toInlineLiteral(languages.first)}];
+  SAY = SAY[(document.cookie.match(/(?:^|; )${detection.cookie}=([^;]*)/) || [])[1]] || SAY[${toInlineLiteral(languages!.first)}];
 `
       : '',
     /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the same keys */

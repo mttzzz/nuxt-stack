@@ -5,7 +5,7 @@ export default {
   slow: 'El servidor tarda más de lo normal',
   failed: 'No se pudieron cargar los datos',
   partial: 'Una parte de los datos no se cargó',
-  stale: (since) => `Los datos no se actualizan. Última vez: ${since}`,
+  stale: (since) => `Los datos no se están actualizando. Última actualización: ${since}`,
   offline: 'No hay conexión. Los cargaremos cuando vuelva.',
   waiting: 'Seguimos esperando. Puede volver a intentarlo.',
   notEmpty: 'Esto no significa que no haya datos. Seguiremos intentándolo.',

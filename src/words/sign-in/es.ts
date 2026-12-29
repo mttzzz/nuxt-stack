@@ -8,9 +8,9 @@ export default {
   signIn: 'Iniciar sesión',
   otherEmail: 'Usar otro correo',
   sendAgain: 'Enviar de nuevo',
-  againInSeconds: (seconds) => `De nuevo en ${seconds} s`,
-  againInMinutes: (minutes) => `De nuevo en ${minutes} min`,
-  againInHours: (hours) => `De nuevo en ${hours} h`,
+  againInSeconds: (seconds) => `Podrá reenviarlo en ${seconds} s`,
+  againInMinutes: (minutes) => `Podrá reenviarlo en ${minutes} min`,
+  againInHours: (hours) => `Podrá reenviarlo en ${hours} h`,
   slow: 'La página tarda más de lo normal. Espere o',
   reload: 'actualícela',
 
@@ -25,6 +25,6 @@ export default {
   },
   refusals: {
     CODE_QUOTA_EXCEEDED: 'Se pidieron demasiados códigos para esta dirección. Inténtelo más tarde',
-    EMAIL_NOT_ALLOWED: 'No tenemos este correo. Revise si hay un error o pida acceso al administrador',
+    EMAIL_NOT_ALLOWED: 'Este correo no está registrado. Revise si hay un error o pida acceso al administrador',
   },
 } satisfies typeof ru

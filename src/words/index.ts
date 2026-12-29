@@ -10,5 +10,14 @@ export const language = 'ru'
 /** A text of the package that was taken earlier, or came from the server, in the present language. Any other text stays as it is. */
 export const nowSaid = <Text extends string | undefined>(text: Text): Text => text
 
-/** Our words for a refusal with this `data.code`. */
-export const refusalOf = (_code: unknown, _details: unknown): string | undefined => undefined
+/** A refusal as the server or the code has put it. */
+export interface Refusal {
+  code: unknown
+  details: unknown
+  text: string
+  /** `data.code` says that the text is written for a person. */
+  isMarked: boolean
+}
+
+/** What to say about it to a person; `undefined`: nothing in it is meant for one. */
+export const saidRefusal = (_refusal: Refusal): string | undefined => undefined

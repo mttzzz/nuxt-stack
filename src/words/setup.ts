@@ -29,8 +29,8 @@ export async function spokenFile(
       'export const HAS_LANGUAGES = true',
       `export const language = ${JSON.stringify(tag)}`,
       isPage
-        ? `export { nowSaid, refusalOf } from './spoken.ts'`
-        : 'export const nowSaid = (text) => text\nexport const refusalOf = () => undefined',
+        ? `export { nowSaid, saidRefusal } from './spoken.ts'`
+        : 'export const nowSaid = (text) => text\nexport const saidRefusal = () => undefined',
     ].join('\n')
   }
   if (!isPage) return `export { default as say } from './${own}.ts'`

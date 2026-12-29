@@ -3,7 +3,7 @@
    entry and is loaded in `bun test`. */
 
 import { say } from '../words/errors/index.ts'
-import { HAS_LANGUAGES, nowSaid, refusalOf } from '../words/index.ts'
+import { HAS_LANGUAGES, nowSaid, saidRefusal } from '../words/index.ts'
 import { type Fields, isFields } from './fields.ts'
 import { rememberSaid } from './said.ts'
 
@@ -194,15 +194,6 @@ function textOf(body: Fields | undefined, payload: Fields | undefined): string |
   return undefined
 }
 
-/** In a portal with languages the letters of a text prove nothing: a text is written for a person when it is marked by `data.code`, in whatever
- *  language. A refusal of the package is said in the present one: by its code, and where projects use the code too, by the text. */
-function markedText(body: Fields | undefined, code: unknown, details: unknown): string | undefined {
-  const own = refusalOf(code, details)
-  if (own !== undefined) return own
-  const isMarked = typeof asFields(body?.data)?.code === 'string'
-  return isMarked && typeof body?.message === 'string' && body.message !== '' ? nowSaid(body.message) : undefined
-}
-
 /** What happened to the request. Accepts anything, including a ready `Failure` (your own error class on top of it). */
 export function describeFailure(error: unknown): Failure {
   const fields = asFields(error) ?? {}
@@ -222,7 +213,15 @@ export function describeFailure(error: unknown): Failure {
      `DOMException` Safari puts the system's words in the system's language. */
   const isOwn = error instanceof Error && error.name === 'Error'
   const words = isOwn ? fields : body
-  const text = HAS_LANGUAGES ? markedText(words, code, details) : textOf(words, payload)
+  /* In a portal with languages the letters of a text prove nothing: it is written for a person when `data.code` marks it. */
+  const text = HAS_LANGUAGES
+    ? saidRefusal({
+        code,
+        details,
+        text: typeof words?.message === 'string' ? words.message : '',
+        isMarked: typeof asFields(words?.data)?.code === 'string',
+      })
+    : textOf(words, payload)
   /* Everything except POST can be repeated without harm. */
   const isPost = asFields(fields.options)?.method === 'POST'
   /* Not a boolean: outside the browser `onLine` does not exist at all. */
@@ -285,7 +284,8 @@ export function createFailureText({ kinds, codes, unknownOutcome = UNKNOWN_OUTCO
     if (kind === 'aborted') return undefined
     rememberSaid(error)
     if (codes && code !== undefined && Object.hasOwn(codes, code)) return codes[code]
-    if (text !== undefined) return text
+    /* A failure kept since before a switch of the language carries the former words. */
+    if (text !== undefined) return nowSaid(text)
     const unknown = isWrite === undefined ? failure.isOutcomeUnknown : isWrite && mayHaveRun(failure)
     if (unknown) return nowSaid(unknownOutcome)
     return (HAS_LANGUAGES ? { ...DEFAULT_KINDS, ...kinds } : words)[kind] ?? fallback

@@ -1,5 +1,7 @@
 import type ru from './ru.ts'
 
+const either = (formats: readonly string[]) => new Intl.ListFormat('en', { type: 'disjunction' }).format(formats)
+
 export default {
   kinds: {
     network: 'No connection. Try again',
@@ -12,10 +14,12 @@ export default {
 
   signInFirst: 'Sign in first',
   notAllowed: 'You don’t have permission to do this',
-  invalid: 'Something is filled in wrong',
+  invalid: 'Some fields are filled in incorrectly',
   internal: 'Something went wrong on our side. Try again later.',
   exists: 'This record already exists',
   badCharacter: 'The request contains a character that is not allowed',
+  badRequest: 'The request parameters are not valid',
+  noRecord: 'No record is given',
 
   refusals: {
     ACCOUNT_BANNED: 'Your account is blocked',
@@ -35,5 +39,13 @@ export default {
     RIGHTS_CHANGING: 'Access rights are being changed right now. Try again',
     READ_TOO_SLOW: 'The data is taking too long to load. Try again',
     STORAGE_UNAVAILABLE: 'File storage is temporarily unavailable. Try again',
+    INVALID_QUERY: () => 'Something is wrong with this search. Clear the search and filters.',
+    TOO_DEEP: 'The list doesn’t go any further. Narrow it with a search or a filter',
+    UPLOAD_NOT_FOUND: ({ name }) =>
+      name === undefined
+        ? 'This file is already saved or waited more than a day. Reload the page, and if it is not there, upload it again'
+        : `The file “${name}” didn’t reach the storage. Upload it again`,
+    UPLOAD_DAMAGED: ({ name, formats }) => `The file “${name}” is damaged or is not ${either(formats)}`,
+    UPLOADS_LIMIT: 'You have uploaded too many files today without sending them. Try again tomorrow',
   },
 } satisfies typeof ru
