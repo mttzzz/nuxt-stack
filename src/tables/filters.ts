@@ -4,6 +4,7 @@
 import { type MaybeRefOrGetter, toValue } from 'vue'
 
 import { parseDay } from '../lists/zone.ts'
+import { HAS_LANGUAGES } from '../words/index.ts'
 import { say } from '../words/tables/index.ts'
 import { DATE_PRESET_LABELS, type DatePreset, isDatePreset } from './date-presets.ts'
 
@@ -221,7 +222,9 @@ function selectLabel(
 }
 
 const dayLabel = (text: string): string =>
-  parseDay(text) === undefined ? text : new Date(text).toLocaleDateString(say.language, { timeZone: 'UTC' })
+  HAS_LANGUAGES && parseDay(text) !== undefined
+    ? new Date(text).toLocaleDateString(say.language, { timeZone: 'UTC' })
+    : text.replace(/^(?<year>\d{4})-(?<month>\d\d)-(?<date>\d\d)$/u, '$<date>.$<month>.$<year>')
 const numberLabel = (text: string): string =>
   text === '' ? '' : Number(text).toLocaleString(say.language, { maximumFractionDigits: 20 })
 

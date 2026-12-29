@@ -134,6 +134,7 @@ describe('подписи', () => {
 
   test('диапазоны, пресет, да/нет, текст и число', () => {
     expect(filterLabel(date, { start: '2026-01-01', end: '2026-01-31' })).toBe('01.01.2026 — 31.01.2026')
+    expect(filterLabel(date, { start: '0999-01-05', end: '' })).toBe('от 05.01.0999')
     expect(filterLabel(date, { start: '', end: '2026-01-31' })).toBe('до 31.01.2026')
     expect(filterLabel(date, { start: '', end: '', preset: 'last7d' })).toBe('Последние 7 дней')
     expect(filterLabel(date, { start: '', end: '' })).toBe('Выбрать...')
