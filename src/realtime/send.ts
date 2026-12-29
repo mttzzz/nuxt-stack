@@ -5,6 +5,7 @@
 
 import { setTimeout as sleep } from 'node:timers/promises'
 
+import { createTransientGate } from '../postgres/transient.ts'
 import { createLogger } from '../sentry/runtime/logger.ts'
 import { createLogThrottle } from '../sentry/runtime/utils/log-throttle.ts'
 import { withDeadline } from '../server/deadline.ts'
@@ -91,6 +92,7 @@ export type Sender = ReturnType<typeof createSender>
 
 export function createSender() {
   const losses = createLogThrottle(60_000)
+  const isYoung = createTransientGate()
   const refusals = createLogThrottle(60_000)
   const mistakes = createLogThrottle(60 * 60_000)
   /** Calls under way, each counted from the tick it was asked in. */
@@ -126,9 +128,11 @@ export function createSender() {
       )
     }
     if (reply.is === 'lost' && !isBarred(reply.status)) {
-      const suppressed = losses('')
+      /* A gate that is being replaced loses a call or two, and they are said again. */
+      const level = isYoung() ? 'info' : 'warn'
+      const suppressed = losses(level)
       if (suppressed !== undefined)
-        logger.warn(`шлюз живых сообщений не принял вызов: ${reply.why}`, { call: name, suppressed })
+        logger[level](`шлюз живых сообщений не принял вызов: ${reply.why}`, { call: name, suppressed })
     } else if (reply.is !== 'done') {
       const suppressed = refusals(`${about} ${reply.why}`)
       if (suppressed !== undefined) logger.error(`шлюз отказал: ${about}`, { why: reply.why, suppressed })

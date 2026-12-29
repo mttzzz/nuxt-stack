@@ -113,19 +113,21 @@ export interface Connection {
 
 type Request = <T>(
   url: string,
-  options: { method?: 'POST'; body?: object; headers?: Record<string, string>; signal: AbortSignal },
+  options: { method?: 'POST'; body?: object; headers: Headers; signal: AbortSignal },
 ) => Promise<T>
 /* Nuxt puts its `$fetch` into `globalThis`; the package has neither its auto-import nor its type. */
 const request: Request = (url, options) => (Reflect.get(globalThis, '$fetch') as Request)(url, options)
 
 async function ask<Pass extends RealtimePass>(
   path: string,
-  { item, report }: { item?: string; report?: string } = {},
+  { item, report, headers: own }: { item?: string; report?: string; headers?: () => HeadersInit },
 ): Promise<Pass> {
   try {
+    const headers = new Headers(own?.())
+    if (report) headers.set(REPORT_HEADER, report)
     const pass = await request<Pass | undefined>(`/api/realtime/${path}`, {
       ...(item !== undefined && { method: 'POST', body: { item } }),
-      ...(report && { headers: { [REPORT_HEADER]: report } }),
+      headers,
       signal: timeoutSignal(PASS_MS),
     })
     if (isFields(pass) && typeof pass.token === 'string') return pass
@@ -192,7 +194,7 @@ const told = new Set<number>()
 export function createConnection(
   events: ConnectionEvents,
   { now }: Pick<Clock, 'now'>,
-  url = globalThis.location.origin,
+  { url = globalThis.location.origin, headers }: { url?: string; headers?: () => HeadersInit } = {},
 ): Connection {
   const http = `${url}/connection`
 
@@ -208,7 +210,7 @@ export function createConnection(
     const own = asked
     const report = reporting.take()
     const askedAt = now()
-    const answer = await ask<RealtimePass>('token', { report }).catch((error: unknown) => {
+    const answer = await ask<RealtimePass>('token', { report, headers }).catch((error: unknown) => {
       reporting.putBack(report)
       throw error
     })
@@ -318,7 +320,7 @@ export function createConnection(
       if (items.has(item)) continue
       const circle = `item/${item}` as const
       const subscription = client.newSubscription(channelOf(portal, circle), {
-        getToken: async () => (await ask<RealtimeItemPass>('item', { item })).token,
+        getToken: async () => (await ask<RealtimeItemPass>('item', { item, headers })).token,
       })
       items.set(item, subscription)
       let isJoined = false

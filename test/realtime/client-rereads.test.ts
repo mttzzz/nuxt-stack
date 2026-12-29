@@ -35,7 +35,12 @@ afterEach(() => {
 function show(
   name: string,
   live: Live,
-  { takes = 0, rest, every }: { takes?: number; rest?: number; every?: number } = {},
+  {
+    takes = 0,
+    rest,
+    every,
+    isSeenHidden,
+  }: { takes?: number; rest?: number; every?: number; isSeenHidden?: boolean } = {},
 ) {
   const observer = new QueryObserver(client, {
     queryKey: [name],
@@ -45,7 +50,7 @@ function show(
       if (takes > 0) await new Promise((resolve) => setTimeout(resolve, takes))
       return reads.length
     },
-    meta: { live, ...(every !== undefined && { every }) },
+    meta: { live, isSeenHidden, ...(every !== undefined && { every }) },
   })
   const stop = observer.subscribe(() => {})
   stops.push(stop)
@@ -83,6 +88,30 @@ describe('what is read', () => {
     mark('claims')
     await page.pass(1000)
     expect(reads).toEqual(['list!', 'one!', 'other!'])
+  })
+
+  test('out of sight only what is seen there is read, the rest when the tab is shown', async () => {
+    show('list', ['claims'])
+    const hide = show('number', ['claims'], { isSeenHidden: true, every: 20 })
+    await rested()
+    page.show(false)
+    mark('claims')
+    await page.pass(5000)
+    expect(reads).toEqual(['number!'])
+    mark('claims')
+    await page.pass(10_000)
+    expect(reads).toEqual(['number!'])
+    await page.pass(10_000)
+    expect(reads).toEqual(['number!', 'number!'])
+
+    /* No component shows it any more. */
+    hide()
+    mark('claims')
+    await page.pass(30_000)
+    expect(reads).toHaveLength(2)
+    page.show(true)
+    await page.pass(1000)
+    expect(reads.slice(2)).toEqual(['list!'])
   })
 
   test('what has left the screen is not read, but is old when it comes back', async () => {

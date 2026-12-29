@@ -685,6 +685,47 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await Bun.sleep(4000)
       expect(stand.network.asked.slice(from).filter((path) => path === '/api/realtime/token')).toHaveLength(1)
     })
+
+    test('headers of the project stand beside every question for a pass, asked anew', async () => {
+      const from = stand.network.named.length
+      const tab = await open({ path: '/item/17?seeded', isOn: false })
+      await tab.turns('live')
+      const named = () => stand.network.named.slice(from).toSorted()
+      await until(() => named().length === 2, 'оба пропуска')
+      expect(named()[0]).toMatch(/^\/api\/realtime\/item key-\d$/u)
+      expect(named()[1]).toMatch(/^\/api\/realtime\/token key-\d$/u)
+      expect(new Set(named().map((one) => one.split(' ')[1])).size).toBe(2)
+    })
+  })
+
+  test('a tab out of sight reads the number that is seen there, and nothing else', async () => {
+    const tab = await open({ path: '/?seeded&number' })
+    await tab.show(false)
+    const send = async () => {
+      await stand.publish(tab.circle, { t: 'shifts', d: { group: '7' } })
+      await stand.publish(tab.circle, { t: 'claims' })
+    }
+    expect(names(await readsAfter(tab, send))).toEqual(['claims'])
+    /* What is not live goes by the rules of the project. */
+    expect(names(await readsAfter(tab, () => tab.show(true)))).toEqual(['countries', 'shifts'])
+  })
+
+  describe('what the person has written himself', () => {
+    const write = (tab: { page: Page }) => probe(tab.page, ({ mutate }) => mutate(20))
+
+    test('without a connection it is read at once: nobody will tell', async () => {
+      stand.network.passStatus = 204
+      const tab = await open({ isOn: false })
+      await tab.turns('closed')
+      await until(async () => (await tab.reads()).length >= 5, 'первые чтения')
+      await Bun.sleep(300)
+      expect(names(await readsAfter(tab, () => write(tab)))).toEqual(LIVE.toSorted())
+    })
+
+    test('with one it is told like any other change', async () => {
+      const tab = await open()
+      expect(await readsAfter(tab, () => write(tab))).toEqual([])
+    })
   })
 
   describe('a bad network', () => {

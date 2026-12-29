@@ -1,4 +1,4 @@
-import { defineTables, watch } from '@mttzzz/nuxt-stack/realtime/changes'
+import { defineTables, watch, watchOf } from '@mttzzz/nuxt-stack/realtime/changes'
 
 import {
   claims,
@@ -8,12 +8,15 @@ import {
   partners,
   payments,
   people,
+  remarks,
   seats,
   shifts,
   tasks,
   teams,
   visits,
 } from './utils/schema'
+
+const visit = watch(visits, ['id', 'office'], ({ office }) => [`group/office-${office}`])
 
 export const tables = defineTables({
   people: watch(people, ['id'], () => ['group/staff']),
@@ -34,7 +37,9 @@ export const tables = defineTables({
   members: watch(members, ['person'], () => ['group/board']),
   seats: watch(seats, ['person'], () => ['group/board']),
   drafts: watch(drafts, ['id'], () => ['group/staff']),
-  visits: watch(visits, ['id', 'office'], ({ office }) => [`group/office-${office}`]),
+  visits: visit,
+  /* Of which office it is only the visit says. */
+  remarks: watchOf(remarks, 'visitId', visit),
   shifts: watch(shifts, ['id'], () => ['group/office-north'], { days: 'day' }),
   auditLog: 'nobody looks at it live',
 })

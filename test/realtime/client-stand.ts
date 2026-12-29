@@ -80,6 +80,8 @@ export async function startStand({ redis, build = {} }: { redis?: string; build?
     frames: [] as number[],
     /** What tabs have told of themselves beside their questions for a pass. */
     reports: [] as string[],
+    /** The header of the project beside every question for a pass. */
+    named: [] as string[],
   }
 
   const front = Bun.serve<Link>({
@@ -93,6 +95,7 @@ export async function startStand({ redis, build = {} }: { redis?: string; build?
       }
       if (url.pathname === '/api/realtime/token') network.reports.push(request.headers.get(REPORT_HEADER) ?? '')
       if (url.pathname.startsWith('/api/realtime/')) {
+        network.named.push(`${url.pathname} ${request.headers.get('x-app-key') ?? ''}`)
         if (network.isPassSilent) return new Promise<Response>(() => {})
         const status = network.passStatus ?? (url.pathname.endsWith('/item') ? network.itemStatus : undefined)
         if (status !== undefined) return Response.json({ message: 'нет' }, { status })

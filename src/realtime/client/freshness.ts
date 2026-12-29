@@ -2,7 +2,7 @@
    a page opened again, the network that is back read nothing. Without the connection the rules of the project hold as they are.
 
    Not for ever: a table that `live` has forgotten sends no mark, and what is older than ten minutes is asked for at the next such moment. An
-   answer that is still the same comes back empty. */
+   answer that is still the same comes back empty. Nor for an answer that is also made of something outside the database. */
 
 import type { Query, QueryClient, QueryObserverOptions } from '@tanstack/vue-query'
 
@@ -52,7 +52,7 @@ export function trustConnection(client: QueryClient, { isSure, isComing, isRetur
     if (options._defaulted) return original(options)
     const full = original(options)
     const { staleTime } = full
-    if (!isLive(full.meta) || staleTime === 'static') return full
+    if (!isLive(full.meta) || full.meta?.outside !== undefined || staleTime === 'static') return full
     return Object.assign(full, {
       staleTime(query: Query) {
         const own = staleTimeOf(staleTime, query) ?? 0

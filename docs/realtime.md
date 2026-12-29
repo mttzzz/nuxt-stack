@@ -101,19 +101,21 @@ Every table of the schema is in it: `watch(table, columns, circlesOf)`, or a sen
 
 ```ts
 // server/realtime-tables.ts
-import { defineTables, watch } from '@mttzzz/nuxt-stack/realtime/changes'
+import { defineTables, watch, watchOf } from '@mttzzz/nuxt-stack/realtime/changes'
 
 import { auditLog, claimFiles, claims, claimViews, members, notices, sessions } from './db/schema'
 
+const claim = watch(
+  claims,
+  ['id', 'partnerId', 'managerId'],
+  (row) => [`item/claims/${row.id}`, `group/partner-${row.partnerId}`, `user/${row.managerId}`, 'group/staff'],
+  { noise: ['syncedAt'] },
+)
+
 export const tables = defineTables({
-  claims: watch(
-    claims,
-    ['id', 'partnerId', 'managerId'],
-    (row) => [`item/claims/${row.id}`, `group/partner-${row.partnerId}`, `user/${row.managerId}`, 'group/staff'],
-    { noise: ['syncedAt'] },
-  ),
-  // A child row reaches the open record it belongs to.
-  claimFiles: watch(claimFiles, ['claimId'], (row) => [`item/claims/${row.claimId}`, 'group/staff']),
+  claims: claim,
+  // A file knows its claim and not the partner: whoever hears of the claim hears of it.
+  claimFiles: watchOf(claimFiles, 'claimId', claim),
   claimViews: watch(claimViews, ['userId'], (row) => [`user/${row.userId}`]),
   members: watch(members, ['userId', 'partnerId'], (row) => [`user/${row.userId}`, `group/partner-${row.partnerId}`]),
   // The list of a person's notices and their count: a notice read on the phone goes out on the computer.
@@ -224,8 +226,18 @@ The trigger writes the change in the transaction of the write, so nothing is los
 the drizzle table, the key in `defineTables` and the name in `meta.live`.
 
 - `circlesOf` is a plain function of its row. It gets the named columns alone, as they were and as they are, so a row that moves from one partner to another tells
-  both. Dates, lists and custom types cannot be named; `bigint` in `bigint` mode comes as text. A child row reaches `item/claims/<claimId>` or a group by an id it
-  holds itself. If it throws, everybody is told.
+  both. Dates, lists and custom types cannot be named; `bigint` in `bigint` mode comes as text. If it throws, everybody is told.
+- **A child row that does not know whom it concerns:** `watchOf(table, key, owner)` tells it to the circles of the row whose primary key stands in its column `key`. `owner`
+  is the `watch` that the owner's table has in the list, or one of its own: `watchOf(clients, 'designerId', watch(designers, ['partnerId'], …))`. What the child holds
+  itself needs no `watchOf`.
+  - Handed to another owner, it tells both. The messages name the child's own id, so `['claimFiles', id]` sleeps through the others; `noise` and `days` in the fourth
+    argument are the child's.
+  - **In doubt everybody hears:** the key is empty, the owner is gone, or a cascade has just taken him. Where rows without an owner are usual, each change of one has
+    everybody read who names the table (the log: `everybody is told of …`, `owner`).
+  - **A change of the owner says nothing of his children.** A designer goes to another partner: his clients have not changed, and only `designers` is told. So a page that
+    chooses clients by the partner names both tables, as it reads both, and the owner's table is watched too.
+  - An open record of the child itself, `item/claimFiles/<id>`, is not told of: whoever has it open has to be in a circle of the owner.
+  - The trigger looks the owner up by his primary key: 0.07 ms more than `watch` for one row, some 5 ms more for an update of 5,000.
 - **Name the primary key, or leave it out on purpose.** With it a message names the rows (up to 50 a circle, up to 4 KB), and a page of one record does not read
   again for another. Without it every page of the group reads again.
   An update that changes nothing says nothing; `updated_at` is noise by itself, and `noise` adds columns nobody looks at.
@@ -239,6 +251,7 @@ the drizzle table, the key in `defineTables` and the name in `meta.live`.
   outside of any request, whoever waits for it.
 - **A table of another application** in the same database, whose owner is another role, is watched as any other. The owner gives the migrator's role the right:
   `grant trigger on orders to my_portal` (and `grant usage on schema …` where it is not `public`); without it the step stops and names the grant.
+  For the owner in a `watchOf` it is `grant select` on his key and the named columns, no more.
   - For the owner: `TRIGGER` lets the portal run code of its own **with the rights of whoever writes** to that table. Give it only to a portal you trust so far.
   - What the package installs is `security definer`: it runs with the rights of the portal's migrator, sees the changed rows alone, and the owner's programs need no
     right on its schema. Their writes do not fail because of it.
@@ -285,10 +298,18 @@ silent while the tab itself changes the person.
 | `[{ table: 'tasks', days: ['2026-12-01', '2026-12-31'] }]` | a row of these days, the last one included; `of` may stand beside                      |
 | `'changes with a release'`                                 | never: a sentence says why the query is not live                                       |
 | with `every: 300` beside                                   | the same, but not more often than once in 300 s                                        |
+| with `outside: 'the balance is asked of the bank'` beside  | the same, and by the project's own `staleTime` and `refetchOnReturn`                   |
+| with `isSeenHidden: true` beside                           | the same, in a tab out of sight too: a number in its title                             |
 
 - **Name every table the endpoint reads**: joins, relations of `db.query`, permission checks, the tables of a view. What is not named stays old on the screen:
   while the connection is on and nothing was missed, a live query is read for no other reason. Only data older than ten minutes are asked for anew on return to the
   tab or when the page is opened again. Its `staleTime` and `refetchOnReturn` hold without a connection; `refetchOnMount: 'always'` and `staleTime: 'static'` stay.
+- `meta` written over shared options (`useQuery({ ...historyQuery, meta: { ownFailure: true } })`) takes `live` away in silence: spread the former one,
+  `meta: { ...historyQuery.meta, ownFailure: true }`.
+- **`outside` is for an answer that is also made of what no message comes of**: a bank, another program, a file. The tables are heard as ever, but the answer is
+  not trusted for ten minutes: it is read again as without live messages.
+- **A `GET` that writes a table it names wakes itself**: read, write, message, read. Let such a table say in `defineTables` why nobody hears of it, or move the write
+  out of the `GET`.
 - **`of` is for a person in many circles on a page about one of them.** An operator is in 113 groups `group/salon-<id>` and looks at the calendar of one:
   `['tasks']` reads it again for a change in any of them, every 2 or 3 s; `{ table: 'tasks', of: 'group/salon-88' }` for those of its own, some ten an hour. A row that
   moves to another salon is told to both.
@@ -319,6 +340,8 @@ silent while the tab itself changes the person.
   30 s at most: after that the log names the route once («чтение для живой страницы не ответило»), and it has one place until it answers. The header goes on
   what `queryFn` sends at once: a request after an awaited one counts as ordinary. Every page of an infinite query has it. Pass `signal`.
 - One that ends without an answer (`cancelQueries` in `onMutate`, a server that is down) is made again: after the mutation, or in half a minute.
+- While the connection is off or on its way back, everything live on the screen is read again after each `useMutation` that has succeeded: nobody would tell the tab
+  of its own write.
 
 **Only what has changed travels.** A read of a live query names the state the tab has (`x-realtime-state`), and the server answers «the same» (204), the difference
 or the whole. `queryFn` gets the whole answer as ever. This saves traffic, not the query.
@@ -528,7 +551,9 @@ export async function notify(userId: string, notice: Topics['notice'], other: ()
   (`item/…`) rings in each tab that has it open.
 - **A system notification needs permission,** asked from a click of the person (`Notification.requestPermission()`). On a phone a real one is shown by a service
   worker (`showNotification`), on an iPhone only for a site on the Home Screen: the package brings neither a worker nor Web Push.
-- **The number in the title:** `useUnread(useQuery({ ...unreadQuery, select: ({ unread }) => unread }))`, the newest number any tab of the browser knows.
+- **The number in the title:** `useUnread(useQuery({ ...unreadQuery, select: ({ unread }) => unread }))`, the newest number any tab of the browser knows. A tab
+  out of sight reads nothing, so where all of them are, the number stands still: `isSeenHidden: true` beside `live` has it read there too, by the tab that keeps
+  the connection. For one small number, not for a list.
 
 ## Opened records
 
@@ -543,6 +568,8 @@ names the row, `['claims', id]`, is read again on joining, since the circle keep
   It pings every 15 s; 20 s of silence, or a return after a sleep or to another network, is checked, and what was missed comes by itself. A connection closed for
   good goes to Sentry once and is tried again when the person comes back, five minutes later at the earliest. Also: `useRealtimeClient()`, `reviveRealtime()`
   (never `setToken('')`), `realtimeSteps()`, and `provideRealtime(handlers, { url })` for a page of another host.
+- A session that is not in a cookie: `provideRealtime(handlers, { headers: () => ({ authorization: … }) })`. They stand beside every request for a pass, asked anew
+  each time; the reads carry those of the project as they are.
 - **One connection a browser.** A tab out of sight lets its own go after a minute, the tab seen last keeps it; two windows side by side have one each. Where the
   portal may show notifications, a hidden tab takes over when the holder is closed; a person whose tabs have all let go is not `isPresent`.
 
@@ -622,17 +649,17 @@ Views count, and a killed inspection leaves no change behind. A busy machine mak
 
 In the network tab: the token request, the socket (`connect.subs` lists the circles), the message, the read with `x-realtime-read`; the server log names the rest.
 
-| Symptom                             | Check                                                                                                                                                                                                                      |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| no token request, or it answers 204 | `provideRealtime` not called, nobody signed in, no first answer yet; 204: no `REALTIME_GATE_URL` (log: «живых сообщений нет»)                                                                                              |
-| the token answers 401, 503, 500     | no session; the gate is silent or refuses the key; more than 200 circles (log: «шлюз отказал»)                                                                                                                             |
-| the socket fails                    | the ingress does not lead `/connection/` to Centrifugo, or its allowed origins miss the portal                                                                                                                             |
-| no `group/…` among `subs`           | `circles` does not name it for this person; log: «такого круга нет»                                                                                                                                                        |
-| no message after a change           | the table has a sentence, or no migrator step (log: «об изменениях этих таблиц никто не услышит»); only noise changed; log: `changes of tables are not told`                                                               |
-| a message, but not for this person  | the circles of `watch` for the row against the person's `subs` (old ones: `end` or `move`); log: `gives what is not a circle`                                                                                              |
-| a message, no read                  | `meta.live` does not name its `t`; a `[table, id]` with another id; the tab is hidden; a mutation with `onMutate` runs                                                                                                     |
-| an open record does not renew       | `useItem` is missing; its kind is not the table name; `items` refuses (403 on `POST /api/realtime/item`)                                                                                                                   |
-| a read, old data                    | the endpoint answers from the memory of the pod (`onRows`), reads a replica, or a table the query does not name                                                                                                            |
-| late                                | a crowd and an expensive query (`rest` in `Server-Timing`), or `every`                                                                                                                                                     |
-| too often, or everybody at once     | a person in many circles: `of`; a page of one month: `days`; the log: `everybody is told of`, `the circles of … are not known`; the primary key not named; a column that should be `noise`; a table named that is not read |
-| every read brings the whole         | no `x-realtime-state`: another wrapper or a header the endpoint sets; `whole` each time: a time in the answer, short rows, another pod                                                                                     |
+| Symptom                             | Check                                                                                                                                                                                                                                                          |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| no token request, or it answers 204 | `provideRealtime` not called, nobody signed in, no first answer yet; 204: no `REALTIME_GATE_URL` (log: «живых сообщений нет»)                                                                                                                                  |
+| the token answers 401, 503, 500     | no session; the gate is silent or refuses the key; more than 200 circles (log: «шлюз отказал»)                                                                                                                                                                 |
+| the socket fails                    | the ingress does not lead `/connection/` to Centrifugo, or its allowed origins miss the portal                                                                                                                                                                 |
+| no `group/…` among `subs`           | `circles` does not name it for this person; log: «такого круга нет»                                                                                                                                                                                            |
+| no message after a change           | the table has a sentence, or no migrator step (log: «об изменениях этих таблиц никто не услышит»); only noise changed; log: `changes of tables are not told`                                                                                                   |
+| a message, but not for this person  | the circles of `watch` for the row against the person's `subs` (old ones: `end` or `move`); log: `gives what is not a circle`                                                                                                                                  |
+| a message, no read                  | `meta.live` does not name its `t`; a `[table, id]` with another id; the tab is hidden; a mutation with `onMutate` runs                                                                                                                                         |
+| an open record does not renew       | `useItem` is missing; its kind is not the table name; `items` refuses (403 on `POST /api/realtime/item`)                                                                                                                                                       |
+| a read, old data                    | the endpoint answers from the memory of the pod (`onRows`), reads a replica, or a table the query does not name                                                                                                                                                |
+| late                                | a crowd and an expensive query (`rest` in `Server-Timing`), or `every`                                                                                                                                                                                         |
+| too often, or everybody at once     | rows of `watchOf` without an owner; a person in many circles: `of`; a page of one month: `days`; the log: `everybody is told of`, `the circles of … are not known`; the primary key not named; a column that should be `noise`; a table named that is not read |
+| every read brings the whole         | no `x-realtime-state`: another wrapper or a header the endpoint sets; `whole` each time: a time in the answer, short rows, another pod                                                                                                                         |

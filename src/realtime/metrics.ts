@@ -125,10 +125,10 @@ export const TABLE = {
   },
   told_everybody: {
     kind: 'count',
-    help: 'Tables whose change went to everybody because it was not known whom it concerns. any: truncate or a failed trigger, circles: circlesOf failed, column: a trigger of another version, many: over the bound, full: the gate had no room, or has refused.',
+    help: 'Tables whose change went to everybody because it was not known whom it concerns. any: truncate or a failed trigger, circles: circlesOf failed, column: a trigger of another version, many: over the bound, full: the gate had no room, or has refused, owner: a child row whose parent is not known.',
     labels: [
       ['table', OPEN],
-      ['reason', ['any', 'circles', 'column', 'many', 'full']],
+      ['reason', ['any', 'circles', 'column', 'many', 'full', 'owner']],
     ],
   },
   resyncs: {

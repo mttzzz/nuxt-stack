@@ -21,6 +21,7 @@ const probe = {
   rang: [] as number[],
   states: [] as string[],
   notices: [] as string[],
+  keys: 0,
   phase: () => realtimeSteps().at(-1)?.phase,
   steps: realtimeSteps,
   state: () => useRealtimeState().value,
@@ -97,7 +98,10 @@ export default defineNuxtPlugin((nuxtApp) => {
       },
       bell: { ring: ({ id }) => probe.rang.push(id) },
     },
-    { url: new URLSearchParams(location.search).get('at') ?? undefined },
+    {
+      url: new URLSearchParams(location.search).get('at') ?? undefined,
+      headers: () => ({ 'x-app-key': `key-${String((probe.keys += 1))}` }),
+    },
   )
   const state = useRealtimeState()
   watch(state, (next) => probe.states.push(next.is), { immediate: true, flush: 'sync' })
