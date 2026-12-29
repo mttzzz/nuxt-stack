@@ -141,6 +141,27 @@ describe('--retry', () => {
     expect(code).toBe(1)
   })
 
+  it.each([
+    ['red both times', ['check', '--retry'], RED, ['b', 'c', 'd']],
+    ['red, and no second try is asked for', ['check'], LUCKY, ['b', 'c', 'd']],
+    ['mended, and the next one is red', ['check', '--retry'], LUCKY, ['d']],
+  ])('the commands of a suite that were not reached are named: %s', async (_name, args, first, left) => {
+    const project = createProject({
+      scripts: { 'test:unit': ['a', 'b', 'c', 'd'].map((name) => `bun test ./test/${name}`).join(' && ') },
+      files: {
+        'test/a/a.test.ts': bunTest('a', first),
+        'test/b/b.test.ts': bunTest('b', GREEN),
+        'test/c/c.test.ts': bunTest('c', RED),
+        'test/d/d.test.ts': bunTest('d', GREEN),
+      },
+    })
+    const { code, last } = await run(project, args)
+    const commands = left.map((name) => `test:unit: bun test ./test/${name}`)
+    expect(project.result()).toMatchObject({ outcome: 'red', notRun: commands })
+    expect(last).toContain(`не запускались ${commands.join(' и ')}`)
+    expect(code).toBe(1)
+  })
+
   it('a script of several commands goes on from the failed one, and those it kept from running are counted', async () => {
     const project = createProject({
       scripts: {

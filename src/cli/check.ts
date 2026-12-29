@@ -179,13 +179,29 @@ function mended(first: StepResult, again: StepResult): StepResult {
   }
 }
 
+/** Where in the script it has stopped: every command of tests that has run left a summary, and the last of them failed. */
+function stoppedAt(step: string, commands: readonly ScriptCommand[]): number {
+  const ran = summariesOf(readFileSync(logOf(step), 'utf8'))?.length ?? 0
+  return commands.indexOf(commands.filter(({ runner }) => runner !== undefined)[ran - 1]!)
+}
+
+/** Suites that went on after a second try, and from which command. */
+const goneOn = new Map<string, number>()
+
+/** What a red suite has kept from running, `step: command`; one that fell without a summary is among them. */
+function unreached({ step, code }: StepResult, commands: readonly ScriptCommand[] | undefined): string[] {
+  if (code === 0 || commands === undefined) return []
+  const from = goneOn.get(step)
+  const rest = commands.slice(from)
+  const at = stoppedAt(from === undefined ? step : `${step}:rest`, rest)
+  return rest.slice(Math.max(at + 1, 1)).map(({ text }) => `${step}: ${text}`)
+}
+
 /** The files of the failed tests once more, alone, then the commands the failure kept from running. Whole files: a test may need what
  *  the one before it did. */
 async function retry(first: StepResult, commands: readonly ScriptCommand[]): Promise<StepResult> {
   const { step, failed = 0, fails = [] } = first
-  /* Every command of tests that has run left a summary, and the last of them failed. */
-  const ran = summariesOf(readFileSync(logOf(step), 'utf8'))?.length ?? 0
-  const at = commands.indexOf(commands.filter(({ runner }) => runner !== undefined)[ran - 1]!)
+  const at = stoppedAt(step, commands)
   const { text, runner } = commands[at] ?? {}
   if (text === undefined || runner === undefined) return first
   const files = onlyFiles(runner, new Set(fails.map(fileOf)))
@@ -199,6 +215,7 @@ async function retry(first: StepResult, commands: readonly ScriptCommand[]): Pro
   console.log(fails.map((name) => `    прошёл со второго раза: ${name}`).join('\n'))
   const rest = commands.slice(at + 1).map((command) => command.text)
   if (rest.length === 0) return result
+  goneOn.set(step, at + 1)
   const last = await runCommands(`${step}:rest`, rest)
   return {
     ...result,
@@ -251,8 +268,10 @@ function missingFiles(): string[] {
 }
 
 interface Plan extends CheckSteps {
+  /** Red tests get a second try. */
+  isRetrying: boolean
   needsNuxt: boolean
-  /** Steps whose red tests get a second try. */
+  /** Commands of the suites of tests. */
   suites: ReadonlyMap<string, readonly ScriptCommand[]>
 }
 
@@ -273,15 +292,16 @@ function readPlan(isFull: boolean, isRetrying: boolean): Plan {
     )
   }
   const suites = new Map<string, ScriptCommand[]>()
-  for (const step of isRetrying ? [...fast, ...heavy] : []) {
+  for (const step of [...fast, ...heavy]) {
     const commands = suiteCommands(step, scripts[step]!, (command) => expandScripts(command, scripts, own))
     if (commands !== undefined) suites.set(step, commands)
   }
-  return { fast, heavy: isFull ? heavy : [], needsNuxt: calling(/\bnuxt-stack prepare\b/u).length > 0, suites }
+  const needsNuxt = calling(/\bnuxt-stack prepare\b/u).length > 0
+  return { fast, heavy: isFull ? heavy : [], needsNuxt, isRetrying, suites }
 }
 
 async function execute(
-  { fast, heavy, needsNuxt, suites }: Plan,
+  { fast, heavy, needsNuxt, isRetrying, suites }: Plan,
   loadStack: () => Promise<TestStack>,
 ): Promise<StepResult[]> {
   const steps: StepResult[] = []
@@ -301,13 +321,13 @@ async function execute(
     }
     for (const step of fast) started.set(step, runFast(step))
     steps.push(...(await Promise.all(started.values())))
-    await retryRed(steps, suites)
+    if (isRetrying) await retryRed(steps, suites)
   }
   if (isGreen() && heavy.length > 0 && existsSync('test/stack.ts')) steps.push(await raiseStand(loadStack))
   if (!isGreen()) return steps
   /* oxlint-disable-next-line no-await-in-loop -- the suites share one database */
   for (const step of heavy) steps.push(await run(step))
-  await retryRed(steps, suites)
+  if (isRetrying) await retryRed(steps, suites)
   return steps
 }
 
@@ -330,7 +350,10 @@ export async function main(args: readonly string[], loadStack: () => Promise<Tes
   /* Edits made while the check was running also mean it is not a clean commit. */
   const dirty = wasDirty || isDirty()
   const red = steps.filter(({ code }) => code !== 0).map(({ step }) => step)
-  const notRun = [...plan.fast, ...plan.heavy].filter((name) => steps.every(({ step }) => step !== name))
+  const notRun = [
+    ...[...plan.fast, ...plan.heavy].filter((name) => steps.every(({ step }) => step !== name)),
+    ...steps.flatMap((result) => unreached(result, plan.suites.get(result.step))),
+  ]
   const outcome = red.length > 0 ? 'red' : missing.length > 0 ? 'incomplete' : 'green'
   const result = { outcome, commit, dirty, missing, notRun, steps, firstScreen: readMeasured() }
   writeFileSync(RESULT, `${JSON.stringify(result, null, 2)}\n`)
