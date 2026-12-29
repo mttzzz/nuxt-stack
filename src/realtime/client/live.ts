@@ -11,6 +11,9 @@ declare module '@tanstack/vue-query' {
       live?: Live
       /** With `live`: a change is read again not more often than once in so many seconds. */
       every?: number
+      /** With `live`: the answer is also made of something no message comes of (a bank, another program), in a sentence. Changes of the
+       *  tables are heard, and `staleTime` and the reading on return stay as the project has set them. */
+      outside?: string
       [other: string]: unknown
     }
   }

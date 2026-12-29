@@ -285,10 +285,15 @@ silent while the tab itself changes the person.
 | `[{ table: 'tasks', days: ['2026-12-01', '2026-12-31'] }]` | a row of these days, the last one included; `of` may stand beside                      |
 | `'changes with a release'`                                 | never: a sentence says why the query is not live                                       |
 | with `every: 300` beside                                   | the same, but not more often than once in 300 s                                        |
+| with `outside: 'the balance is asked of the bank'` beside  | the same, and by the project's own `staleTime` and `refetchOnReturn`                   |
 
 - **Name every table the endpoint reads**: joins, relations of `db.query`, permission checks, the tables of a view. What is not named stays old on the screen:
   while the connection is on and nothing was missed, a live query is read for no other reason. Only data older than ten minutes are asked for anew on return to the
   tab or when the page is opened again. Its `staleTime` and `refetchOnReturn` hold without a connection; `refetchOnMount: 'always'` and `staleTime: 'static'` stay.
+- **`outside` is for an answer that is also made of what no message comes of**: a bank, another program, a file. The tables are heard as ever, but the answer is
+  not trusted for ten minutes: it is read again as without live messages.
+- **A `GET` that writes a table it names wakes itself**: read, write, message, read. Let such a table say in `defineTables` why nobody hears of it, or move the write
+  out of the `GET`.
 - **`of` is for a person in many circles on a page about one of them.** An operator is in 113 groups `group/salon-<id>` and looks at the calendar of one:
   `['tasks']` reads it again for a change in any of them, every 2 or 3 s; `{ table: 'tasks', of: 'group/salon-88' }` for those of its own, some ten an hour. A row that
   moves to another salon is told to both.
@@ -319,6 +324,8 @@ silent while the tab itself changes the person.
   30 s at most: after that the log names the route once («чтение для живой страницы не ответило»), and it has one place until it answers. The header goes on
   what `queryFn` sends at once: a request after an awaited one counts as ordinary. Every page of an infinite query has it. Pass `signal`.
 - One that ends without an answer (`cancelQueries` in `onMutate`, a server that is down) is made again: after the mutation, or in half a minute.
+- While the connection is off or on its way back, everything live on the screen is read again after each `useMutation` that has succeeded: nobody would tell the tab
+  of its own write.
 
 **Only what has changed travels.** A read of a live query names the state the tab has (`x-realtime-state`), and the server answers «the same» (204), the difference
 or the whole. `queryFn` gets the whole answer as ever. This saves traffic, not the query.
@@ -543,6 +550,8 @@ names the row, `['claims', id]`, is read again on joining, since the circle keep
   It pings every 15 s; 20 s of silence, or a return after a sleep or to another network, is checked, and what was missed comes by itself. A connection closed for
   good goes to Sentry once and is tried again when the person comes back, five minutes later at the earliest. Also: `useRealtimeClient()`, `reviveRealtime()`
   (never `setToken('')`), `realtimeSteps()`, and `provideRealtime(handlers, { url })` for a page of another host.
+- A session that is not in a cookie: `provideRealtime(handlers, { headers: () => ({ authorization: … }) })`. They stand beside every request for a pass, asked anew
+  each time; the reads carry those of the project as they are.
 - **One connection a browser.** A tab out of sight lets its own go after a minute, the tab seen last keeps it; two windows side by side have one each. Where the
   portal may show notifications, a hidden tab takes over when the holder is closed; a person whose tabs have all let go is not `isPresent`.
 

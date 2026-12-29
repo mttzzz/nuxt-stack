@@ -22,7 +22,7 @@ afterEach(() => {
 })
 
 /** A page with the query, and how often it was read. */
-function open(options: { staleTime?: number; refetchOnReturn?: boolean } = {}): {
+function open({ outside, ...options }: { staleTime?: number; refetchOnReturn?: boolean; outside?: string } = {}): {
   show: () => void
   reads: () => number
 } {
@@ -34,7 +34,9 @@ function open(options: { staleTime?: number; refetchOnReturn?: boolean } = {}): 
   const queryFn = () => Promise.resolve((count += 1))
   const show = (): void => {
     stops.push(
-      new QueryObserver(client, { queryKey: ['list'], queryFn, meta: { live: ['orders'] } }).subscribe(() => {}),
+      new QueryObserver(client, { queryKey: ['list'], queryFn, meta: { live: ['orders'], outside } }).subscribe(
+        () => {},
+      ),
     )
   }
   show()
@@ -69,6 +71,15 @@ test('a page opened again after them reads as well', async () => {
   show()
   await Bun.sleep(5)
   expect(reads()).toBe(2)
+})
+
+test('an answer that is also made of something outside goes by the rules of the project', async () => {
+  const { show, reads } = open({ outside: 'the balance is asked of the bank' })
+  await comeBack(1)
+  expect(reads()).toBe(2)
+  show()
+  await Bun.sleep(5)
+  expect(reads()).toBe(3)
 })
 
 test('a longer rule of the project stands', async () => {

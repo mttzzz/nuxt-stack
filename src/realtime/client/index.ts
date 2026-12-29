@@ -246,6 +246,8 @@ const idsOf = (data: unknown): string[] | undefined =>
 export interface RealtimeClientOptions {
   /** Where the connection is, `https://live.example.com`: for a page that does not stand on the portal's own host. */
   url?: string
+  /** Headers of every request for a pass, for a portal whose session is not in a cookie: `() => ({ authorization: … })`. Asked anew each time. */
+  headers?: () => HeadersInit
 }
 
 /**
@@ -253,7 +255,7 @@ export interface RealtimeClientOptions {
  * query with `meta.live` fresh.
  */
 export function provideRealtime<Topics extends object = object>(
-  ...[handlers, { url } = {}]: [keyof RealtimeHandlers<Topics>] extends [never]
+  ...[handlers, { url, headers } = {}]: [keyof RealtimeHandlers<Topics>] extends [never]
     ? [handlers?: Record<string, never>, options?: RealtimeClientOptions]
     : [handlers: RealtimeHandlers<Topics>, options?: RealtimeClientOptions]
 ): void {
@@ -268,7 +270,11 @@ export function provideRealtime<Topics extends object = object>(
     connection: () => connection,
     kept,
     rereads: reading,
-    ask: (address, init) => plain!(address, init),
+    ask(address, init) {
+      const all = new Headers(headers?.())
+      for (const [name, value] of new Headers(init.headers)) all.set(name, value)
+      return plain!(address, { ...init, headers: all })
+    },
     clock: CLOCK,
   })
 
@@ -542,11 +548,17 @@ export function provideRealtime<Topics extends object = object>(
         },
       },
       CLOCK,
-      url,
+      { url, headers },
     )
     client.value = connection.client
     setItems()
   }
+
+  /* Nobody will tell this tab of what its own person has just written. */
+  const stopWrites = queries.getMutationCache().subscribe((event) => {
+    const isWritten = event.type === 'updated' && event.action.type === 'success'
+    if (isWritten && visitor !== undefined && phase !== 'live') readAll(true)
+  })
 
   const stopSession = watch(
     () => session.value,
@@ -575,6 +587,7 @@ export function provideRealtime<Topics extends object = object>(
   if (getCurrentScope()) {
     onScopeDispose(() => {
       stopSession()
+      stopWrites()
       visitor = undefined
       close()
       pushes?.stop()
