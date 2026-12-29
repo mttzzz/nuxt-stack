@@ -1,7 +1,7 @@
 /* A real PgBouncer for the tests: the system's own, or else Debian's, fetched without root into the cache of the machine. */
 
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -78,8 +78,11 @@ auth_file = ${join(dir, 'users.txt')}
 pool_mode = ${mode}
 max_prepared_statements = 200
 ignore_startup_parameters = extra_float_digits,options
+${process.getuid?.() === 0 ? 'user = nobody' : ''}
 `,
   )
+  /* It does not run as root, which the tests are in a container: it becomes `nobody`, who has to read this. */
+  await chmod(dir, 0o755)
   const child = Bun.spawn([system ?? join(root!, 'usr/sbin/pgbouncer'), join(dir, 'pgbouncer.ini')], {
     env: { ...process.env, ...(root && { LD_LIBRARY_PATH: join(root, 'usr/lib/x86_64-linux-gnu') }) },
     stdout: 'ignore',
