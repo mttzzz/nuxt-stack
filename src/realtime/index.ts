@@ -21,7 +21,7 @@ import { count, everyDelivery, startStats } from './stats.ts'
 import { createStreams, type StreamOptions, type StreamPass, type Streamed } from './stream.ts'
 import type { Changed, RealtimePositions } from './types.ts'
 
-export type { Circle } from './protocol.ts'
+export type { Circle, Position } from './protocol.ts'
 export type { NotStreamed, StreamOptions, StreamPass, Streamed } from './stream.ts'
 export type { Changed, RealtimePositions, Told } from './types.ts'
 

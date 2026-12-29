@@ -281,6 +281,7 @@ export const ROWS: readonly Row[] = [
           user: 'человеку',
           session: 'одному входу',
           item: 'открытой записи',
+          stream: 'ответы моделей',
         }),
         isStacked: true,
       },
@@ -594,10 +595,11 @@ export const ROWS: readonly Row[] = [
         type: 'timeseries',
         title: 'Память Valkey',
         description:
-          'Вся память общего хранилища (предел 512 МиБ на всех, из них 128 для живых сообщений) и то, что держат последние пять минут сообщений, по счёту наших серверов.',
+          'Вся память общего хранилища (предел 512 МиБ на всех, из них 128 для живых сообщений) и то, что держат последние пять минут сообщений и десять минут ответов моделей, по счёту наших серверов.',
         queries: [
           ['max(redis_memory_used_bytes{job="redis"})', 'всё хранилище'],
           [`sum(realtime_gate_kept_bytes{${PORTAL}})`, 'живые сообщения'],
+          [`sum(realtime_gate_streams_bytes{${PORTAL}})`, 'ответы моделей'],
         ],
         unit: 'bytes',
         steps: [
@@ -723,6 +725,7 @@ export const ROWS: readonly Row[] = [
           size: 'слишком большое',
           shape: 'неверная форма',
           pair: 'чужой портал',
+          streams: 'ответов моделей порталу не дано',
           path: 'нет такого вызова',
         }),
       },
