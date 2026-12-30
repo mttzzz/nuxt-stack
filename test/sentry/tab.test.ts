@@ -507,6 +507,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       ['by several roads', 'echoed', ['echoed boom']],
       ['again and again', 'repeated', ['repeated boom']],
       ['in every row of a table, two at a time', 'table', ['bad date', 'bad price']],
+      ['of one address with other queries', 'one-address', ['no answer']],
     ])('%s', async (_name, scenario, titles) => {
       expect(titlesOf(await eventsAfter(scenario))).toEqual(titles)
     })
@@ -514,7 +515,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     /* Twice each: the second time all of it is known. */
     test.each([
       ['a shared function called from two places', 'two-callers', ['shared boom', 'shared boom']],
-      ['two requests to one host', 'two-requests', ['no answer', 'no answer']],
+      ['two addresses of one host, asked in one place', 'two-requests', ['no answer', 'no answer']],
       ['two texts that are no JSON', 'two-parses', undefined],
       ['one failure for two reasons', 'two-causes', ['shared boom', 'shared boom']],
       ['two lines of the logger around one failure', 'two-words', ['shared boom', 'shared boom']],

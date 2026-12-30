@@ -108,7 +108,7 @@ function watchRequests({ note }: Watcher): void {
       note({ ...told, level: 'error', data })
       const url = attempt(() => new URL(data!.url, location.href))
       if (error instanceof TypeError && url) {
-        failedRequests.set(error, { host: url.host, site })
+        failedRequests.set(error, { host: url.host, address: url.origin + url.pathname, site })
       }
       throw error
     }

@@ -4,11 +4,11 @@ import type { ComponentPublicInstance } from 'vue'
 
 import { ignoreErrors } from '#nuxt-stack/sentry/config'
 
-import { bareEvent, breadcrumbData, browserEvent, lineTitle } from './utils/browser-event.ts'
+import { addressBehind, bareEvent, breadcrumbData, browserEvent, lineTitle } from './utils/browser-event.ts'
 import { documentUrl } from './utils/foreign-code.ts'
 import { attempt } from './utils/log-call.ts'
 import { createLogThrottle } from './utils/log-throttle.ts'
-import { type Line, outlet, type Problem } from './utils/outlet.ts'
+import { outlet, type Problem } from './utils/outlet.ts'
 import { watch } from './utils/watch.ts'
 
 /* THE REPORTER OF THE TAB: collects what broke and hands it to the script from <head> (../build/early-beacon.ts), which cuts the secrets out and
@@ -16,18 +16,19 @@ import { watch } from './utils/watch.ts'
 
 /* A fault that comes again and again: every row of a table throws, a poll fails all night. */
 const REPEAT_MS = 10 * 60_000
-const KEY_FRAMES = 5
+/* Wrappers of `fetch` alone take five, and the caller must be among them. */
+const KEY_FRAMES = 8
 
 /** What broke, why, on whose call and in whose words: a different fault must not pass for one that was told. The rest of the stack does not
  *  count: one cell of a table is rendered by many roads. */
-function faultOf({ message, exception, threads, fingerprint }: Event, line: Line | undefined): string {
+function faultOf({ message, exception, threads, fingerprint }: Event, { line, thrown }: Problem): string {
   const values = [...(exception?.values ?? []), ...(threads?.values ?? [])]
   const chain = values.map(({ type, value, stacktrace }: Exception) => [
     type,
     value,
     stacktrace?.frames?.slice(-KEY_FRAMES),
   ])
-  return JSON.stringify([message, chain, line?.tag, line?.message, fingerprint])
+  return JSON.stringify([message, chain, line?.tag, line?.message, addressBehind(thrown), fingerprint])
 }
 
 /* In a production build Vue names the place with a code: https://vuejs.org/error-reference/#runtime-m */
@@ -75,7 +76,7 @@ export default defineNuxtPlugin({
       const event = browserEvent(problem, { ignoreErrors, documentUrls, clean: sender!.clean })
       if (event === undefined) return
       if (isObject) seen.add(thrown)
-      if (isDue(faultOf(event, line)) !== undefined) sender!.event(event)
+      if (isDue(faultOf(event, problem)) !== undefined) sender!.event(event)
     }
 
     /* The reporter itself has failed on what it was given: what can still be had of it goes, and what failed. */

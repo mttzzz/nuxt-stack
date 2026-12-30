@@ -42,7 +42,17 @@ const NETWORK_FAILURE = /^(?:Failed to fetch|Load failed|NetworkError when attem
 
 /** Requests that failed: the browser names no address in such an error, WebKit no place either, and Chromium that of our wrapper (watch.ts).
  *  `site`: an error whose stack starts at the caller. */
-export const failedRequests = new WeakMap<object, { host: string; site: Error }>()
+export const failedRequests = new WeakMap<object, { host: string; address: string; site: Error }>()
+
+/** Where the request went that is behind an error, its own or that of a cause. */
+export const addressBehind = (error: unknown, depth = 0): string | undefined =>
+  typeof error === 'object' && error !== null && depth <= MAX_CAUSES
+    ? (failedRequests.get(error)?.address ??
+      addressBehind(
+        attempt(() => Reflect.get(error, 'cause')),
+        depth + 1,
+      ))
+    : undefined
 
 /* An error of another frame of the page is no instance of ours. */
 const isError = (value: unknown): value is Error =>

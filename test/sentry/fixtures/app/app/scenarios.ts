@@ -27,6 +27,11 @@ const quietly = (run: () => unknown): unknown => {
 }
 const report = (request: Promise<unknown>) =>
   request.catch((cause: unknown) => logger.error('no answer', new Error('no answer', { cause })))
+/* As in a project where a dozen parts wrap `fetch`: the caller is too far below to tell one request from another. */
+const throughMany = Array.from({ length: 12 }).reduce<(url: string) => Promise<unknown>>(
+  (inner) => (url) => inner(url),
+  (url) => fetch(url),
+)
 const settle = async (): Promise<void> => {
   await new Order().pay()
 }
@@ -94,8 +99,10 @@ export const scenarios: Record<string, () => unknown> = {
     void Promise.reject(quietly(() => refuse()))
   },
   'two-requests'() {
-    void report(fetch('/unreachable?one'))
-    void report(fetch('/unreachable?two'))
+    for (const name of ['one', 'two']) void report(throughMany(`/unreachable-${name}`))
+  },
+  'one-address'() {
+    for (const page of [1, 2, 3]) void report(throughMany(`/unreachable?page=${page}`))
   },
   'two-parses'() {
     void Promise.reject(quietly(() => JSON.parse('')))
