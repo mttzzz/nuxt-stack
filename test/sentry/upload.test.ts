@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { parseTargets, type UploadManifest } from '../../src/sentry/build/sourcemaps.ts'
+import { awaitUpload, parseTargets, startUpload, type UploadManifest } from '../../src/sentry/build/sourcemaps.ts'
+import { debugIdOf } from '../../src/sentry/debug-id.ts'
 import { type FakeSentry, startFakeSentry } from './helpers/fake-sentry.ts'
 
 /* The map uploader as a separate process, the way the build starts it. A successful upload is in app.test.ts. */
@@ -42,13 +43,13 @@ async function upload(
   return { output, code }
 }
 
-const DEBUG_ID = '6f1c2a8e-3b7d-4c11-9a52-0e4f8d2b7c13'
-const writeChunk = (part = 'client', id = DEBUG_ID) =>
+const DEBUG_ID = debugIdOf('entry.js')
+/** `id`: as the Sentry plugin marks a chunk of the server; one of the browser has no mark. */
+const writeChunk = (part = 'client', id?: string) =>
   Promise.all([
-    /* As the Sentry plugin marks it. */
     Bun.write(
       join(dir, part, 'entry.js'),
-      `e._sentryDebugIds[n]="${id}",e._sentryDebugIdIdentifier="sentry-dbid-${id}";console.log(1)`,
+      `${id === undefined ? '' : `e._sentryDebugIds[n]="${id}",e._sentryDebugIdIdentifier="sentry-dbid-${id}";`}console.log(1)`,
     ),
     Bun.write(join(dir, part, 'entry.js.map'), '{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA"}'),
   ])
@@ -135,7 +136,7 @@ describe('другие хранилища', () => {
   }, 60_000)
 
   test('серверная часть приходит позже браузерной, и её получают все', async () => {
-    const [SERVER_ID, serverDir] = [DEBUG_ID.replace('6f1c', '7a2d'), join(dir, 'server')]
+    const [SERVER_ID, serverDir] = ['7a2d2a8e-3b7d-4c11-9a52-0e4f8d2b7c13', join(dir, 'server')]
     const seen = debugIdsIn(sentry).length
     const { code } = await upload(
       { url: sentry.url, targets: [target()], serverDir },
@@ -161,6 +162,63 @@ describe('другие хранилища', () => {
     expect(code).toBe(1)
     expect(debugIdsIn(other)).toEqual([DEBUG_ID])
   }, 60_000)
+})
+
+describe('a build that waits', () => {
+  let silent: FakeSentry
+  beforeEach(async () => {
+    silent = startFakeSentry()
+    silent.behave('silent')
+    await writeChunk()
+  })
+  afterEach(() => silent.stop())
+
+  /** An uploader that is held by the store, with the copies of the files put aside. */
+  async function held(name: string) {
+    const file = join(dir, `${name}.json`)
+    process.env.SENTRY_AUTH_TOKEN = 'sntrys_test'
+    const started = startUpload(file, {
+      version: 1,
+      org: 'example-org',
+      project: 'my-app',
+      url: silent.url,
+      dirs: [join(dir, 'client')],
+    })
+    delete process.env.SENTRY_AUTH_TOKEN
+    return { file, started, isGone: async () => !(await readdir(dir)).includes(`${name}.json.tmp`) }
+  }
+
+  test('does not wait for ever: the uploader is ended with all it has started, and nothing is left of it', async () => {
+    const { file, started, isGone: isCleared } = await held('awaited')
+    const startedAt = performance.now()
+    await awaitUpload(started, 1500)
+    const waited = performance.now() - startedAt
+    const cleared = await isCleared()
+    await started.ended
+
+    expect(waited).toBeWithin(1400, 5000)
+    expect(cleared).toBe(true)
+    expect(await Bun.file(`${file}.exit`).exists()).toBe(false)
+    /* Whoever it has started belongs to its group. */
+    const isGone = () => {
+      try {
+        return !process.kill(-started.pid!, 0)
+      } catch {
+        return true
+      }
+    }
+    for (let attempt = 0; !isGone() && attempt < 100; attempt += 1) await Bun.sleep(50)
+    expect(isGone()).toBe(true)
+  }, 20_000)
+
+  test('goes on when someone else has killed the uploader', async () => {
+    const { started, isGone } = await held('killed')
+    await Bun.sleep(300)
+    process.kill(-started.pid!, 'SIGKILL')
+    await awaitUpload(started, 10_000)
+
+    expect(await isGone()).toBe(true)
+  }, 20_000)
 })
 
 test('SENTRY_UPLOAD_TARGETS: адрес, организация и имя переменной; остальное пропущено, без самого значения', () => {

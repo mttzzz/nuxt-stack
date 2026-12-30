@@ -1,20 +1,18 @@
 import { describe, expect, test } from 'bun:test'
 
-import { captureEvent, eventFiltersIntegration } from '@sentry/bun'
-
 import { buildIgnoreErrors } from '../../src/sentry/ignore-errors.ts'
-import { startSdk } from './helpers/sdk.ts'
+import { browserEvent } from '../../src/sentry/runtime/utils/browser-event.ts'
 
-/* The decision is made by the same SDK filter as in the browser. */
-async function isIgnored(title: string, { network = false, own = [] as (string | RegExp)[] } = {}): Promise<boolean> {
-  const sdk = startSdk({
-    integrations: [eventFiltersIntegration({ disableErrorDefaults: true })],
-    ignoreErrors: buildIgnoreErrors(network, own),
-  })
+/* The decision is made by the same code as in the browser. */
+function isIgnored(title: string, { network = false, own = [] as (string | RegExp)[] } = {}): boolean {
   const separator = title.indexOf(': ')
-  captureEvent({ exception: { values: [{ type: title.slice(0, separator), value: title.slice(separator + 2) }] } })
-  const events = await sdk.take()
-  return events.length === 0
+  const [name, text] = [title.slice(0, separator), title.slice(separator + 2)]
+  const rules = { ignoreErrors: buildIgnoreErrors(network, own), documentUrls: new Set<string>(), clean: String }
+  const site = new Error(text)
+  const problem = name.startsWith('console.')
+    ? { line: { message: text, args: [], site } }
+    : { thrown: Object.assign(site, { name }) }
+  return browserEvent({ level: name === 'console.warn' ? 'warning' : 'error', ...problem }, rules) === undefined
 }
 
 describe('шум фреймворка молчит у всех', () => {
@@ -32,21 +30,16 @@ describe('шум фреймворка молчит у всех', () => {
     'AbortError: signal is aborted without reason',
     'TypeError: Failed to fetch dynamically imported module: https://cdn.example.com/_nuxt/x.js',
     'TypeError: Importing a module script failed.',
-  ])('%s', async (title) => {
-    expect(await isIgnored(title)).toBe(true)
+    'Error: Script error.',
+    'Error: ResizeObserver loop completed with undelivered notifications.',
+    'UnhandledRejection: Non-Error promise rejection captured with value: Object Not Found Matching Id:3, MethodName:simulateEvent, ParamCount:1',
+    'Error: Error invoking postMessage: Java object is gone',
+    'Error: Java exception was raised during method invocation',
+    "ReferenceError: Can't find variable: _AutofillCallbackHandler",
+    'TypeError: can\'t redefine non-configurable property "solana"',
+  ])('%s', (title) => {
+    expect(isIgnored(title)).toBe(true)
   })
-})
-
-/* The helper above runs the SDK's own filter too, and an event that leaves without the SDK meets only our list. */
-test.each([
-  'Non-Error promise rejection captured with value: Object Not Found Matching Id:3, MethodName:simulateEvent, ParamCount:1',
-  'Error invoking postMessage: Java object is gone',
-  'Java exception was raised during method invocation',
-  "Can't find variable: _AutofillCallbackHandler",
-  'can\'t redefine non-configurable property "solana"',
-])('the noise of injected scripts is known without the SDK: %s', (text) => {
-  const patterns = buildIgnoreErrors(false, [])
-  expect(patterns.some((pattern) => pattern instanceof RegExp && pattern.test(text))).toBe(true)
 })
 
 describe('настоящие ошибки — события, даже когда похожи на шум', () => {
@@ -57,8 +50,8 @@ describe('настоящие ошибки — события, даже когд�
     'console.error: [NUXT_E5001]',
     'console.error: [NUXT_E1003]',
     'AbortError: signal is aborted: таймаут',
-  ])('%s', async (title) => {
-    expect(await isIgnored(title, { network: true })).toBe(false)
+  ])('%s', (title) => {
+    expect(isIgnored(title, { network: true })).toBe(false)
   })
 })
 
@@ -73,8 +66,8 @@ describe('сетевые сбои молчат только по просьбе 
     'FetchError: [PATCH] "/api/orders/1": <no response> Load failed',
     'FetchError: [GET] "/api/orders": <no response> NetworkError when attempting to fetch resource.',
     'Error: Page not found: /old',
-  ])('%s', async (title) => {
-    expect([await isIgnored(title), await isIgnored(title, { network: true })]).toEqual([false, true])
+  ])('%s', (title) => {
+    expect([isIgnored(title), isIgnored(title, { network: true })]).toEqual([false, true])
   })
 })
 
@@ -82,6 +75,6 @@ test.each([
   ['Error: Свой шум', true],
   ['Error: превышена квота', true],
   ['Error: другое', false],
-])('шаблоны проекта — поверх встроенных, регулярка и подстрока: %s', async (title, ignored) => {
-  expect(await isIgnored(title, { own: [/^свой шум$/iu, 'квота'] })).toBe(ignored)
+])('шаблоны проекта — поверх встроенных, регулярка и подстрока: %s', (title, ignored) => {
+  expect(isIgnored(title, { own: [/^свой шум$/iu, 'квота'] })).toBe(ignored)
 })

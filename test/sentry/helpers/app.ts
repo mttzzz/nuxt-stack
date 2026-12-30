@@ -7,7 +7,7 @@ const FIXTURES = join(import.meta.dir, '../fixtures')
 
 /* A project outside the repository with an isolated install, the strictest of those consumers have: the package is kept as real files in
    the store next to its dependencies, and the project's node_modules has only what the project declared itself. */
-const PROJECT_DEPENDENCIES = ['nuxt', 'nitro', 'ofetch', 'vue', '@sentry/bun', '@sentry/vue']
+const PROJECT_DEPENDENCIES = ['nuxt', 'nitro', 'ofetch', 'vue', '@sentry/bun']
 
 /** `fixture` is the project directory. An optional dependency (`@opentelemetry`) is present for the package only if
     the project declared it: `project`. `missing` is what the project did not install at all: neither it nor the package sees them. */

@@ -96,7 +96,7 @@ export const NETWORK_ERROR_MESSAGES: readonly string[] = [
   'network error',
 ]
 
-/* The Sentry SDK appends the ` (host)` tail to the text. */
+/* The Sentry SDK, where a page has one, appends the ` (host)` tail to the text. */
 const HOST_SUFFIX = / \([^()\s]+\)$/u
 const CYRILLIC = /[а-яё]/iu
 

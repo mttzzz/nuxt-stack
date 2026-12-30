@@ -80,7 +80,7 @@ const REAL_ERRORS: readonly (readonly [type: string, value: string])[] = [
   ['ReferenceError', 'items is not defined'],
 ]
 
-/* The SDK itself appends the request host to the browser's text, and a pattern ending in `$` lets such an event through. `$fetch` wraps the
+/* The event has the request host appended to the browser's text, and a pattern ending in `$` lets such an event through. `$fetch` wraps the
    same connection drop in its own error. */
 const NETWORK_ERRORS = ['Failed to fetch', 'Load failed', 'NetworkError when attempting to fetch resource.'].flatMap(
   (text): [type: string, value: string][] => [
@@ -90,7 +90,7 @@ const NETWORK_ERRORS = ['Failed to fetch', 'Load failed', 'NetworkError when att
   ],
 )
 
-/* As in the SDK filter: a pattern is matched against both the exception value and `Type: value`. */
+/* As in the browser: a pattern is matched against both the exception value and `Type: value`. */
 function isDropped(patterns: (string | RegExp)[], type: string, value: string): boolean {
   return [value, `${type}: ${value}`].some((text) => stringMatchesSomePattern(text, patterns))
 }

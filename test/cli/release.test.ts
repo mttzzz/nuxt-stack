@@ -221,7 +221,7 @@ export default defineTestStack({ port: ${String(stand.port)}, dbBase: 'site', mi
 
     expect(outdated).toEqual({
       code: 3,
-      output: expect.stringMatching(/исходники новее сборки.*: SENTRY_AUTH_TOKEN=none .*bun run build/u),
+      output: expect.stringMatching(/исходники новее сборки.*: bun run build/u),
     })
     expect(verdict).toBe('unbuilt')
     /* The named directory can be anyone's: the project sources are no yardstick for it. */
@@ -661,14 +661,6 @@ describe('compare: сверить не вышло — отказ, а не «то
       'идёт выкатка',
       (path, { headers }) => {
         if (path === '/about') headers.set('x-app-build-id', 'other-build')
-      },
-    ],
-    [
-      'сборка сделана не как выкатка: в скриптах нет меток Sentry',
-      'next',
-      'метки Sentry',
-      (path, answer) => {
-        if (path.endsWith('.js')) rewrite(answer, (text) => text.replaceAll('_sentryDebugIds', '_other'))
       },
     ],
     [

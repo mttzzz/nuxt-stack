@@ -1,6 +1,6 @@
 import { STALE_CHUNK_PATTERNS } from '../deploy-guard/stale-chunk.ts'
 
-/* Browser noise that can't be fixed in the application. Sentry matches the patterns against the message text,
+/* Browser noise that can't be fixed in the application. The patterns are matched against the message text,
    the exception value and `Type: value`. */
 
 const FRAMEWORK_NOISE: readonly RegExp[] = [
@@ -26,7 +26,10 @@ const FRAMEWORK_NOISE: readonly RegExp[] = [
      a browser inside a messenger), and framework code touches them. */
   /^(?:SecurityError: )?The operation is insecure\.?$/u,
   /Failed to read the '(?:session|local)Storage' property from 'Window': Access is denied for this document/u,
-  /* Injected scripts and in-app browsers. The SDK drops these itself, but an event may leave without it. */
+  /* Of a script from another site the browser tells nothing else, and of an observer nothing is to be done. */
+  /^(?:Javascript error: )?Script error\.?(?: on line 0)?$/u,
+  /^ResizeObserver loop completed with undelivered notifications\.$/u,
+  /* Injected scripts and in-app browsers: the list of the Sentry SDK. */
   /Object Not Found Matching Id:\d+, MethodName:simulateEvent/u,
   /Java exception was raised during method invocation$/u,
   /Java object is gone$/u,
@@ -39,7 +42,7 @@ const FRAMEWORK_NOISE: readonly RegExp[] = [
   /^AbortError: signal is aborted without reason$/u,
 ]
 
-/* The SDK itself appends the ` (host)` tail to the event value.
+/* The event appends the ` (host)` tail to the value itself.
    Text with anything else after «Failed to fetch» is a different error, we do not suppress it. */
 const NETWORK_NOISE: readonly RegExp[] = [
   /^(?:TypeError: )?Failed to fetch(?: \([^()\s]+\))?$/u,
@@ -51,7 +54,7 @@ const NETWORK_NOISE: readonly RegExp[] = [
   /^Page not found: /u,
 ]
 
-/** `ignoreErrors` of the browser SDK. */
+/** What the browser does not report. */
 export function buildIgnoreErrors(
   ignoreNetworkErrors: boolean,
   additional: readonly (string | RegExp)[],

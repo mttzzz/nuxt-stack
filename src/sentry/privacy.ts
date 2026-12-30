@@ -1,8 +1,8 @@
 /* WHAT IS CUT OUT of a Sentry event and a log line. The SDK hides values by a telling name only in request data (headers, cookies, query),
    and the rest is here: logger arguments, error fields, texts.
 
-   The browser rules are also executed by the ES5 script of the early report (build/early-beacon.ts), so they have no named groups, no
-   lookbehind, no `u` flag. */
+   The browser rules are executed by the ES5 script in <head> (build/early-beacon.ts), so they have no named groups, no lookbehind, no `u`
+   flag. */
 
 export type TextRule = readonly [pattern: RegExp, replacement: string]
 
@@ -31,7 +31,7 @@ export const SECRETS: readonly TextRule[] = [
 ]
 
 /** The name of a field that holds a secret is recognized by its ending: `accessToken`, `x-api-key`, `SMTP_PASS`.
- * `inputTokens` and `secretName` are not secrets. */
+ * `inputTokens` and `secretName` are not secrets. The script in <head> reads it too. */
 export const SECRET_NAME =
   '(?:token|secret|password|passwd|passphrase|authorization|cookie|(?:api|access|private)[-_]?key|(?:\\b|_|db|smtp|user)pass|(?:\\b|_)otp)'
 const SECRET_FIELD = new RegExp(`${SECRET_NAME}$`, 'iu')
@@ -43,8 +43,7 @@ const FRAGMENT: TextRule = [/((?:^|[\s"#])(?=[^\s"#]*#)(?:[^\s"#]*[^\w\s"#])?\/[
 
 export const BROWSER_RULES: readonly TextRule[] = [FRAGMENT, ...SECRETS]
 
-/** An address parameter with a telling name. The SDK itself cleans the current page address this way, by the same list of names; this one is
- * for what happened before it. */
+/** An address parameter with a telling name, by the list of names of the Sentry SDK. */
 export const SECRET_QUERY: TextRule = [
   // oxlint-disable-next-line prefer-named-capture-group -- ES5 has no named groups
   /([?&][^\s"=&#]{0,80}(?:auth|token|secret|session|passw|pwd|key|jwt|bearer|sso|saml|[cx]srf|credentials|sid|identity|cookie)[^\s"=&#]{0,80}=)[^\s"&#]+/gi,
@@ -60,7 +59,7 @@ export function applyRules(text: string, rules: readonly TextRule[]): string {
 type CleanString = (text: string, field?: string) => string
 
 /** The same value, but every string in it, including field names, is passed through `clean`.
- * Leaves class instances (SDK internal fields) untouched. */
+ * Leaves class instances (SDK internal fields) untouched. The browser has the same in ES5 (build/early-beacon.ts). */
 export function cleanStrings<T>(value: T, clean: CleanString, field?: string): T
 export function cleanStrings(value: unknown, clean: CleanString, field?: string): unknown {
   if (field !== undefined && SECRET_FIELD.test(field)) {
@@ -72,9 +71,4 @@ export function cleanStrings(value: unknown, clean: CleanString, field?: string)
   if (Array.isArray(value)) return value.map((item: unknown) => cleanStrings(item, clean))
   if (typeof value !== 'object' || value === null || Object.getPrototypeOf(value) !== Object.prototype) return value
   return Object.fromEntries(Object.entries(value).map(([name, item]) => [clean(name), cleanStrings(item, clean, name)]))
-}
-
-/** A browser event: `beforeSend` receives it already reduced to plain data. */
-export function cleanBrowserEvent<T>(event: T): T {
-  return cleanStrings(event, (text) => applyRules(text, BROWSER_RULES))
 }

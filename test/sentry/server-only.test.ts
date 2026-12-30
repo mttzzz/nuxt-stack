@@ -5,7 +5,7 @@ import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer 
 import { type FakeSentry, startFakeSentry } from './helpers/fake-sentry.ts'
 import { shownPlace } from './helpers/maps.ts'
 
-/* `stack.sentry.client: false`: the production build of a site without JavaScript, where `@sentry/vue` is not installed. */
+/* `stack.sentry.client: false`: the production build of a site without JavaScript. */
 
 setDefaultTimeout(60_000)
 
@@ -16,10 +16,7 @@ let url: string
 
 beforeAll(async () => {
   sentry = startFakeSentry()
-  dir = await installFixture({
-    fixture: join(import.meta.dir, 'fixtures/server-only'),
-    missing: ['@sentry/vue'],
-  })
+  dir = await installFixture({ fixture: join(import.meta.dir, 'fixtures/server-only') })
   await buildFixture(dir, {
     FIXTURE_DSN: sentry.dsn,
     SENTRY_RELEASE: 'release-1',
@@ -77,9 +74,4 @@ test.each([
 
 test('релиз с коммитами заведён, как и у проекта с браузером', () => {
   expect(sentry.apiCalls.some((call) => call.includes('/releases/'))).toBe(true)
-})
-
-test('с браузером, но без `@sentry/vue`, сборка падает и говорит, что делать', async () => {
-  const build = buildFixture(dir, { FIXTURE_DSN: sentry.dsn, FIXTURE_BROWSER: '1' })
-  await expect(build).rejects.toThrow('[nuxt-stack] ошибкам браузера нужен')
 })

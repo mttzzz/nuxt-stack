@@ -9,7 +9,7 @@ export interface SentryOptions {
    * through `$fetch`) and about «Page not found:». A real API failure shows up as server 5xx. Defaults to `false`.
    */
   ignoreNetworkErrors?: boolean
-  /** The project's own noise on top of the built-in list: `ignoreErrors` of the browser SDK. No effect on the server. */
+  /** What the browser does not report, on top of the built-in list: a substring or an expression for the text of the error. No effect on the server. */
   additionalIgnorePatterns?: (string | RegExp)[]
   /**
    * A file with `export default (error: unknown) => boolean`: `false` means the request error is not sent to Sentry.
@@ -17,7 +17,7 @@ export interface SentryOptions {
    * Example: `~~/server/utils/error-filter`.
    */
   errorReportFilter?: string
-  /** `false`: browser sends nothing to Sentry: a site without JavaScript. No script in `<head>`, no tunnel, `@sentry/vue` not needed. */
+  /** `false`: browser sends nothing to Sentry: a site without JavaScript. No script in `<head>`, no tunnel. */
   client?:
     | false
     | {

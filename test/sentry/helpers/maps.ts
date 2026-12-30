@@ -1,23 +1,37 @@
 import { SourceMap } from 'node:module'
 import { join } from 'node:path'
 
+import { debugIdOf } from '../../../src/sentry/debug-id.ts'
 import type { FakeSentry, SentryEvent } from './fake-sentry.ts'
 
-const debugIdOf = (code: string): string => /sentry-dbid-(?<id>[\da-f-]{36})/u.exec(code)!.groups!.id!
+const markIn = (code: string): string => /sentry-dbid-(?<id>[\da-f-]{36})/u.exec(code)!.groups!.id!
 
 /** The scripts a store has got, by debug id. */
 export function uploadedScripts(store: FakeSentry): Map<string, string> {
   const scripts = store.uploaded().filter(({ name }) => name.endsWith('.js'))
-  return new Map(scripts.map(({ text }) => [debugIdOf(text), text]))
+  return new Map(scripts.map(({ text }) => [markIn(text), text]))
 }
 
-/** The scripts that run, of the server and of the browser, by debug id. */
-export async function runningScripts(dir: string): Promise<Map<string, string>> {
-  const files = [
-    ...new Bun.Glob('{server,public}/**/*.{js,mjs}').scanSync({ cwd: join(dir, '.output'), absolute: true }),
-  ]
+/** The scripts of the server that run, by the debug id in them. */
+export async function serverScripts(dir: string): Promise<Map<string, string>> {
+  const files = [...new Bun.Glob('**/*.{js,mjs}').scanSync({ cwd: join(dir, '.output/server'), absolute: true })]
   const texts = await Promise.all(files.map((file) => Bun.file(file).text()))
-  return new Map(texts.filter((text) => text.includes('sentry-dbid-')).map((text) => [debugIdOf(text), text]))
+  return new Map(texts.filter((text) => text.includes('sentry-dbid-')).map((text) => [markIn(text), text]))
+}
+
+/** The files of the browser, by the debug id of their names. */
+export async function browserScripts(dir: string): Promise<Map<string, string>> {
+  const files = [...new Bun.Glob('_nuxt/**/*.js').scanSync({ cwd: join(dir, '.output/public'), absolute: true })]
+  return new Map(await Promise.all(files.map(async (file) => [debugIdOf(file), await Bun.file(file).text()] as const)))
+}
+
+/** What a store must have got: the server's scripts as they run, those of the browser with their id after the last line. */
+export async function expectedScripts(dir: string): Promise<Map<string, string>> {
+  const browser = [...(await browserScripts(dir))].map(([id, text]): [string, string] => [
+    id,
+    `${text}\n/* sentry-dbid-${id} _sentryDebugIds[n]="${id}" */\n//# debugId=${id}`,
+  ])
+  return new Map([...(await serverScripts(dir)), ...browser])
 }
 
 /** A place in the source by the uploaded map: `file` and the text of the line, as the store would show it. */

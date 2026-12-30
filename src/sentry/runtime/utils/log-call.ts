@@ -1,7 +1,6 @@
 import type { Problem } from './outlet.ts'
 
-/* A logger or console call: where it was called from and with what.
-   Separate from logger-report.ts: the tab needs that one along with the SDK, and this one before it. */
+/* A logger or console call: where it was called from and with what. */
 
 type Caller = (...args: never[]) => unknown
 
@@ -32,11 +31,12 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
   return prototype === Object.prototype || prototype === null
 }
 
-/** Without an `Error`, the cause is the `error` field of the first plain object: `logger.error('шина', { error: text })`. */
-export function causeAmong(args: readonly unknown[]): unknown {
+/** Without an `Error`, the cause is the `error` field of the first plain object: `logger.error('шина', { error: text })`. `raw`: how to read a
+ *  value unnoticed, where someone watches the reading. */
+export function causeAmong(args: readonly unknown[], raw = (value: unknown): unknown => value): unknown {
   return attempt(() => {
-    const fields = args.find((arg) => isPlainObject(arg))
-    const cause = isPlainObject(fields) ? fields.error : undefined
+    const fields = raw(args.find((arg) => isPlainObject(arg)))
+    const cause = isPlainObject(fields) ? raw(fields.error) : undefined
     return typeof cause === 'object' && cause !== null && 'message' in cause ? cause.message : cause
   })
 }

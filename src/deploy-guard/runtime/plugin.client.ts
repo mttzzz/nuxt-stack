@@ -69,7 +69,7 @@ export default defineNuxtPlugin((nuxtApp) => {
      nothing else to tell its failure from a lazy component's failure by: the error is the same, and Safari does not even name
      the file in it. */
   let pageLoads = 0
-  /* Not immediately: while the Sentry SDK is loading, a failure is announced several microtasks later than
+  /* Not immediately: while a file the page works without is loading, a failure is announced several microtasks later than
      the failure itself (src/sentry/runtime/utils/quiet-import.ts). */
   const loaded = (): void => {
     setTimeout(() => {

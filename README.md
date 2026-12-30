@@ -15,7 +15,7 @@ bun add github:mttzzz/nuxt-stack#v3.33.1
 
 The package is TypeScript sources without a build: the project itself compiles them. It needs Bun ≥ 1.5, Nuxt ≥ 4.7.1 and `nitro` 3 in `dependencies`.
 
-Required companions: `@sentry/bun`, `@sentry/core`, `@sentry/vite-plugin`, `srvx`, and `@sentry/vue` if Sentry also catches browser errors.
+Required companions: `@sentry/bun`, `@sentry/core`, `@sentry/vite-plugin` and `srvx`.
 The rest are only for what you connect:
 
 | Subpath                                                                                                      | Also needed                               |
@@ -99,7 +99,7 @@ export default defineNuxtConfig({
 })
 ```
 
-With `client: false` there is neither the Sentry script in `<head>` nor `/api/sentry-tunnel`, and `@sentry/vue` is not needed.
+With `client: false` there is neither the Sentry script in `<head>` nor `/api/sentry-tunnel`.
 
 ## Parts with their own description
 
@@ -139,7 +139,7 @@ With `client: false` there is neither the Sentry script in `<head>` nor `/api/se
 
 ## Sentry
 
-Errors only: no tracing, no replay, no Crons. In dev and on `localhost` the SDK does not work, the loggers write to the console.
+Errors only: no tracing, no replay, no Crons, and from the browser no Release Health. In dev and on `localhost` nothing is sent, the loggers write to the console.
 
 - Server: the SDK starts before the application code. 5xx errors from handlers are sent with the original error, deliberate 4xx (`createError`) are not.
   An unhandled error from an external API with a 4xx status is a breakage, and it is sent. Your own filter is `errorReportFilter`. In a unit test
@@ -148,13 +148,16 @@ Errors only: no tracing, no replay, no Crons. In dev and on `localhost` the SDK 
   `event.context.user`. A deliberate 4xx from `createError` and API refusals about the session are not sent by themselves, only through the logger; a 403 from the API and a 503 from the gateway are
   events. In `client.disabledRoutes`, list the pages whose environment cannot be fixed. Browser and framework noise is silenced by a built-in list, network
   failures by `ignoreNetworkErrors`.
-- The browser SDK is a separate file. The page loads it after the first screen: when the tab becomes idle, but no later than two seconds after start, and on
-  the first error immediately. Errors, console lines and logger calls that happened earlier are sent through it with their own time, stack and tags.
-  If the page was closed before that or the file did not arrive, they are sent without it, but without arguments and breadcrumbs. Clicks, requests and navigations of the first seconds are not in the
-  breadcrumbs: the SDK itself records them.
-- Do not import `@sentry/vue` and `@sentry/core` in page code: the SDK would return to the first file, and that is 30 KB of compressed code before the first frame. The logger
-  is what reports errors.
-- An app that failed to start reports itself on its own, with a script from `<head>`, without the SDK.
+- The browser has no SDK: the package has a reporter of its own, about 5 KB of compressed code in the page's first file and 2 KB in `<head>`, so nothing is lost before
+  something else has loaded. It reports what nobody caught, rejected promises, errors of components with the component's name and
+  [the place Vue names with a code](https://vuejs.org/error-reference/), lines of `console.warn` and `console.error`, and calls of the logger; with causes, arguments and up to a
+  hundred breadcrumbs: the console, requests with their status, navigation, clicks and typing (the element, never the text).
+- One fault is one event: the same one is told again after ten minutes. The same means the text, the causes, the nearest places in the code and the words of the logger, so a shared function
+  that fails for two pages makes two events. A page sends a hundred events an hour at most: a loop cannot flood the store, and what breaks later is still told. If the store answers `429`,
+  the tab is silent for as long as the store asks. What fails without a network goes when it is back. If the reporter itself fails on an error, an event with the text of that error
+  goes all the same, and `extra.reporter` tells what has failed.
+- Do not import `@sentry/*` in page code: that is 30 KB of compressed code more. The logger is what reports errors.
+- An app that failed to start reports itself with the script from `<head>`, the same one all events of the tab leave through.
 - In production a log entry is one line, a line break inside it is `\n`: fields and stack are found by the message text. Both the logger and any
   `console.*`, including third-party ones, write this way. In dev it is as the console prints.
 - Secrets are cut out of events and of the production log, whoever writes them: the Telegram bot token (`bot<число>:…`), the Mini App launch string
@@ -176,15 +179,15 @@ logger.error('заказ не сохранён', error) // a line and an issue
 
 `defineSentryTask` (`/sentry/task`) is a Nitro task whose failure becomes an issue: the scheduler itself says nothing about it.
 
-| Variable                      | What it does                                                                                                      |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `SENTRY_RELEASE`              | release name; at build time                                                                                       |
-| `SENTRY_DSN`                  | in the pod: the store all events go to instead of `stack.sentry.dsn` of the build                                 |
-| `SENTRY_AUTH_TOKEN`           | uploading source maps, of the browser and of the server; at build time, without it there are no maps              |
-| `SENTRY_DEFERRED_UPLOAD_FILE` | a separate process uploads the maps, the build does not wait for it; `.log`, `.pid` and `.exit` appear next to it |
-| `SENTRY_URL`                  | the store the maps go to, if it is not sentry.io; at build time                                                   |
-| `SENTRY_UPLOAD_TARGETS`       | more stores for the same maps, for the deferred upload only; at build time                                        |
-| `SENTRY_DISABLED`             | `1`: server Sentry is off, the tunnel responds 204; `0`: on anywhere                                              |
+| Variable                      | What it does                                                                                            |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `SENTRY_RELEASE`              | release name; at build time                                                                             |
+| `SENTRY_DSN`                  | in the pod: the store all events go to instead of `stack.sentry.dsn` of the build                       |
+| `SENTRY_AUTH_TOKEN`           | uploading source maps, of the browser and of the server; at build time, without it there are no maps    |
+| `SENTRY_DEFERRED_UPLOAD_FILE` | the build does not wait for the upload of the maps; `.log`, `.pid` and `.exit` appear next to this file |
+| `SENTRY_URL`                  | the store the maps go to, if it is not sentry.io; at build time                                         |
+| `SENTRY_UPLOAD_TARGETS`       | more stores for the same maps; at build time                                                            |
+| `SENTRY_DISABLED`             | `1`: server Sentry is off, the tunnel responds 204; `0`: on anywhere                                    |
 
 **Server-side Sentry works only in a Kubernetes pod** and not where [tests are running](docs/boot-check.md): a production build started for a check would send its
 crashes to the production project. A line in the log says that it is off. If the server lives outside the cluster, set `SENTRY_DISABLED=0`, but not for the sake of a check:
@@ -195,12 +198,16 @@ through the tunnel, of the browser, also of the tabs that are open already; with
 named in the log at the start, and the DSN of the build stays. The tunnel authorizes itself with the key of the pod's DSN and waits for the store five seconds at most.
 
 **Source maps** are uploaded for the browser and for the server and are never in `.output`, also when the upload has failed: a store shows an error of a handler by the line of its source.
-The server's go last, once the server is built. A store may read a map only when an event ARRIVES, so the rollout waits for `.exit` before it replaces the pods: errors that come
-earlier stay with places in the built files. On a large project the maps of the server add about a fifth to the time of the build, up to a fifth to its peak memory, and some megabytes to the upload.
+A separate process uploads them beside the build, the server's last, once the server is built; at its end the build waits for that process, five minutes at most, and prints what it has said. A
+failure is a warning and never fails the build. With `SENTRY_DEFERRED_UPLOAD_FILE` nobody waits: a store may read a map only when an event ARRIVES, so there the rollout waits for `.exit`
+before it replaces the pods. Errors that come earlier stay with places in the built files. On a large project the maps of the server add about a fifth to the time of the build, up to a fifth to its peak memory, and some megabytes to the upload.
+
+The files of the browser carry nothing for the maps and are the same bytes with `SENTRY_AUTH_TOKEN` and without. The id of a map is made of the file's name, by the uploader and by the
+tunnel alike, so events of tabs of an older build find their own maps. Therefore keep the hash of the content in the names of the files, as Nuxt does, and let the events through the tunnel.
 
 **Several stores for the maps.** `SENTRY_UPLOAD_TARGETS=https://errors.example.com my-org ERRORS_TOKEN` (quotes belong to the shell, not to the value): the address, the organization and the NAME of the variable that holds
 the token, more stores through a comma or on lines of their own. The project and the release are those of the first store, the one of `SENTRY_AUTH_TOKEN` and `SENTRY_URL`. All upload side by side,
-each further one has a minute. One that refuses or is silent is named in `.log` («карты НЕ загружены»); `.exit` speaks of the first store alone. A store without releases will do:
+each further one has a minute. One that refuses or is silent is named in the output («карты НЕ загружены»); `.exit` speaks of the first store alone. A store without releases will do:
 a map is found by its debug id. The address is the public one the store knows itself by: the uploader refuses to follow a store to another host.
 
 ## The tab survives a rollout

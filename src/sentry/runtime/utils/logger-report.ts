@@ -4,8 +4,8 @@ import { SECRETS, applyRules } from '../../privacy.ts'
 import { clip } from './clip.ts'
 import { causeAmong, errorAmong } from './log-call.ts'
 
-/* What both loggers send to Sentry on `warn` and `error`. The logger itself creates the issue, not
-   `captureConsoleIntegration`: that one joins the arguments via `String()`, and the title shows
+/* What the server logger sends to Sentry on `warn` and `error`; the one of the browser sends the same (browser-event.ts), with the title from
+   here. The logger itself creates the issue, not `captureConsoleIntegration`: that one joins the arguments via `String()`, and the title shows
    `[object Object]` instead of the cause.
 
    If there is an `Error` among the arguments, it is sent, with its own stack. Otherwise the message
@@ -33,10 +33,10 @@ const CAUSE_MAX_LENGTH = 120
 const UUID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/giu
 
 /** `[tag] text: cause`. The cause is the first line, without UUIDs and at most 120 characters: people read
- *  the title. Secrets are removed before clipping: the rule would no longer recognize half a token. */
-function titleOf(tag: string, message: string, cause: unknown): string {
+ *  the title. Its secrets are cut out before that, by the caller: no rule would recognize half a token. */
+export function titleOf(tag: string, message: string, cause: unknown): string {
   const [firstLine = ''] = typeof cause === 'string' ? cause.trim().split(/\r?\n/u, 1) : []
-  const line = applyRules(firstLine, SECRETS).replaceAll(UUID, '<uuid>').replaceAll(/\s+/gu, ' ').trim()
+  const line = firstLine.replaceAll(UUID, '<uuid>').replaceAll(/\s+/gu, ' ').trim()
   if (line === '') return `[${tag}] ${message}`
   return `[${tag}] ${message}: ${line.length > CAUSE_MAX_LENGTH ? `${clip(line, CAUSE_MAX_LENGTH - 1)}…` : line}`
 }
@@ -54,7 +54,7 @@ export function reportProblem(
   if (!sdk.isEnabled()) return
   const error = errorAmong(args)
   const cause = error === undefined ? causeAmong(args) : error.message
-  const title = titleOf(tag, message, typeof cause === 'string' ? clean(cause) : cause)
+  const title = titleOf(tag, message, typeof cause === 'string' ? applyRules(clean(cause), SECRETS) : cause)
   sdk.addBreadcrumb({ category: tag, message: title, level, data: args.length > 0 ? { args } : undefined })
   if (error !== undefined) {
     sdk.captureException(error, { level, tags: { source: tag }, extra: { logger: `[${tag}] ${message}`, args } })

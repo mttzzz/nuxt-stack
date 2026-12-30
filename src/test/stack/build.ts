@@ -53,7 +53,7 @@ export function filesOf(path: string): string[] {
     .toSorted()
 }
 
-/** The stand built what lies in `.output`: with the values of `.env.test` and without the marks of Sentry. */
+/** The stand built what lies in `.output`: with the values of `.env.test`. */
 export const isStandOutput = (root: string): boolean => existsSync(join(root, BUILD_MARK))
 
 /** Whether the sources were edited after the build landed on disk. By time: a foreign build leaves no source fingerprint. */

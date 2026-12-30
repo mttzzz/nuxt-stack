@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 
+import { debugIdOf } from '../../src/sentry/debug-id.ts'
 import { addressed } from '../../src/sentry/runtime/utils/envelope.ts'
 
 const USER = { id: 'u1', ip_address: '203.0.113.7' }
 const DSN = 'https://podkey@errors.example.com/7'
-const TO_POD = { user: USER, dsn: DSN, key: 'podkey' }
+const TO_POD = { user: USER, dsn: DSN, key: 'podkey', assets: '/_nuxt/' }
 const HEAD = `{"event_id":"e1","dsn":"${DSN}"}\n`
 const event = (fields: object) => JSON.stringify({ message: 'сбой', ...fields })
 
@@ -41,6 +42,61 @@ describe('пользователь в событии конверта', () => {
 
     expect(result.subarray(0, attachment.length).equals(attachment)).toBe(true)
     expect(result.toString()).toEndWith(event({ user: USER }))
+  })
+})
+
+describe('source maps of the browser files', () => {
+  const CDN = 'https://cdn.example.com/my-app/_nuxt/'
+  const frames = (...files: unknown[]) => ({
+    values: [{ stacktrace: { frames: files.map((filename) => ({ filename })) } }],
+  })
+  function imagesOf(fields: object): unknown {
+    const [, , payload] = addressed(Buffer.from(`{}\n{"type":"event"}\n${JSON.stringify(fields)}`), TO_POD)
+      .toString()
+      .split('\n')
+    return JSON.parse(payload!).debug_meta?.images
+  }
+
+  test('each file of ours once, under its address as it stands in the frame, with the id of its name', () => {
+    const images = imagesOf({
+      exception: frames(`${CDN}BjX1a.js`, `${CDN}BjX1a.js`, 'https://app.example.com/orders', '<anonymous>'),
+      threads: frames('/_nuxt/Cq_-2.js?v=1'),
+    })
+
+    expect(images).toEqual([
+      { type: 'sourcemap', code_file: `${CDN}BjX1a.js`, debug_id: debugIdOf('BjX1a.js') },
+      { type: 'sourcemap', code_file: '/_nuxt/Cq_-2.js?v=1', debug_id: debugIdOf('Cq_-2.js') },
+    ])
+    expect(debugIdOf('BjX1a.js')).toMatch(/^[\da-f]{8}-[\da-f]{4}-8[\da-f]{3}-8[\da-f]{3}-[\da-f]{12}$/u)
+  })
+
+  test('`abs_path` goes before `filename`: it is what a store compares', () => {
+    const stacktrace = { frames: [{ filename: 'BjX1a.js', abs_path: `${CDN}BjX1a.js` }] }
+    expect(imagesOf({ exception: { values: [{ stacktrace }] } })).toMatchObject([{ code_file: `${CDN}BjX1a.js` }])
+  })
+
+  test('a name outside ASCII stands percent-encoded in a frame, and is not so on the disk', () => {
+    const encoded = `${CDN}${encodeURIComponent('заказ-Bj.js')}`
+    expect(imagesOf({ exception: frames(encoded, '/_nuxt/%E0%A4%A.js') })).toMatchObject([
+      { code_file: encoded, debug_id: debugIdOf('заказ-Bj.js') },
+      { debug_id: debugIdOf('%E0%A4%A.js') },
+    ])
+  })
+
+  test('a tab of a build that marked its files brings their ids itself', () => {
+    const images = [{ type: 'sourcemap', code_file: `${CDN}old.js`, debug_id: 'its own' }]
+    expect(imagesOf({ exception: frames(`${CDN}old.js`), debug_meta: { images } })).toEqual(images)
+  })
+
+  test.each([
+    ['no frames', { message: 'x' }],
+    ['nothing of ours', { exception: frames('https://cdn.example.com/lib.js', 'chrome-extension://abc/_nuxt/') }],
+    ['not a script', { exception: frames('/_nuxt/entry.css') }],
+    ['rubbish', { exception: { values: [null, 7, { stacktrace: 'x' }, { stacktrace: { frames: [null, {}, 5] } }] } }],
+    ['rubbish deeper', { exception: 'x', threads: { values: 'y' }, debug_meta: 3 }],
+    ['an address that is no text', { exception: frames(7, null, ['/_nuxt/a.js']) }],
+  ])('%s: nothing is added', (_name, fields) => {
+    expect(imagesOf(fields)).toBeUndefined()
   })
 })
 

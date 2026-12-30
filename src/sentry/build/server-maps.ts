@@ -50,19 +50,12 @@ function keepMaps(dir: string): BuildPlugin {
   }
 }
 
-/**
- * Source maps of the server. With `keepIn` the chunks and their maps are put there for the uploader, without it the
- * Sentry plugin uploads them inside the build and removes them itself.
- */
-export function addServerMaps(nuxt: Nuxt, options: SentryVitePluginOptions, keepIn?: string): void {
+/** Source maps of the server: the Sentry plugin marks the chunks, and in `dir` they are left with their maps for the uploader. */
+export function addServerMaps(nuxt: Nuxt, options: SentryVitePluginOptions, dir: string): void {
   nuxt.options.sourcemap.server = true
   nuxt.hook('nitro:init', async (nitro) => {
     /* A new array: the prerenderer is built from the config, and it does not need this. */
-    nitro.options.buildPlugins = [
-      ...nitro.options.buildPlugins,
-      await sentryPlugin(options),
-      keepIn !== undefined && keepMaps(keepIn),
-    ]
+    nitro.options.buildPlugins = [...nitro.options.buildPlugins, await sentryPlugin(options), keepMaps(dir)]
     /* Otherwise Nitro takes out of the maps the text of the sources and all packages, this one too. */
     nitro.options.experimental.sourcemapMinify = false
     nitro.hooks.hook('build:config', (_nitro, { rolldown }) => {

@@ -6,9 +6,16 @@ import { type Browser, type Page, chromium } from 'playwright-core'
 
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from './helpers/app.ts'
 import { type FakeSentry, type SentryEvent, startFakeSentry } from './helpers/fake-sentry.ts'
-import { originalPlace, runningScripts, shownPlace, uploadedScripts } from './helpers/maps.ts'
+import {
+  browserScripts,
+  expectedScripts,
+  originalPlace,
+  serverScripts,
+  shownPlace,
+  uploadedScripts,
+} from './helpers/maps.ts'
 import { BOT, BOT_URL, LAUNCH, PRIVATE_TEXT, SIGNATURE } from './helpers/secrets.ts'
-import { flushSdk, play, sdkReady } from './helpers/tab.ts'
+import { play } from './helpers/tab.ts'
 
 /* A consumer's production build under Bun: what actually arrives in Sentry when the server or a tab fails.
    The package is in node_modules, and `@opentelemetry/api` is not visible to the project: the build must work
@@ -63,8 +70,6 @@ describe('встроенный скрипт', () => {
     const html = await (await fetch(url)).text()
 
     expect(files.filter((_file, index) => texts[index]!.includes('release-1'))).toEqual([])
-    /* The SDK flags are substituted, so the bundler has dropped the tracing and debug printing code. */
-    expect(files.filter((_file, index) => /__SENTRY_(?:TRACING|DEBUG)__/u.test(texts[index]!))).toEqual([])
     expect(html).toContain('"release":"release-1"')
   })
 
@@ -416,19 +421,29 @@ describe('карты исходников', () => {
     })
     const output = await readdir(join(dir, '.output'), { recursive: true })
     expect(output.filter((file) => file.includes('.map'))).toEqual([])
-    expect([...(await runningScripts(dir)).values()].filter((text) => text.includes('sourceMappingURL='))).toEqual([])
+    const running = [...(await serverScripts(dir)).values(), ...(await browserScripts(dir)).values()]
+    expect(running.filter((text) => text.includes('sourceMappingURL='))).toEqual([])
+  })
+
+  test('a file of the browser carries nothing for the maps', async () => {
+    const files = [...(await browserScripts(dir)).values()]
+
+    expect(files.length).toBeGreaterThan(3)
+    expect(files.filter((text) => /sentryDebugId|sentry-dbid|# debugId=/u.test(text))).toEqual([])
   })
 
   /* The CLI adds a line of its own to a script whose id it does not find, and all places move by one. */
   test('загружены ровно те файлы, что работают', async () => {
-    const running = await runningScripts(dir)
-    const uploaded = uploadedScripts(sentry)
+    const [uploaded, expected] = [uploadedScripts(sentry), await expectedScripts(dir)]
 
-    expect([...running.values()].filter((text) => text.includes('instrument.server.mjs'))).toHaveLength(1)
-    expect(uploaded.size).toBeGreaterThan(20)
+    expect([...expected.values()].filter((text) => text.includes('instrument.server.mjs'))).toHaveLength(1)
     /* The place in the chunk Nuxt adds a line to is checked below, in the browser. */
-    expect([...running.values()].find((text) => text.includes('detached boom'))).toStartWith('//# allFunctions')
-    for (const [id, text] of uploaded) expect(text).toBe(running.get(id)!)
+    expect([...expected.values()].find((text) => text.includes('detached boom'))).toStartWith('//# allFunctions')
+    expect(uploaded.size).toBeGreaterThan(20)
+    for (const [id, text] of uploaded) expect(text).toBe(expected.get(id)!)
+    /* The helper of Vue has no source, so it has no map either. */
+    const left = [...(await browserScripts(dir))].filter(([id]) => !uploaded.has(id)).map(([, text]) => text)
+    expect(left).toEqual([expect.stringContaining('_plugin_vue_export_helper')])
   })
 
   test('ошибка сервера показана строкой исходника', async () => {
@@ -487,8 +502,6 @@ describe('браузер', () => {
     const page = await newPage()
     await page.goto(base + path)
     await page.getByRole('button').waitFor()
-    /* Here: what the SDK itself sends; what happened before it is in late-sdk.test.ts. */
-    await sdkReady(page)
     return page
   }
 
@@ -514,15 +527,17 @@ describe('браузер', () => {
     expect(errorsOf(await eventsOf(page))).toEqual([[title]])
   })
 
-  test('ошибка в чанке показана строкой исходника', async () => {
+  test.each([
+    ['detached', 'app/scenarios.ts', "throw new RangeError('detached boom')"],
+    ['constructed', 'app/scenarios.ts', "if (shouldFail) throw new RangeError('constructor boom')"],
+    ['click', 'app/app.vue', "throw new TypeError('click boom')"],
+  ])('ошибка в чанке показана строкой исходника: %s', async (scenario, file, text) => {
     const page = await open()
-    await play(page, 'detached')
+    if (scenario === 'click') await page.getByRole('button').click()
+    else await play(page, scenario)
     const [event] = await eventsOf(page)
 
-    expect(shownPlace(sentry, event!)).toEqual({
-      file: expect.stringMatching(/app\/scenarios\.ts$/u),
-      text: "throw new RangeError('detached boom')",
-    })
+    expect(shownPlace(sentry, event!)).toEqual({ file: expect.stringMatching(new RegExp(`${file}$`, 'u')), text })
   })
 
   test('logger.error — issue с причиной в заголовке', async () => {
@@ -566,7 +581,6 @@ describe('браузер', () => {
       const error = new TypeError('Failed to fetch dynamically imported module: https://cdn.example.com/x.js')
       const alive = { reason: 'not-stale', error, probes: ['200'], buildId: 'b1' }
       const exhausted = { reason: 'circuit-breaker', error, probes: ['404'], buildId: 'b1', attempts: 4, windowMs: 1 }
-      /* The repeat is not consecutive: the SDK itself would also filter out identical consecutive events. */
       for (const detail of [alive, exhausted, { reason: 'cooldown', error, buildId: 'b1' }, exhausted]) {
         dispatchEvent(new CustomEvent('app:chunk-reload-blocked', { detail }))
       }
@@ -592,7 +606,7 @@ describe('браузер', () => {
     ])
   })
 
-  test('приложение не поднялось: отчёт уходит без SDK', async () => {
+  test('приложение не поднялось: отчёт уходит без него', async () => {
     const page = await newPage()
     await page.route('**/_nuxt/*.js', (route) => route.abort())
     await page.goto(origin)
@@ -635,24 +649,6 @@ describe('браузер', () => {
     expect(wire).not.toMatch(new RegExp(`tgWebApp|${SIGNATURE}|${PRIVATE_TEXT}`, 'u'))
   })
 
-  test('отметка сеанса — одна на загрузку страницы, а не на каждую смену адреса', async () => {
-    const seen = sentry.envelopes.length
-    const page = await open()
-    const marks = () => sentry.envelopes.slice(seen).filter((envelope) => envelope.includes('"type":"session"')).length
-    /* The SDK sends it when the tab becomes free. */
-    for (let attempt = 0; marks() === 0 && attempt < 100; attempt += 1) {
-      await Bun.sleep(50)
-    }
-    await page.evaluate(() => {
-      for (const query of ['?q=a', '?q=ab', '?q=ab&page=2']) history.pushState(history.state, '', query)
-    })
-    await page.getByRole('link', { name: 'other' }).click()
-    await page.waitForURL('**/other')
-    await eventsOf(page)
-
-    expect(marks()).toBe(1)
-  })
-
   test('отключённый маршрут молчит, и переход внутри приложения этого не меняет', async () => {
     const page = await open('/check/a')
     await page.getByRole('link', { name: 'other' }).click()
@@ -676,21 +672,11 @@ describe('браузер', () => {
     await page.getByRole('button').click()
     expect(await eventsOf(page)).toEqual([])
   })
-
-  test('в чанках нет трассировки, replay и виджета отзывов', async () => {
-    const chunks = join(dir, '.output/public/_nuxt')
-    const files = (await readdir(chunks)).filter((name) => name.endsWith('.js'))
-    const code = (await Promise.all(files.map((name) => Bun.file(join(chunks, name)).text()))).join('\n')
-    /* Integration names survive minification: they are strings. */
-    const names = ['BrowserTracing', 'Replay', 'ReplayCanvas', 'Feedback', 'BrowserProfiling', 'CaptureConsole']
-
-    expect(names.filter((name) => new RegExp(`["'\`]${name}["'\`]`, 'u').test(code))).toEqual(['CaptureConsole'])
-  })
 })
 
 /** Everything the tab has sent. A marker report goes last: once it has arrived, so has the rest. */
 async function eventsOf(page: Page): Promise<SentryEvent[]> {
-  await flushSdk(page)
+  await page.waitForTimeout(300)
   await page.evaluate(() => {
     navigator.sendBeacon('/api/sentry-tunnel', '{"dsn":"named"}\n{"type":"event"}\n{"message":"end"}\n')
   })

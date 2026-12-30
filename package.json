@@ -157,7 +157,6 @@
     "@sentry/bun": "^11.29.0",
     "@sentry/core": "^11.29.0",
     "@sentry/vite-plugin": "^11.29.0",
-    "@sentry/vue": "^11.29.0",
     "@tanstack/vue-query": "^5.108.9",
     "@types/bun": "^1.5.0",
     "acorn": "^8.19.2",
@@ -192,7 +191,6 @@
     "@sentry/bun": "^11.29.0",
     "@sentry/core": "^11.29.0",
     "@sentry/vite-plugin": "^11.29.0",
-    "@sentry/vue": "^11.29.0",
     "@tanstack/vue-query": "^5.108.0",
     "axe-core": "^4.14.0",
     "better-auth": "^1.7.31",
@@ -226,9 +224,6 @@
       "optional": true
     },
     "@playwright/test": {
-      "optional": true
-    },
-    "@sentry/vue": {
       "optional": true
     },
     "@tanstack/vue-query": {
