@@ -182,7 +182,9 @@ function listening(heard: () => void): Partial<Options> {
     },
     async fetch(...args: Parameters<typeof fetch>) {
       const response = await fetch(...args)
-      if (!response.body) return response
+      /* The answer to a pong, which goes by a request of its own. From the network Chromium gives it a body, and no `Response` with this status may
+         be made with one. */
+      if (!response.body || response.status === 204) return response
       const heed = new TransformStream<Uint8Array, Uint8Array>({
         transform(chunk, controller) {
           heard()

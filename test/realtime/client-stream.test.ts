@@ -200,6 +200,8 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       const id = `early-out-${engine}`
       const { page, come } = await slowed()
       await follow(page, id)
+      /* The page's own first question about him is answered: an answer that comes after the next one would sign him in again. */
+      await until(async () => (await page.evaluate(`window.probe.rights() !== undefined`)) === true, 'the person')
       await page.context().clearCookies()
       await page.evaluate(`window.probe.readSession()`)
       await until(async () => (await turn(page, id)).events.at(-1) === 'closed', 'closed')

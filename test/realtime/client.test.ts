@@ -805,7 +805,13 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       const from = stand.network.asked.length
       const tab = await open()
       expect(stand.network.asked.slice(from)).toContain(path)
-      expect(names(await readsAfter(tab, () => stand.publish(tab.circle, { t: 'claims' })))).toEqual(['claims'])
+      const hears = async () => names(await readsAfter(tab, () => stand.publish(tab.circle, { t: 'claims' })))
+      expect(await hears()).toEqual(['claims'])
+      /* The first ping of the server comes, and its answer goes by a request of its own: the connection outlives it. */
+      await Bun.sleep(17_000)
+      expect(stand.network.asked.slice(from).filter((asked) => asked === path)).toEqual([path])
+      expect(stand.network.asked.slice(from)).toContain('/connection/emulation')
+      expect(await hears()).toEqual(['claims'])
       await tab.page.goto('about:blank')
     })
 
