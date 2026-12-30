@@ -38,6 +38,7 @@ interface Area {
 
 const PHONE = { width: 390, height: 844 }
 const KEYBOARD: Area = { top: 210, height: 508 }
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148'
 
 test('в разметке одна строка viewport, и страница идёт под вырез', async () => {
   const html = await (await fetch(origin)).text()
@@ -58,18 +59,24 @@ describe.each(engines)('$name', ({ launch }) => {
   async function open(path: string, options: BrowserContextOptions = {}, isInstalled = false): Promise<void> {
     const context = await browser.newContext({ viewport: PHONE, hasTouch: true, reducedMotion: 'reduce', ...options })
     page = await context.newPage()
-    await page.addInitScript((installed) => {
-      const viewport = Object.assign(new EventTarget(), {
-        width: innerWidth,
-        height: innerHeight,
-        offsetTop: 0,
-        scale: 1,
-      })
-      Object.defineProperty(viewport, 'pageTop', { get: () => scrollY + viewport.offsetTop })
-      Object.defineProperty(globalThis, 'visualViewport', { value: viewport, configurable: true })
-      const real = globalThis.matchMedia.bind(globalThis)
-      globalThis.matchMedia = (query) => real(installed && query === '(display-mode: standalone)' ? 'all' : query)
-    }, isInstalled)
+    await page.addInitScript(
+      ({ installed, size }) => {
+        /* A change of the window's size changes these too, and a phone has five fingers. */
+        if (size) for (const [side, px] of Object.entries(size)) Object.defineProperty(screen, side, { value: px })
+        Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
+        const viewport = Object.assign(new EventTarget(), {
+          width: innerWidth,
+          height: innerHeight,
+          offsetTop: 0,
+          scale: 1,
+        })
+        Object.defineProperty(viewport, 'pageTop', { get: () => scrollY + viewport.offsetTop })
+        Object.defineProperty(globalThis, 'visualViewport', { value: viewport, configurable: true })
+        const real = globalThis.matchMedia.bind(globalThis)
+        globalThis.matchMedia = (query) => real(installed && query === '(display-mode: standalone)' ? 'all' : query)
+      },
+      { installed: isInstalled, size: options.screen },
+    )
     await page.goto(origin + path)
   }
 
@@ -246,8 +253,11 @@ describe.each(engines)('$name', ({ launch }) => {
   })
 
   test('iPhone, значок на экране «Домой»: повернули туда и обратно — поле всё равно над клавиатурой', async () => {
-    const userAgent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148'
-    await open('/shell', { viewport: { width: 402, height: 812 }, userAgent }, true)
+    await open(
+      '/shell',
+      { viewport: { width: 402, height: 812 }, screen: { width: 402, height: 874 }, userAgent: IPHONE },
+      true,
+    )
     await field('сообщение').click()
     await keyboard({ top: 369, height: 443 })
     await inside(field('сообщение'), { top: 369, height: 443 })
@@ -267,8 +277,11 @@ describe.each(engines)('$name', ({ launch }) => {
     const SAID = { top: 68, height: 334 }
     const SEEN = { top: 68, height: 162 }
     beforeEach(async () => {
-      const userAgent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148'
-      await open('/bare', { viewport: { width: 402, height: 812 }, userAgent }, true)
+      await open(
+        '/bare',
+        { viewport: { width: 402, height: 812 }, screen: { width: 402, height: 874 }, userAgent: IPHONE },
+        true,
+      )
       await field('почта').waitFor()
       await page.setViewportSize({ width: 874, height: 402 })
       await turned()
@@ -396,5 +409,101 @@ describe.each(engines)('$name', ({ launch }) => {
     await page.getByRole('dialog').getByRole('button', { name: 'Готово' }).waitFor()
     await page.waitForTimeout(400)
     expect(await isSeen()).toBe(false)
+  })
+
+  describe('a Home Screen app that came back without its status bar', () => {
+    const [HEALTHY, LOST] = [879, 926]
+    const phone = { viewport: { width: 428, height: HEALTHY }, screen: { width: 428, height: LOST }, userAgent: IPHONE }
+    const tag = () => page.locator('meta[name="viewport"]').getAttribute('content')
+    const bottom = () =>
+      page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom').trim())
+    /* As the phone does: the areas are there with `viewport-fit=cover` only. */
+    const areas = () => page.addStyleTag({ content: ':root { --safe-bottom: 34px }' })
+    let traces: string[]
+    beforeEach(() => {
+      traces = []
+    })
+
+    async function start(options: BrowserContextOptions = phone, isInstalled = true): Promise<void> {
+      await open('/shell', options, isInstalled)
+      page.on('request', (request) => {
+        const { search } = new URL(request.url())
+        if (search.startsWith('?ios-status-bar=')) traces.push(search)
+      })
+      await header().waitFor()
+    }
+    async function resize(width: number, height: number): Promise<void> {
+      await page.setViewportSize({ width, height })
+      await keyboard(null)
+      await page.waitForTimeout(700)
+    }
+
+    test('the page gives up the edges and keeps clear of the bar at the bottom', async () => {
+      await start()
+      const style = await areas()
+      await resize(428, HEALTHY - 1)
+      expect(await tag()).toContain('viewport-fit=cover')
+
+      await resize(428, LOST)
+      expect(await tag()).toBe('width=device-width, initial-scale=1, maximum-scale=1')
+      await page.setViewportSize({ width: 428, height: HEALTHY })
+      await style.evaluate((element: HTMLStyleElement) => element.remove())
+      expect(await bottom()).toBe('34px')
+      await inside(field('сообщение'), { top: 0, height: HEALTHY - 34 })
+
+      await field('сообщение').click()
+      await keyboard(KEYBOARD)
+      await until(async () => (await bottom()) === '0px', bottom)
+      await field('сообщение').blur()
+      await keyboard(null)
+      await until(async () => (await bottom()) === '34px', bottom)
+
+      const once = [`?ios-status-bar=${LOST}-${LOST}-${HEALTHY}-34`]
+      await until(
+        async () => traces.length > 0,
+        async () => traces,
+      )
+      /* Once: what the phone does afterwards is no news. */
+      await resize(428, LOST)
+      await page.waitForTimeout(600)
+      expect(traces).toEqual(once)
+    })
+
+    test('with a field in focus and no keyboard too; not while the keys are there', async () => {
+      await start()
+      await field('сообщение').click()
+      await page.setViewportSize({ width: 428, height: LOST })
+      await keyboard({ top: 0, height: 557 })
+      await page.waitForTimeout(700)
+      expect(await tag()).toContain('viewport-fit=cover')
+      await keyboard(null)
+      await until(async () => !(await tag())?.includes('viewport-fit'), tag)
+    })
+
+    test.each<[name: string, options: BrowserContextOptions, isInstalled: boolean]>([
+      ['a tab of Safari', phone, false],
+      ['another phone', { ...phone, userAgent: 'Mozilla/5.0 (Linux; Android 17)' }, true],
+    ])('%s keeps its tag', async (_name, options, isInstalled) => {
+      await start(options, isInstalled)
+      await resize(428, LOST)
+      expect(await tag()).toContain('viewport-fit=cover')
+    })
+
+    test('an iPhone on its side has no status bar to lose', async () => {
+      await start()
+      await resize(LOST, 428)
+      expect(await tag()).toContain('viewport-fit=cover')
+    })
+  })
+
+  test.each([
+    ['an installed iPhone', IPHONE, true, 'none'],
+    ['an installed iPad', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15', true, 'none'],
+    ['a tab, where it reloads the page', IPHONE, false, 'auto'],
+    ['an installed Android', 'Mozilla/5.0 (Linux; Android 17)', true, 'auto'],
+  ])('a finger on the header does not drag the page: %s', async (_name, userAgent, isInstalled, expected) => {
+    await open('/shell', { userAgent, screen: { width: PHONE.width, height: 891 } }, isInstalled)
+    await header().waitFor()
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY)).toBe(expected)
   })
 })

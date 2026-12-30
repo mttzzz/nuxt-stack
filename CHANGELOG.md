@@ -1,5 +1,12 @@
 # Changes
 
+## 3.33.1
+
+Роботу: можно
+
+- **An app installed on an iPhone no longer scrolls as a whole and is not blurred at the top after a sleep.** iOS sometimes brings it back without its status bar: the page went under the clock and got one bar too tall. The package puts it back by itself within half a second. A finger on the header or on an empty place does not drag the page any more, on iPad too. Nothing to change; an element at the edge of the screen takes `--safe-*`, not `env(safe-area-inset-*)`.
+- An SQL text over several lines no longer puts false frames into the event of an error of the server: `at time zone 'UTC'` in it was taken for a line of the stack.
+
 ## 3.33.0
 
 Роботу: можно

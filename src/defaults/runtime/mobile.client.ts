@@ -1,4 +1,5 @@
 import { defineNuxtPlugin, useHead } from 'nuxt/app'
+import { type ShallowRef, shallowRef } from 'vue'
 
 import { type KeyboardMemory, rememberKeyboard, visibleAreaOf } from './visible-area.ts'
 
@@ -53,29 +54,53 @@ function addStatusStrip(): void {
 /* iPhone zooms the page in on a field smaller than 16 px, and the page stays zoomed. A scale limit prevents
    this; iPhone only: on Android it would stop the person from zooming the page themselves. Done via `useHead`:
    Nuxt would revert an edit of the tag itself at startup. */
-function keepScale(): void {
-  const content = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')?.content
-  if (content === undefined || content.includes('maximum-scale')) return
-  useHead({ meta: [{ name: 'viewport', content: `${content}, maximum-scale=1` }] })
+function keepScale(): ShallowRef<string> | undefined {
+  const written = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')?.content
+  if (written === undefined) return undefined
+  const content = shallowRef(written.includes('maximum-scale') ? written : `${written}, maximum-scale=1`)
+  useHead({ meta: [{ name: 'viewport', content }] })
+  return content
+}
+
+/* iOS sometimes brings a Home Screen app back from the background without its status bar: the page takes the whole screen, goes
+   under the clock, where iOS blurs it, and scrolls by the height of the bar. Without `viewport-fit=cover` the phone puts it back
+   at once. It is not returned: the phone would not give the areas back while the page lives. */
+const COVER = /,?\s*viewport-fit=cover/u
+/** The bar is always outside the page (mobile.css), so a page as tall as the screen has lost it. The keyboard and a pinch make it less. */
+const hasLostStatusBar = ({ height }: VisualViewport): boolean => height >= Math.max(screen.width, screen.height) - 1
+
+/* The only trace, a line in the log of requests: how often it happens and whether the page has gone back. Nobody has to be woken by it. */
+const HEALED_MS = 1000
+function noteHealed(before: number, bottom: string): void {
+  setTimeout(() => {
+    const seen = [screen.height, before, innerHeight, Number.parseInt(bottom, 10)].map((px) => Math.round(px))
+    void fetch(`/robots.txt?ios-status-bar=${seen.join('-')}`, { cache: 'no-store', keepalive: true }).catch(() => {})
+  }, HEALED_MS)
 }
 
 const isInField = (): boolean => document.activeElement?.matches(FIELD) === true
 
 export default defineNuxtPlugin(() => {
   const isPhone = navigator.userAgent.includes('iPhone')
-  if (isPhone) keepScale()
+  const scale = isPhone ? keepScale() : undefined
   /* The condition is in the script: in styles, `display-mode` does not match in the icon app. */
   const isInstalled = matchMedia('(display-mode: standalone)').matches
   if (isInstalled) addStatusStrip()
+  const root = document.documentElement
+  /* A finger on the header drags the whole page, shell and all. In a tab the same gesture reloads it, so only here.
+     An iPad calls itself a Mac, which has no touch. */
+  const isApple = navigator.maxTouchPoints > 1 && /iPhone|iPad|Macintosh/u.test(navigator.userAgent)
+  if (isInstalled && isApple) root.style.overscrollBehavior = 'none'
 
   const viewport = globalThis.visualViewport
   if (!viewport) return
-  const root = document.documentElement
   const isPhoneApp = isPhone && isInstalled
   let keyboards = isPhoneApp ? readKeyboards() : {}
   let isTurned = isPhoneApp && wasTurned()
   let leftAt = Number.NEGATIVE_INFINITY
   let settle: ReturnType<typeof setTimeout> | undefined
+  /* Given up together with `viewport-fit=cover`, though the bar at the bottom of the screen is where it was. */
+  let heldBottom: string | undefined
 
   function read(): void {
     const isTyping = isInField() || performance.now() - leftAt < SETTLE_MS
@@ -90,6 +115,14 @@ export default defineNuxtPlugin(() => {
       if (styles) root.style.setProperty(name, styles[name])
       else root.style.removeProperty(name)
     }
+    if (!styles && heldBottom !== undefined) root.style.setProperty('--safe-bottom', heldBottom)
+  }
+  function healStatusBar(): void {
+    if (!isPhoneApp || !scale || !COVER.test(scale.value) || !hasLostStatusBar(viewport!)) return
+    root.style.removeProperty('--safe-bottom')
+    heldBottom = getComputedStyle(root).getPropertyValue('--safe-bottom')
+    noteHealed(innerHeight, heldBottom)
+    scale.value = scale.value.replace(COVER, '')
   }
   /* The dialog above the keyboard got shorter, but its scroll position is unchanged: the tapped field would
      stay below its bottom edge. */
@@ -123,6 +156,7 @@ export default defineNuxtPlugin(() => {
       if (known !== keyboards) save(() => localStorage, KEYBOARDS, JSON.stringify(known))
       keyboards = known
     }
+    healStatusBar()
     read()
     const height = root.style.getPropertyValue('--view-h')
     if (height !== '' && height !== shownHeight) document.activeElement?.scrollIntoView({ block: 'nearest' })
@@ -143,6 +177,12 @@ export default defineNuxtPlugin(() => {
   }
   viewport.addEventListener('resize', onChange)
   viewport.addEventListener('scroll', onChange)
+  /* A return from the background. */
+  if (isPhoneApp) {
+    addEventListener('resize', onChange)
+    addEventListener('pageshow', onChange)
+    document.addEventListener('visibilitychange', onChange)
+  }
   document.addEventListener('focusin', onChange)
   document.addEventListener('focusout', () => {
     leftAt = performance.now()

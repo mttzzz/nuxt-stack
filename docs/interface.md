@@ -269,6 +269,10 @@ keyboard does not cover the field, the header does not slide past the edge, noth
   a field with small text, is stopped by the package itself.
 - Your own `compoundVariants` in the `modal`, `slideover` and `toaster` theme come before the default ones. Change position and height in `:ui` in place.
 - **If the project handles the insets itself** (an app inside a messenger, its own shell), set `stack: { mobile: false }`.
+- **An installed app on iPhone and iPad stands still:** a finger on the header no longer drags the page (`overscroll-behavior: none` on `html`, only there). iOS sometimes brings such
+  an app back from the background without its status bar: the page is as tall as the screen, scrolls, and is blurred under the clock. The package notices it and gives up
+  `viewport-fit=cover` until the next start; `--safe-bottom` keeps its value, so take the insets from the variables, never from `env()`. How often it happens stands in the log of
+  requests: `/robots.txt?ios-status-bar=<screen>-<before>-<after>-<bottom>`.
 - The status bar of the Home Screen app follows the theme. A known leftover: on an iPad where someone typed before the theme change, it keeps the previous color until restart.
 - Headless Chromium can show the system zones too: `Emulation.setSafeAreaInsetsOverride({ insets: { left, right, bottom } })` over CDP. Only real WebKit
   shows the keyboard.
