@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test'
+import { readdirSync, readFileSync } from 'node:fs'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -199,14 +200,17 @@ describe('a build that waits', () => {
     expect(waited).toBeWithin(1400, 5000)
     expect(cleared).toBe(true)
     expect(await Bun.file(`${file}.exit`).exists()).toBe(false)
-    /* Whoever it has started belongs to its group. */
-    const isGone = () => {
-      try {
-        return !process.kill(-started.pid!, 0)
-      } catch {
-        return true
-      }
-    }
+    /* Whoever it has started belongs to its group. One that is dead and not yet buried is gone too: in a container nobody may bury it. */
+    const isGone = () =>
+      !readdirSync('/proc').some((pid) => {
+        try {
+          const stat = readFileSync(`/proc/${pid}/stat`, 'utf8')
+          const [state, , group] = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+          return group === String(started.pid) && state !== 'Z'
+        } catch {
+          return false
+        }
+      })
     for (let attempt = 0; !isGone() && attempt < 100; attempt += 1) await Bun.sleep(50)
     expect(isGone()).toBe(true)
   }, 20_000)
