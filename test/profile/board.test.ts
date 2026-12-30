@@ -46,8 +46,10 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   })
   afterAll(() => browser.close())
   afterEach(async () => {
+    /* What the closing itself cuts off is no failure of the page. */
+    const met = [...failures]
     await context.close()
-    expect(failures).toEqual([])
+    expect(met).toEqual([])
   })
 
   interface Open {
