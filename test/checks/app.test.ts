@@ -54,7 +54,7 @@ test('тик расписания: событие с ключом строки �
       select output from pgboss.job where id = ${id} and state = 'completed'`
     return job?.output
   })
-  const unanswered = { 'orders.email': 'отказ базы 22P02' }
+  const unanswered = { 'orders.email': 'invalid input syntax for type integer: "[Filtered]"' }
   expect(output).toEqual({ asked: 3, found: { 'orders.empty': 1 }, unanswered })
 
   const events: SentryEvent[] = []
@@ -71,7 +71,7 @@ test('тик расписания: событие с ключом строки �
   expect(await post(b, 'run')).toEqual({ asked: 3, found: { 'orders.empty': 1 }, unanswered })
   expect(about(sentry.takeEvents(), 'orders.empty')).toEqual([])
 
-  expect(sentry.envelopes.slice(seen).join('\n')).toContain('отказ базы 22P02')
+  expect(sentry.envelopes.slice(seen).join('\n')).toContain('invalid input syntax for type integer')
   for (const text of [sentry.envelopes.slice(seen).join('\n'), a.output(), b.output()]) {
     expect(text).not.toContain('buyer-7@example.com')
   }

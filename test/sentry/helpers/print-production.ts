@@ -1,5 +1,6 @@
 /* What the logger writes to the container log: one record, one line. Run by logger.test.ts, with NODE_ENV=production. */
 import { createLogger } from '../../../src/sentry/runtime/logger.ts'
+import { installLineConsole } from '../../../src/sentry/runtime/utils/line-console.ts'
 import { BOT_URL } from './secrets.ts'
 
 const logger = createLogger('jobs')
@@ -21,3 +22,6 @@ logger.info(
   },
 )
 logger.debug('в проде молчит')
+
+installLineConsole()
+console.error('не записано: %s', Object.assign(new Error('invalid value "a\nb" for "Mon"'), { code: '22007' }))

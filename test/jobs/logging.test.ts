@@ -87,6 +87,14 @@ describe('события шины', () => {
     ])
   })
 
+  it('a value Postgres quotes in its refusal is not told', () => {
+    const boss = busWithLogging()
+
+    boss.emit('error', { message: 'value "375290000001" is out of range for type integer', code: '22003' })
+
+    expect(logs.of('error').map(({ error }) => error)).toEqual(['value "[Filtered]" is out of range for type integer'])
+  })
+
   it('длинный текст режется, но различаются ошибки по полному', () => {
     const boss = busWithLogging()
 

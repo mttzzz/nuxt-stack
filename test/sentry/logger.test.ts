@@ -1,13 +1,24 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { join } from 'node:path'
 
-import { captureConsoleIntegration, consoleIntegration, linkedErrorsIntegration } from '@sentry/bun'
+import { captureConsoleIntegration, captureException, consoleIntegration, linkedErrorsIntegration } from '@sentry/bun'
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/postgres-js'
 
-import { createPostgresClient } from '../../src/postgres/index.ts'
+import { createPostgresClient, rootCauseMessage } from '../../src/postgres/index.ts'
 import { createLogger } from '../../src/sentry/runtime/logger.ts'
 import { buildServerSentryOptions } from '../../src/sentry/runtime/utils/server-options.ts'
+import { printableLine } from '../../src/sentry/runtime/utils/server-text.ts'
+import {
+  closeDrivers,
+  drivers,
+  HARD_VALUES,
+  MARK,
+  prepareDrivers,
+  REFUSALS,
+  refusalOf,
+  repeated,
+} from '../postgres/refusals.ts'
 import { startSdk, titlesOf } from './helpers/sdk.ts'
 import { BOT, BOT_URL, PRIVATE_TEXT } from './helpers/secrets.ts'
 
@@ -322,6 +333,87 @@ describe('строка базы в отказе Postgres', () => {
   })
 })
 
+describe.each(drivers)('a value in a refusal of Postgres: %s', (driver) => {
+  beforeAll(prepareDrivers)
+  const rootOf = (error: Error): Error => (error.cause instanceof Error ? error.cause : error)
+
+  /** Everything the log and Sentry are told of an error, in each of the ways people hand it over. */
+  async function toldOf(error: Error): Promise<{ events: string[]; lines: string[] }> {
+    const wrapped = new Error(`не записано: ${rootOf(error).message}`, { cause: error })
+    const ways: unknown[][] = [
+      [error],
+      [{ error }],
+      [wrapped, { attempt: 2 }],
+      [{ job: { last: [wrapped] } }],
+      [new AggregateError([new Error('чистая'), error], 'обе')],
+      [new Map([['last', error]])],
+      [{ error: Object.assign({}, rootOf(error), { message: rootOf(error).message }) }],
+      [{ body: JSON.stringify({ message: rootOf(error).message }), error }],
+      [rootCauseMessage(error)],
+    ]
+    for (const args of ways) logger.error('запись', ...args)
+    console.error('своя строка', error)
+    captureException(error)
+    const events = (await sdk.take()).map((event) => JSON.stringify(event))
+    const lines = printed.map((line) =>
+      line.map((value) => (typeof value === 'string' ? value : Bun.inspect(value, { depth: 2 }))).join(' '),
+    )
+    /* The spy stands in place of the console, which is wrapped in production. */
+    return {
+      events,
+      lines: [...lines.slice(0, ways.length), ...ways.map((args) => printableLine(['запись', ...args]))],
+    }
+  }
+  test.each(REFUSALS)('%s', async (_name, text, value, told) => {
+    const error = await refusalOf(driver, text, value)
+    expect(Bun.inspect(error)).toContain(repeated(value))
+    const { events, lines } = await toldOf(error)
+
+    expect(events).toHaveLength(9)
+    expect(lines).toHaveLength(18)
+    for (const line of [...events, ...lines]) {
+      expect(line).not.toContain(repeated(value))
+      expect(line.replaceAll('\\', '')).toContain(told)
+    }
+    expect(events[0]).toContain('PostgresError')
+    expect(lines[0]).toContain('PostgresError')
+  })
+
+  /* The rules for texts do not know the second sentence: there the error object alone tells where the value is. */
+  test.each(
+    HARD_VALUES.flatMap(([name, value]): [string, string, string, string][] => [
+      [name, 'select $1::int', value, 'invalid input syntax for type integer: "[Filtered]"'],
+      [name, 'select parse_ident($1::text)', value, 'string is not a valid identifier: "[Filtered]"'],
+    ]),
+  )('a value with %s: %s', async (_name, text, value, told) => {
+    const { events, lines } = await toldOf(await refusalOf(driver, text, value))
+
+    for (const line of [...events, ...lines]) {
+      expect(line).not.toContain(MARK)
+      expect(line.replaceAll('\\', '')).toContain(told)
+    }
+  })
+
+  test('an error nobody has caught', async () => {
+    captureException(await refusalOf(driver, 'select parse_ident($1::text)', `${MARK} "${driver}"`))
+    const events = JSON.stringify(await sdk.take())
+
+    expect(events).toContain('PostgresError')
+    expect(events).toContain(JSON.stringify('string is not a valid identifier: "[Filtered]"'))
+    expect(events).not.toContain(MARK)
+  })
+
+  test('nothing to hide: the console gets the error itself', async () => {
+    const error = await refusalOf(driver, 'select 1 / length($1::text)', '')
+    const own = Object.assign(new Error('division by zero'), { code: '22012' })
+    logger.info('рядом', own)
+
+    expect(printed[0]?.[3]).toBe(own)
+    expect(printableLine([error])).toContain('division by zero')
+  })
+})
+afterAll(closeDrivers)
+
 describe('строка журнала без токена и query', () => {
   const message = `[POST] ${JSON.stringify(BOT_URL)}: <no response> Unable to connect`
   const loop = failed()
@@ -432,7 +524,9 @@ describe('журнал контейнера в проде', () => {
     const problems = errors.trimEnd().split('\n')
 
     expect(info).toHaveLength(2)
-    expect(problems).toHaveLength(3)
+    expect(problems).toHaveLength(4)
+    /* The substitution would leave a finished string, where the end of the value cannot be told. */
+    expect(problems.pop()).toMatch(/^не записано: %s .*invalid value "\[Filtered\]"\\n code: "22007"/u)
     expect(info[0]).toBe(String.raw`[jobs] поля { a: 1, b: { c: 2 }, list: [ 1, 2 ], text: "две\nстроки" } и 100%% %s`)
     expect(info[1]).toContain('/bot[Filtered]/sendMessage')
     expect(info[1]).not.toMatch(new RegExp(`${BOT}|chat_id|${PRIVATE_TEXT}`, 'u'))

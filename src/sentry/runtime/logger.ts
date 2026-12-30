@@ -3,7 +3,8 @@ import { consoleSandbox } from '@sentry/core'
 
 import { nativeConsole } from './utils/line-console.ts'
 import { siteOf } from './utils/log-call.ts'
-import { type LogMethod, type ReportingSdk, reportProblem } from './utils/logger-report.ts'
+import { type LoggedProblem, type LogMethod, type ReportingSdk, reportProblem } from './utils/logger-report.ts'
+import { hiddenIn, withoutHidden } from './utils/refused-values.ts'
 import { printable, printableLine } from './utils/server-text.ts'
 
 export { createLogThrottle } from './utils/log-throttle.ts'
@@ -31,6 +32,15 @@ function print(method: keyof Logger, tag: string, message: string, args: unknown
   })
 }
 
+function report(problem: LoggedProblem, caller: LogMethod): void {
+  reportProblem(
+    sdk,
+    problem,
+    () => siteOf(caller),
+    (cause) => withoutHidden(cause, hiddenIn(problem.args)),
+  )
+}
+
 export function createLogger(tag: string): Logger {
   const existing = loggers.get(tag)
   if (existing !== undefined) return existing
@@ -46,11 +56,11 @@ export function createLogger(tag: string): Logger {
       }
     },
     warn(message, ...args) {
-      reportProblem(sdk, { level: 'warning', tag, message, args }, () => siteOf(logger.warn))
+      report({ level: 'warning', tag, message, args }, logger.warn)
       print('warn', tag, message, args)
     },
     error(message, ...args) {
-      reportProblem(sdk, { level: 'error', tag, message, args }, () => siteOf(logger.error))
+      report({ level: 'error', tag, message, args }, logger.error)
       print('error', tag, message, args)
     },
   }

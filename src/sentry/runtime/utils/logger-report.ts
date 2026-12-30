@@ -43,16 +43,18 @@ function titleOf(tag: string, message: string, cause: unknown): string {
 
 /**
  * A breadcrumb and one event per logger call. The breadcrumb is added explicitly: the logger's line goes to the console bypassing the SDK.
- * `siteOf` returns an error whose stack starts at whoever called the logger.
+ * `siteOf` returns an error whose stack starts at whoever called the logger. `clean` is for the cause in the title, before it is clipped.
  */
 export function reportProblem(
   sdk: ReportingSdk,
   { level, tag, message, args }: LoggedProblem,
   siteOf: () => Error,
+  clean = (text: string): string => text,
 ): void {
   if (!sdk.isEnabled()) return
   const error = errorAmong(args)
-  const title = titleOf(tag, message, error === undefined ? causeAmong(args) : error.message)
+  const cause = error === undefined ? causeAmong(args) : error.message
+  const title = titleOf(tag, message, typeof cause === 'string' ? clean(cause) : cause)
   sdk.addBreadcrumb({ category: tag, message: title, level, data: args.length > 0 ? { args } : undefined })
   if (error !== undefined) {
     sdk.captureException(error, { level, tags: { source: tag }, extra: { logger: `[${tag}] ${message}`, args } })

@@ -119,6 +119,61 @@ describe('query запроса наружу', () => {
   })
 })
 
+describe('a value in the words of a refusal by Postgres, without its error', () => {
+  const SYNTAX = 'invalid input syntax for type integer:'
+
+  test.each([
+    ['the words alone', `${SYNTAX} "375290000001"`, `${SYNTAX} "[Filtered]"`],
+    ['a line goes on', `row 5: ${SYNTAX} "x y", attempt 2 (of 3)`, `row 5: ${SYNTAX} "[Filtered]", attempt 2 (of 3)`],
+    ['quotes in the value', `${SYNTAX} "a "b", c" (attempt 2)`, `${SYNTAX} "[Filtered]" (attempt 2)`],
+    ['json in the value', `${SYNTAX} "{"a": 1, "b": "c"}"`, `${SYNTAX} "[Filtered]"`],
+    ['a line break in the value', `${SYNTAX} "a\nb "c" d"`, `${SYNTAX} "[Filtered]"`],
+    ['a stack after it', `${SYNTAX} "a"b"\n    at f ("x")`, `${SYNTAX} "[Filtered]"\n    at f ("x")`],
+    ['cut off', `${SYNTAX} "a "b" c…`, `${SYNTAX} "[Filtered]"`],
+    ['cut off after a quote', `${SYNTAX} "a "bc`, `${SYNTAX} "[Filtered]"`],
+    [
+      'printed in a field',
+      String.raw`{ error: "${SYNTAX} \"a\"b\\\"\" now", name: "x" }`,
+      String.raw`{ error: "${SYNTAX} \"[Filtered]\" now", name: "x" }`,
+    ],
+    [
+      'cut off in a field',
+      String.raw`{ e: "${SYNTAX} \"a b", n: "x" }`,
+      String.raw`{ e: "${SYNTAX} \"[Filtered]\"", n: "x" }`,
+    ],
+    ['range', 'value "3752" is out of range for type integer', 'value "[Filtered]" is out of range for type integer'],
+    ['fraction', '"1e400" is out of range for type real', '"[Filtered]" is out of range for type real'],
+    ['enum', 'invalid input value for enum "Mood": "a"', 'invalid input value for enum "Mood": "[Filtered]"'],
+    ['two values', `${SYNTAX} "a"\n\n${SYNTAX} "b"`, `${SYNTAX} "[Filtered]"\n\n${SYNTAX} "[Filtered]"`],
+    ['day', 'date/time field value out of range: "1999-99-91"', 'date/time field value out of range: "[Filtered]"'],
+    ['format', 'invalid value "a" for "YYYY"', 'invalid value "[Filtered]" for "YYYY"'],
+    ['time zone', 'time zone "a "b"" not recognized', 'time zone "[Filtered]" not recognized'],
+    ['search', 'syntax error in tsquery: "a b"', 'syntax error in tsquery: "[Filtered]"'],
+    [
+      'an error as JSON',
+      JSON.stringify({ detail: 'Token "a" is invalid.', where: 'JSON data, line 1: {"k":a...', n: 1 }),
+      JSON.stringify({ detail: 'Token "[Filtered]" is invalid.', where: 'JSON data, line 1: [Filtered]', n: 1 }),
+    ],
+  ])('%s', (_name, text, expected) => {
+    expect(cleanText(text)).toBe(expected)
+    expect(cleanText(expected)).toBe(expected)
+  })
+
+  test.each([
+    `${SYNTAX} ""`,
+    `${SYNTAX} "undefined", field "age"`,
+    `${SYNTAX} "[object Object]"`,
+    `${SYNTAX} "[Filtered]" in "orders"`,
+    'relation "orders" does not exist',
+    'null value in column "phone" of relation "orders" violates not-null constraint',
+    'duplicate key value violates unique constraint "orders_pkey"',
+    'value "draft" is not allowed for "status"',
+    'token "abc" expired',
+  ])('stays: %s', (text) => {
+    expect(cleanText(text)).toBe(text)
+  })
+})
+
 test('поле path события теряет query, прочие адреса — нет', () => {
   const address = 'https://api.example.com/x?page=2'
   const event = { args: [{ path: address, url: address }, { path: '/data/a?b.txt' }], [`${API}/${BOT}`]: 1 }
