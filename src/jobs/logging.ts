@@ -1,5 +1,6 @@
 import { withScope } from '@sentry/bun'
 
+import { messageOf } from '../postgres/refused-value.ts'
 import { isLockTimeout } from '../postgres/sql-state.ts'
 import { createTransientGate, isTransientPgError } from '../postgres/transient.ts'
 import { createLogger } from '../sentry/runtime/logger.ts'
@@ -32,9 +33,9 @@ const TEXT_MAX_CHARS = 500
 
 /* pg-boss sends a worker failure as a plain object, not an Error. This code is on the error handling path,
    so it does not throw itself. */
-function messageOf(value: unknown): string {
+function textOf(value: unknown): string {
   try {
-    return String(typeof value === 'object' && value !== null && 'message' in value ? value.message : value)
+    return typeof value === 'object' && value !== null && 'message' in value ? messageOf(value) : String(value)
   } catch {
     return Object.prototype.toString.call(value)
   }
@@ -51,7 +52,7 @@ export function createStartFailureReporter(what: string): (error: unknown, attem
   /* A broken start (foreign schema, wrong password) does not fix itself: we remind about it at most once every ten minutes. */
   const throttle = createLogThrottle(10 * 60_000)
   return (error, attempt, retryInMs) => {
-    const text = messageOf(error)
+    const text = textOf(error)
     const fields = { attempt, retryInMs, error: text.slice(0, TEXT_MAX_CHARS) }
     const isPassing = isTransientPgError(error) || isLockTimeout(error)
     if (isPassing) failingSince ??= Date.now()
@@ -72,7 +73,7 @@ export function attachBusLogging(boss: BusEvents): void {
   const isQuiet = createTransientGate()
   const throttle = createLogThrottle(5 * 60_000)
   boss.on('error', (error) => {
-    const text = messageOf(error)
+    const text = textOf(error)
     const quiet = isTransientPgError(error) && isQuiet()
     /* The quiet line has its own key: otherwise it would take the slot of the `error` record that is due at the 60th second. */
     const suppressed = throttle(`${quiet ? 'quiet' : 'error'}:${text}`)

@@ -11,6 +11,7 @@ import {
   rootCauseMessage,
 } from '../../src/postgres/index.ts'
 import { isUnstorableText } from '../../src/postgres/sql-state.ts'
+import { closeDrivers, drivers, HARD_VALUES, prepareDrivers, REFUSALS, refusalOf } from './refusals.ts'
 
 /* The errors are real, from the lane's Postgres via Drizzle: they, not the test, decide the wrapper's shape and where the code sits. */
 
@@ -89,3 +90,36 @@ describe('ошибки Postgres сквозь Drizzle', () => {
     ])
   })
 })
+
+describe.each(drivers)('a value in a refusal of Postgres: %s', (driver) => {
+  const messageFor = async (text: string, value: string) =>
+    rootCauseMessage(wrapped(await refusalOf(driver, text, value)))
+
+  test.each(REFUSALS)('%s: the sentence stays without the value', async (_name, text, value, told) => {
+    expect(await messageFor(text, value)).toBe(told)
+  })
+
+  test.each(HARD_VALUES)('a value with %s', async (_name, value) => {
+    expect(await messageFor('select $1::int', value)).toBe('invalid input syntax for type integer: "[Filtered]"')
+  })
+
+  test.each(['', 'undefined', 'null', 'true', 'false', 'NaN', '[object Object]'])(
+    'what stands for no value is the cause itself: «%s»',
+    async (value) => {
+      expect(await messageFor('select $1::text::uuid', value)).toBe(`invalid input syntax for type uuid: "${value}"`)
+    },
+  )
+
+  test.each([
+    [`select 1 from "Missing" where 'a' = $1`, 'relation "Missing" does not exist'],
+    [`select "no" from (select 1 as "yes") as t where $1 = ''`, 'column "no" does not exist'],
+    [`select 1 / length($1::text)`, 'division by zero'],
+    [`select 'x' ~ ($1::text || '(')`, 'invalid regular expression: parentheses () not balanced'],
+    ['select "a" "b" "c" $1', 'syntax error at or near ""c""'],
+  ])('a message without a value is the same to the byte: %s', async (text, message) => {
+    expect(await messageFor(text, '')).toBe(message)
+  })
+})
+
+beforeAll(prepareDrivers)
+afterAll(closeDrivers)

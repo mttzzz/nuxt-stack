@@ -1,5 +1,6 @@
 import { defineTask } from 'nitro/task'
 
+import { messageOf } from '../../postgres/refused-value.ts'
 import { type Logger, createLogger } from './logger.ts'
 
 export interface SentryTaskMeta {
@@ -27,7 +28,7 @@ export function defineSentryTask<R extends Record<string, unknown>>({
         return { result: 'success', ...(await run({ logger })) }
       } catch (error) {
         logger.error(`Task ${name} failed`, error)
-        return { result: 'error', message: error instanceof Error ? error.message : String(error) }
+        return { result: 'error', message: error instanceof Error ? messageOf(error) : String(error) }
       }
     },
   })

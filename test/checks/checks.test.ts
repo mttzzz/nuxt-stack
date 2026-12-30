@@ -139,7 +139,7 @@ describe.each(['postgres.js', 'Bun.SQL'] as const)('драйвер %s', (driver)
     const find = sql`select id from checks_orders where email::int > 0`
     const { events, report } = await night({ people: { says: 'люди', find } })
 
-    expect(report.unanswered.people).toBe('отказ базы 22P02')
+    expect(report.unanswered.people).toBe('invalid input syntax for type integer: "[Filtered]"')
     expect(JSON.stringify([events, journal])).not.toContain('example.com')
   })
 })

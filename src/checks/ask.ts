@@ -48,9 +48,9 @@ const MAX_ROWS = 10_000
 /* An email address, a phone number with a plus and a first and last name do not pass: what was selected is not a key. */
 const KEY = /^[\p{L}\p{N}_.:/#-]{1,200}$/u
 
-/* A Postgres error quotes row values (`invalid input syntax for type integer: "…"`), and they do not belong in an event. Free of them are
-   errors about the query itself: syntax and names, a write in read-only mode, deadline and resources. */
-const FREE_OF_DATA = /^(?:0A|25|42|53|54|57)/u
+/* The text of a refusal may quote a row (a function of the project raises it so), and that does not belong in an event. Free of rows are errors
+   about the query itself: syntax and names, a write in read-only mode, deadline and resources. Of class 22 `rootCauseMessage` cuts the value. */
+const FREE_OF_DATA = /^(?:0A|22|25|42|53|54|57)/u
 const SQL_STATE = /^[0-9A-Z]{5}$/u
 
 /* postgres.js has it in `code`, Bun.SQL in `errno`. */

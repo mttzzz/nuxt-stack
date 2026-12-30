@@ -1,6 +1,7 @@
 import { format } from 'node:util'
 
 import { attempt } from './log-call.ts'
+import { hiddenIn } from './refused-values.ts'
 import { cleanText, printableLine } from './server-text.ts'
 
 /* The marker is shared via `Symbol.for`: the Sentry entry and the application are different build entries,
@@ -10,11 +11,12 @@ const METHODS = ['debug', 'info', 'log', 'warn', 'error'] as const
 type Method = (typeof METHODS)[number]
 type Print = (...values: unknown[]) => void
 
-/* The console does the substitutions (`%s`) itself, but here it receives an already finished string. */
+/* The console does the substitutions (`%s`) itself, but here it receives an already finished string. A refusal by Postgres is left as it is, `%s`
+   and all: a finished string could no longer be cleaned by the error's own words. */
 function lineOf(values: readonly unknown[]): string {
   const [first, ...rest] = values
   const text =
-    typeof first === 'string' && rest.length > 0 && first.includes('%')
+    typeof first === 'string' && rest.length > 0 && first.includes('%') && hiddenIn(rest).length === 0
       ? attempt(() => format(first, ...rest))
       : undefined
   return printableLine(text === undefined ? values : [cleanText(text)])

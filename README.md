@@ -160,7 +160,8 @@ Errors only: no tracing, no replay, no Crons. In dev and on `localhost` the SDK 
 - Secrets are cut out of events and of the production log, whoever writes them: the Telegram bot token (`bot<число>:…`), the Mini App launch string
   (`tgWebAppData`), the `initData` and Telegram Login signature, the query of outgoing requests in `fetch` and `$fetch` errors, keys in any URL, a password in a URL
   (`postgresql://user:пароль@…`), the values of the fields `token`, `password`, `secret`, `authorization`, `cookie`, `apiKey`, `otp` and compound ones
-  (`accessToken`), the database row in a Postgres refusal (`Failing row contains (…)`, `Key (email)=(…)`). The browser does not send the URL fragment at all.
+  (`accessToken`), the database row in a Postgres refusal (`Failing row contains (…)`, `Key (email)=(…)`) and the value it quotes
+  (`invalid input syntax for type integer: "[Filtered]"`; the `detail` and `where` of such an error are cut whole). The browser does not send the URL fragment at all.
 - A secret under a different name cannot be recognized: do not write it to the log.
 
 ```ts
@@ -469,7 +470,8 @@ import { createRedisClient } from '@mttzzz/nuxt-stack/redis'
 - `createPostgresClient` is ready for PgBouncer: no prepared statements and a deadline on every query. A text that drizzle (or `client.unsafe`) sends goes in one round
   trip from the second time on, one at a time on each connection (more of them at once wait in the pool, `max` is how many go together); one with a JS array, a bare `Date` or a string that is itself JSON (`'12.50'`, `'{…}'`) among its values takes two, as does a tagged
   statement of the client. Error classification is there too:
-  `isUniqueViolation`, `isForeignKeyViolation`, `isDatabaseQueryFailure`, `isTransientPgError`, `rootCauseMessage`. `createTransientGate`
+  `isUniqueViolation`, `isForeignKeyViolation`, `isDatabaseQueryFailure`, `isTransientPgError`, `rootCauseMessage` (without the value Postgres quotes in
+  errors of class 22: it may go into a log, a table or an answer). `createTransientGate`
   says whether to stay silent about a drop: for the first minute, yes; a planned switchover of the pooler or master passes on its own.
 - `createRedisClient(role, options)` logs a drop as one line and raises an alarm if there is no connection for a minute. It notices within 5 seconds a node that went silent without
   closing the connection; within 8 a command fails, even if new connections are silent too. For commands that wait

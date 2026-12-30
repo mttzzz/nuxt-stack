@@ -16,12 +16,13 @@ import {
   processSessionIntegration,
   requestDataIntegration,
 } from '@sentry/bun'
-import type { Event, EventHint, Integration } from '@sentry/core'
+import type { ErrorEvent, Event, EventHint, Integration } from '@sentry/core'
 
 import { cleanStrings } from '../../privacy.ts'
 import { DATA_COLLECTION } from './data-collection.ts'
 import { isDeliberateRefusal, isUnhandledHttpError, thrownValue } from './http-error.ts'
 import { withReadableTitle } from './readable-title.ts'
+import { hiddenIn, withoutHidden } from './refused-values.ts'
 import { cleanText } from './server-text.ts'
 
 /* Options for the server-side `Sentry.init`. Integrations are listed by name, SDK defaults are not used:
@@ -40,6 +41,23 @@ function isEchoOfHook(event: Event, { originalException }: EventHint): boolean {
   return isUnhandledHttpError(originalException)
     ? thrownValue(originalException) != null
     : isDeliberateRefusal(originalException)
+}
+
+/* The SDK clips the message of a breadcrumb to this length right after `beforeBreadcrumb`, and a value cut in two could not be found. */
+const BREADCRUMB_MAX_CHARS = 2048
+
+/* In fields and breadcrumbs an error is a plain object by now, with the same names. */
+function withoutSecrets(event: ErrorEvent, { originalException }: EventHint): ErrorEvent {
+  const hidden = hiddenIn([originalException, event.extra, event.contexts, event.breadcrumbs])
+  /* A `stack` begins with the message, and lines of somebody's stack inside the value have become frames of ours. */
+  const stacks = hidden.map(([secret]) => secret).filter((secret) => /^\s*at /mu.test(secret))
+  for (const { stacktrace } of stacks.length === 0 ? [] : (event.exception?.values ?? [])) {
+    if (stacktrace?.frames === undefined) continue
+    stacktrace.frames = stacktrace.frames.filter(
+      ({ filename, function: name }) => !stacks.some((stack) => stack.includes(filename ?? name ?? '')),
+    )
+  }
+  return cleanStrings(withReadableTitle(event), (text, field) => cleanText(withoutHidden(text, hidden), field))
 }
 
 export function buildServerSentryOptions({
@@ -77,8 +95,10 @@ export function buildServerSentryOptions({
     /* An outgoing request via node:http. The SDK hides only keys in its query, but not personal data. */
     beforeBreadcrumb: (breadcrumb) => {
       if (breadcrumb.category === 'http') delete breadcrumb.data?.['url.query']
+      const { message = '', data } = breadcrumb
+      if (message.length > BREADCRUMB_MAX_CHARS) breadcrumb.message = withoutHidden(message, hiddenIn(data))
       return breadcrumb
     },
-    beforeSend: (event, hint) => (isEchoOfHook(event, hint) ? null : cleanStrings(withReadableTitle(event), cleanText)),
+    beforeSend: (event, hint) => (isEchoOfHook(event, hint) ? null : withoutSecrets(event, hint)),
   }
 }
