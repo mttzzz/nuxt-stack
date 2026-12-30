@@ -112,12 +112,18 @@ language plpgsql set timezone to 'UTC' as $$
 declare
   change nuxt_stack_access.changes;
   columns text;
+  gone bigint;
 begin
   perform set_config('session_replication_role', 'replica', true);
-  for change in select * from nuxt_stack_access.changes where id > kept order by id desc loop
+  /* What a request does after its answer may come in the middle: the last change is looked for anew every time. */
+  loop
+    select * into change from nuxt_stack_access.changes where id > kept order by id desc limit 1;
+    exit when not found;
     if change.after is not null then
       execute format('delete from %1$s where ctid = (select ctid from %1$s changed where changed::text = $1 limit 1)', change.relation)
       using change.after;
+      get diagnostics gone = row_count;
+      continue when gone = 0 and exists (select from nuxt_stack_access.changes where id > change.id);
     end if;
     if change.before is not null then
       select string_agg(quote_ident(attname), ', ') into columns from pg_attribute
@@ -126,9 +132,9 @@ begin
         'insert into %1$s (%2$s) overriding system value select %2$s from (select ($1::%1$s).*) old', change.relation, columns
       ) using change.before;
     end if;
+    delete from nuxt_stack_access.changes where id = change.id;
     return next change;
   end loop;
-  delete from nuxt_stack_access.changes where id > kept;
 end $$;
 
 /* Списки приходят JSON-ом в тексте: массив драйвер отдал бы типом первого элемента. */

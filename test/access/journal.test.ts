@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test'
 
 import { type Journal, openJournal } from '../../src/test/access/journal.ts'
 import { openTestDatabase, type TestDatabase } from '../jobs/database.ts'
+import { until } from '../jobs/until.ts'
 
 /* The database is restored byte for byte, whatever a query has done to it: everything else rests on this. */
 
@@ -118,6 +119,32 @@ test.each<[string, string, string[]]>([
   expect(await contents()).toEqual(before)
   expect(await journal.take()).toEqual([])
   await journal.close()
+})
+
+test('a write that lands in the middle of the way back is taken back too', async () => {
+  const before = await contents()
+  await database.client`insert into stamps values (7, 'planted')`
+  const { promise: isWritten, resolve: written } = Promise.withResolvers<void>()
+  const { promise: mayCommit, resolve: commit } = Promise.withResolvers<void>()
+  /* As a message sent after the answer notes what became of it. */
+  const late = database.client.begin(async (tx) => {
+    await tx`update stamps set note = 'late' where id = 7`
+    written()
+    await mayCommit
+  })
+  await isWritten
+  const taken = journal.take()
+  await until('the way back waits for the row', async () => {
+    const [row] = await database.client`
+      select 1 from pg_stat_activity
+      where datname = current_database() and wait_event_type = 'Lock' and query like '%nuxt_stack_access.undo%'`
+    return row ? true : undefined
+  })
+  commit()
+  await late
+  expect((await taken).map(({ table }) => table)).toContain('stamps')
+  expect(await journal.take()).toEqual([])
+  expect(await contents()).toEqual(before)
 })
 
 test("what live messages remember is the server's own, and is not taken back", async () => {

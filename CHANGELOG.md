@@ -14,6 +14,8 @@
 - An issue of a bare `console.warn('text')` or `console.error('text')` without an error may open once more: its stack had four frames of the SDK at the end, they are gone. The others keep their type, text, frames and fingerprint.
 - **Source maps are uploaded in one way.** Without `SENTRY_DEFERRED_UPLOAD_FILE` the same uploader works and the build waits for it, five minutes at most; so `SENTRY_UPLOAD_TARGETS` works in a build inside Docker too. A failure is a warning, never a red build.
 - **The files of the browser carry nothing for the source maps**, 7 to 13 KB a page less, and are the same bytes with `SENTRY_AUTH_TOKEN` and without. The id of a map is made of the file's name, by the uploader and by the tunnel; events of tabs of an older build find their maps as before. A tab of this version answered by a pod of a former one (a rollback, some seconds of the first rollout) leaves its errors without lines of the source: the tunnel of this version is what adds the ids. If the project sets the names of the files itself (`entryFileNames`, `chunkFileNames`), keep `[hash]` in them. The first rollout changes the names of all browser files; `nuxt-stack compare` shows them once as changed, and needs no `SENTRY_AUTH_TOKEN=none` in the build any more.
+- Live data where sockets are blocked: the connection by an HTTP stream or SSE no longer breaks at every ping, some ten seconds apart. Messages came in snatches.
+- `accessTable`: a write that a request makes after its answer (a goodbye to a chat that is noted down) and that lands in the middle of the clean-up is taken back too. It could leave a planted row in the stand's database.
 
 ## 3.33.1
 
