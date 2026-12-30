@@ -336,9 +336,8 @@ export function connectLive({ host, pass, read, message, positions = {} }: LiveO
   const client = new Centrifuge(
     [
       { transport: 'websocket', endpoint: `${socket}/connection/websocket` },
-      // For networks that let no socket through.
+      // For a network that lets no socket through.
       { transport: 'http_stream', endpoint: `${host}/connection/http_stream` },
-      { transport: 'sse', endpoint: `${host}/connection/sse` },
     ],
     {
       emulationEndpoint: `${host}/connection/emulation`,
@@ -428,8 +427,8 @@ in ten seconds carries it, to measure the way.)
 | 3502             | nothing said in time: the page was asleep | the same, at once                                                 |
 | 3504             | over 20 connections of a `user` on a node | the same, in 5–10 min                                             |
 
-**Closed networks.** A proxy that lets no WebSocket through gets `https://live.example.com/connection/http_stream`, then `…/connection/sse`, with their commands
-posted to `…/connection/emulation`: the list in `live.ts`, tried in that order.
+**Closed networks.** A proxy that lets no WebSocket through gets `https://live.example.com/connection/http_stream`, with its commands
+posted to `…/connection/emulation`: the list in `live.ts`, tried in that order. The SDK knows `sse` as well: it puts the pass into the address, where the logs of the way keep it, so it is off.
 
 **One record while it is open:** your backend calls `itemToken` and hands on `{ token, channel }`; then
 `const record = client.newSubscription(channel, { token, getToken })`, `record.on('publication', …)`, `record.subscribe()`, and on leaving

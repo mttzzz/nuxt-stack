@@ -40,7 +40,7 @@
     }
   },
   "http_stream": { "enabled": true },
-  "sse": { "enabled": true },
+  "sse": { "enabled": false },
   "emulation": { "handler_prefix": "/connection/emulation" },
   "channel": {
     "history_meta_ttl": "24h",

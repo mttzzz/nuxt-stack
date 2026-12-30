@@ -690,7 +690,6 @@ export const ROWS: readonly Row[] = [
         queries: [
           [orZero(`sum(centrifugo_client_connections_inflight{${OURS}, transport="websocket"})`), 'WebSocket'],
           [orZero(`sum(centrifugo_client_connections_inflight{${OURS}, transport="http_stream"})`), 'поток HTTP'],
-          [orZero(`sum(centrifugo_client_connections_inflight{${OURS}, transport="sse"})`), 'SSE'],
         ],
       },
       {

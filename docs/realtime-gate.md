@@ -58,7 +58,7 @@ COPY centrifugo.json /centrifugo/config.json
 ## What a portal needs from the cluster
 
 - Its ingress leads `/connection/` of its host to port 8000 of Centrifugo, WebSocket included, and nothing else there. The transports are
-  `/connection/websocket`, `/connection/http_stream`, `/connection/sse`, with `/connection/emulation` for the last two.
+  `/connection/websocket` and `/connection/http_stream`, with `/connection/emulation` for the second.
 - Its origin stands in `CENTRIFUGO_CLIENT_ALLOWED_ORIGINS`.
 - A key of its own: `GATE_KEY_<PORTAL>` in the gate (the hash), `REALTIME_GATE_KEY` in the portal (the key), and `REALTIME_GATE_URL` with the address of the gate
   inside the cluster. The pod of the portal's migrator gets the last two as well: without them `realtimeSchema` stops the rollout.

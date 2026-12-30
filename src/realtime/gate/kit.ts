@@ -43,7 +43,7 @@ export interface KitProcess {
 export interface RealtimeKit {
   /** For a portal's server: `POST <gate>/v1/<call>`. */
   gate: string
-  /** For the tab: `<url>/connection/websocket`, `/connection/http_stream`, `/connection/sse`, `/connection/emulation`. */
+  /** For the tab: `<url>/connection/websocket`, `/connection/http_stream`, `/connection/emulation`. */
   url: string
   /** Of the server API, for a look from aside: `x-api-key: <apiKey>`. */
   api: string

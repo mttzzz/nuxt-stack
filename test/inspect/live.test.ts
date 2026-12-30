@@ -322,16 +322,15 @@ describe('стенд', () => {
     expect(await startGate(join(dir, 'app'), {})).toEqual({})
   })
 
-  test.each(['http_stream', 'sse'])('where the socket does not get through, the stand answers by %s', async (way) => {
+  test('where the socket does not get through, the stand answers by http_stream', async () => {
     const context = await browser.newContext()
     const errors: string[] = []
     try {
       await context.addCookies(['user', 'turned'].map((name) => ({ name, value: 'manager', url: stack.host })))
       const page = await context.newPage()
       page.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
-      if (way === 'sse') await page.route('**/connection/http_stream', (route) => route.abort())
       await page.routeWebSocket('**/connection/websocket', (socket) => socket.close())
-      const joined = page.waitForRequest((request) => new URL(request.url()).pathname === `/connection/${way}`)
+      const joined = page.waitForRequest((request) => new URL(request.url()).pathname === '/connection/http_stream')
       await page.goto(`${stack.host}/`)
       const response = await (await joined).response()
       expect([response?.status(), response?.headers()['content-type']]).toEqual([

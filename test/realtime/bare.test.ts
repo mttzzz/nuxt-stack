@@ -345,11 +345,9 @@ describe('a page of another origin', () => {
   test.each<[name: string, user: string, blocked: string[]]>([
     ['websocket', 'socket', []],
     ['http_stream', 'stream', ['websocket']],
-    ['sse', 'events', ['websocket', 'http_stream']],
   ])('%s: hears its circles and an open record', async (transport, user, blocked) => {
     const own = await context()
     if (blocked.includes('websocket')) await own.addInitScript('window.WebSocket = undefined')
-    if (blocked.includes('http_stream')) await own.route('**/connection/http_stream', (route) => route.abort())
     const asked: string[] = []
     own.on('request', (request) => asked.push(new URL(request.url()).pathname))
     own.on('page', (page) => page.on('websocket', (socket) => asked.push(new URL(socket.url()).pathname)))

@@ -39,7 +39,7 @@ test('every query asks for a metric that is there, by labels and words it has', 
     const lines = `${gate.text}\n${centrifugo.text}\n${metrics.text([], true)}`.split('\n')
     /* Seen only when it happens: the words of the gate's own code. */
     const rare =
-      /^realtime_gate_(?:lost|folded)_total$|reason="(?:rate|memory|size|pair|path|streams)"|transport="(?:sse|http_stream)"|kind="(?:item|stream)"/u
+      /^realtime_gate_(?:lost|folded)_total$|reason="(?:rate|memory|size|pair|path|streams)"|transport="http_stream"|kind="(?:item|stream)"/u
     const missing = new Set<string>()
     for (const query of queries) {
       /* A counter appears together with its first value, and `increase` does not count that one. */

@@ -174,12 +174,6 @@ function listening(heard: () => void): Partial<Options> {
         this.addEventListener('message', heard)
       }
     },
-    eventsource: class extends EventSource {
-      constructor(url: string | URL, init?: EventSourceInit) {
-        super(url, init)
-        this.addEventListener('message', heard)
-      }
-    },
     async fetch(...args: Parameters<typeof fetch>) {
       const response = await fetch(...args)
       /* The answer to a pong, which goes by a request of its own. From the network Chromium gives it a body, and no `Response` with this status may
@@ -259,10 +253,10 @@ export function createConnection(
   let isBegun = false
   let connectMs = 0
   const client = new Centrifuge(
+    /* Not `sse`, which the SDK has as well: it puts the pass into the address, and addresses are kept in logs. */
     [
       { transport: 'websocket', endpoint: `${http.replace(/^http/u, 'ws')}/websocket` },
       { transport: 'http_stream', endpoint: `${http}/http_stream` },
-      { transport: 'sse', endpoint: `${http}/sse` },
     ],
     {
       emulationEndpoint: `${http}/emulation`,

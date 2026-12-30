@@ -51,7 +51,7 @@ export const TABLE = {
     help: 'Connections of tabs, by what ended the former one.',
     labels: [
       ['reason', ['first', 'network', 'silence', 'return', 'rollout', 'rights', 'server']],
-      ['transport', ['websocket', 'http_stream', 'sse']],
+      ['transport', ['websocket', 'http_stream']],
     ],
     most: 100,
   },

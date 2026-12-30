@@ -712,7 +712,7 @@ names the row, `['claims', id]`, is read again on joining, since the circle keep
 - `provideRealtime` stands on every page and weighs 1.4 KB there. All the rest, the SDK (`centrifuge`) with it, is one file that comes when the page has the answers it has asked
   for and the tab is idle, three seconds after the first screen at the latest, and only for a signed-in person: usually half a second after the opening, and no weight of the first
   screen; a guest never gets it. What the page has read by then is known to it. If it does not come (a rollout, a lost network), the page lives by its own rules, one's own writes
-  are read again all the same, and it is asked for again every half a minute. A WebSocket, or `http_stream` or `sse` where the network lets no socket through.
+  are read again all the same, and it is asked for again every half a minute. A WebSocket, or `http_stream` where the network lets no socket through.
   It pings every 15 s; 20 s of silence, or a return after a sleep or to another network, is checked, and what was missed comes by itself. A connection closed for
   good goes to Sentry once and is tried again when the person comes back, five minutes later at the earliest. Also: `useRealtimeClient()`, `reviveRealtime()`
   (never `setToken('')`), `realtimeSteps()`, and `provideRealtime(handlers, { url })` for a page of another host.

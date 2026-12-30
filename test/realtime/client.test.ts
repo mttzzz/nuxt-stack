@@ -552,7 +552,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await nextSecond()
       const before = stand.network.connects.length
       const { token } = stand.network.connects.at(-1)!
-      stand.network.blocked = new Set(['websocket', 'http_stream', 'sse'])
+      stand.network.blocked = new Set(['websocket', 'http_stream'])
       stand.cut()
       await tab.turns('dialing')
       /* The timer of renewal stood still with the computer. */
@@ -586,7 +586,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       const tab = await open({ prepare: (page) => page.clock.install() })
       await nextSecond()
       const { token } = stand.network.connects.at(-1)!
-      stand.network.blocked = new Set(['websocket', 'http_stream', 'sse'])
+      stand.network.blocked = new Set(['websocket', 'http_stream'])
       stand.cut()
       await tab.turns('dialing')
       const [before, from] = [stand.network.connects.length, stand.network.asked.length]
@@ -797,11 +797,9 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   })
 
   describe('a bad network', () => {
-    test.each([
-      ['sockets', ['websocket'], '/connection/http_stream'],
-      ['sockets and streams', ['websocket', 'http_stream'], '/connection/sse'],
-    ])('%s do not get through: the next way is taken, and it hears', async (_name, blocked, path) => {
-      stand.network.blocked = new Set(blocked)
+    test('sockets do not get through: the next way is taken, and it hears', async () => {
+      const path = '/connection/http_stream'
+      stand.network.blocked = new Set(['websocket'])
       const from = stand.network.asked.length
       const tab = await open()
       expect(stand.network.asked.slice(from)).toContain(path)
@@ -812,6 +810,21 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(stand.network.asked.slice(from).filter((asked) => asked === path)).toEqual([path])
       expect(stand.network.asked.slice(from)).toContain('/connection/emulation')
       expect(await hears()).toEqual(['claims'])
+      await tab.page.goto('about:blank')
+    })
+
+    test('nothing gets through: no way is tried that puts the pass into an address', async () => {
+      stand.network.blocked = new Set(['websocket', 'http_stream'])
+      const from = stand.network.asked.length
+      const tab = await open({ isOn: false })
+      const tried = () => new Set(stand.network.asked.slice(from).filter((path) => path.startsWith('/connection/')))
+      /* Around the whole list and back at its beginning. */
+      await until(
+        () => stand.network.asked.slice(from).filter((path) => path === '/connection/websocket').length > 1,
+        'второй круг',
+        20_000,
+      )
+      expect(tried()).toEqual(new Set(['/connection/websocket', '/connection/http_stream']))
       await tab.page.goto('about:blank')
     })
 
@@ -885,7 +898,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     test('the network is back after the page has stopped waiting for it: nothing is read twice', async () => {
       const tab = await open()
       /* Offline as played in WebKit lets sockets through. */
-      stand.network.blocked = new Set(['websocket', 'http_stream', 'sse'])
+      stand.network.blocked = new Set(['websocket', 'http_stream'])
       await tab.context.setOffline(true)
       stand.cut()
       await tab.turns('dialing')
@@ -1242,7 +1255,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
     test('a break whose history is lost, with the pass of before', async () => {
       const tab = await watched()
-      stand.network.blocked = new Set(['websocket', 'http_stream', 'sse'])
+      stand.network.blocked = new Set(['websocket', 'http_stream'])
       stand.cut()
       await tab.turns('dialing')
       await tab.grant()
@@ -1268,7 +1281,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await states(tab)).toEqual(['off', 'live'])
 
       const cutAt = Date.now()
-      stand.network.blocked = new Set(['websocket', 'http_stream', 'sse'])
+      stand.network.blocked = new Set(['websocket', 'http_stream'])
       stand.cut()
       await until(async () => (await states(tab)).at(-1) === 'behind', 'экран отстал')
       const since = await probe(tab.page, ({ state }) => state().since)
@@ -1387,7 +1400,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       const tab = await open()
       await reports(tab)
       stand.network.passStatus = 503
-      stand.network.blocked = new Set(['websocket', 'http_stream', 'sse'])
+      stand.network.blocked = new Set(['websocket', 'http_stream'])
       stand.cut()
       await until(async () => (await probe(tab.page, ({ state }) => state().is)) === 'behind', 'отстала')
       stand.network.blocked = new Set()

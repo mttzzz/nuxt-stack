@@ -95,8 +95,7 @@ const REASONS: Readonly<Record<string, LabelsOf<'connects'>[0]>> = {
     ].map((why) => [why, 'return' as const]),
   ),
 }
-const isTransport = (why: string): why is LabelsOf<'connects'>[1] =>
-  why === 'websocket' || why === 'http_stream' || why === 'sse'
+const isTransport = (why: string): why is LabelsOf<'connects'>[1] => why === 'websocket' || why === 'http_stream'
 
 function note(next: Step): void {
   steps.push(next)
