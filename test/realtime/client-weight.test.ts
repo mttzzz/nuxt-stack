@@ -12,8 +12,10 @@ setDefaultTimeout(120_000)
 
 /* Of the machinery, `src/realtime/client/ring.ts`, and of the SDK. */
 const LATER = ['nuxt-stack:rang:', 'unsubscribe called']
-/* Of brotli. The guard against files that did not come (`importQuietly`) is a part of it. */
-const BUDGET = 1600
+/* Of brotli. The guard against files that did not come (`importQuietly`) is a part of it.
+   Some 1,600 today; the compression of one large file moves the difference by a hundred bytes or two for any line elsewhere. The
+   machinery is five times this. */
+const BUDGET = 2000
 
 let browser: Browser
 let stands: Record<'live' | 'plain', Stand>
