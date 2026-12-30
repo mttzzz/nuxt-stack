@@ -48,6 +48,8 @@ const pods: { changes: Changes; client: postgres.Sql }[] = []
 let doomed: Bun.Subprocess<'ignore', 'pipe', 'inherit'> | undefined
 let told: ChangesMessage[] = []
 let queries = 0
+/* Of all pods, one after another. */
+const kinds: ('short' | 'whole')[] = []
 
 type Publish = (messages: readonly ChangesMessage[]) => Promise<readonly Fate[]>
 const take: Publish = async (messages) => {
@@ -62,8 +64,9 @@ function pod(publish: Publish | null = take, list: Tables = tables, before?: () 
     max: 3,
     prepare: false,
     onnotice: () => {},
-    debug: () => {
+    debug: (_, query) => {
       queries += 1
+      kinds.push(query.includes('json_agg') ? 'whole' : 'short')
     },
   })
   const db = drizzle({ client })
@@ -553,6 +556,69 @@ describe('the pod itself', () => {
     queries = 0
     await Bun.sleep(1000)
     expect(queries).toBeLessThanOrEqual(5)
+  })
+
+  test('in a silence it asks the short question, with a transaction of a neighbour open too, and the whole one when there is something', async () => {
+    const isFree = Promise.withResolvers<void>()
+    const open = Promise.withResolvers<void>()
+    const foreign = neighbour.client.begin(async (tx) => {
+      await tx`select pg_current_xact_id()`
+      open.resolve()
+      await isFree.promise
+    })
+    await open.promise
+    try {
+      const heard: (readonly string[] | undefined)[] = []
+      pod().onRows('claims', (ids) => heard.push(ids))
+      await other`insert into claims (id, partner_id) values (1, 1)`
+      await hears(1)
+      await Bun.sleep(600)
+      kinds.length = 0
+      await Bun.sleep(1500)
+      expect(kinds.length).toBeWithin(4, 8)
+      expect(new Set(kinds)).toEqual(new Set(['short']))
+      await other`insert into claims (id, partner_id) values (2, 1)`
+      await hears(2)
+      expect(kinds).toContain('whole')
+      await until('it is heard', async () => (heard.at(-1)?.join() === '2' ? true : undefined))
+    } finally {
+      isFree.resolve()
+      await foreign
+    }
+  })
+
+  test('a write that was open while the pod found nothing is told when it is committed', async () => {
+    pod()
+    await Bun.sleep(400)
+    await other.begin(async (tx) => {
+      await tx`insert into claims (id, partner_id) values (3, 1)`
+      await Bun.sleep(900)
+    })
+    await hears(1)
+    expect(idsTold()).toEqual(['3'])
+  })
+
+  test('a look that failed may have met another server: the next one is whole; so is the first of a new listener', async () => {
+    let isDown = false
+    const changes = pod(take, tables, () => (isDown ? Promise.reject(new Error('gone')) : Promise.resolve()))
+    await Bun.sleep(600)
+    kinds.length = 0
+    changes.onRows('claims', () => {})
+    await changes.caughtUp()
+    expect(kinds).toContain('whole')
+    await Bun.sleep(600)
+    isDown = true
+    await Bun.sleep(300)
+    kinds.length = 0
+    isDown = false
+    await until('a look', async () => kinds.length > 0 || undefined)
+    expect(kinds[0]).toBe('whole')
+    await Bun.sleep(600)
+    kinds.length = 0
+    /* The process stood still, a frozen container say. */
+    Bun.sleepSync(1200)
+    await until('a look', async () => kinds.length > 0 || undefined)
+    expect(kinds[0]).toBe('whole')
   })
 
   test('`onRows`: every pod hears of the ids, at the start of "any row", also when the gate is silent', async () => {

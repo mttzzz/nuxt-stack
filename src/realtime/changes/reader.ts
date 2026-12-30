@@ -30,6 +30,8 @@ import { TRIGGERS } from './triggers.ts'
    whatever was not finished then is told as soon as it is. */
 
 const POLL_MS = 250
+/* A failover does not pass between two looks this close: longer than that and the pod asks anew which server it is. */
+const GLANCE_MS = 1_000
 /* The changes of a stream of writes gather this long; the first one after a silence does not wait. */
 const PACE_MS = 100
 /* Another pod is telling, and what woke this one may have come too late for it. */
@@ -125,6 +127,14 @@ const priceOf = (messages: readonly ChangesMessage[]): number =>
 const isAhead = (cursor: ReturnType<typeof sql>) =>
   sql`coalesce(pg_snapshot_xmax(${cursor}) > pg_snapshot_xmax(pg_current_snapshot()), false)`
 const isForeign = isAhead(sql`cursor`)
+const isOld = sql`saved_at < now() - ${SAVE}::interval`
+/* How the log and the gate stand, of `Look`. */
+const TIMES = sql`turned_at < now() - ${TURN}::interval as "isTurn",
+  turned_at < now() - ${ASLEEP}::interval as "isAsleep",
+  (extract(epoch from now() - saved_at) * 1000)::float8 as age,
+  (extract(epoch from free_at - now()) * 1000 - ${sql.raw(String(AHEAD_MS))})::float8 as owed,
+  pg_current_snapshot()::text as snapshot`
+const endOf = (snapshot: string): bigint => BigInt(snapshot.split(':')[1]!)
 
 export type ChangesDatabase = Pick<PgAsyncDatabase<PgQueryResultHKT, AnyRelations>, 'execute' | 'transaction'>
 
@@ -315,36 +325,62 @@ export function createChanges<List extends Tables>({
     for (const hearer of hearers) hearer(messages)
   }
 
-  /* The one query of an idle pod. */
-  async function look(): Promise<Look> {
+  /* The last look, if it has found nothing: neither the cursor nor this pod lacked anything of `snapshot`. */
+  let quiet: { snapshot: string; at: number } | undefined
+
+  /* THE ONE QUERY OF AN IDLE POD, four times a second in every pod of every project of the server. Postgres plans it anew each time, and the
+     whole look costs it three times as much. `undefined`: it takes the whole one. */
+  async function glance(): Promise<Look | undefined> {
+    const known = quiet
+    /* Also when this very query fails. */
+    quiet = undefined
+    if (known === undefined || performance.now() - known.at > GLANCE_MS || (isHeard() && seen === undefined))
+      return undefined
+    const former = sql`${known.snapshot}::text::pg_snapshot`
+    const found = await rowOf<Omit<Look, 'isAhead' | 'lines' | 'server'>>(
+      db.execute(sql`
+        select exists(select from ${log} where tx >= pg_snapshot_xmax(${former}))
+            or exists(select from ${log} where tx = any(array(select pg_snapshot_xip(${former})))) as "isNew",
+          ${isOld} as "isDue", ${TIMES}
+        from ${reader} limit 1`),
+    )
+    if (found === undefined || found.isNew || endOf(found.snapshot) < endOf(known.snapshot)) return undefined
+    return { ...found, isAhead: false, server: seen?.server ?? '', lines: null }
+  }
+
+  async function lookThrough(): Promise<Look> {
     const own = sql`${isHeard() ? (seen?.snapshot ?? null) : null}::text::pg_snapshot`
     const found = await rowOf<Look>(
       db.execute(sql`
         select (select true from ${unseenBy(sql`cursor`)} order by tx limit 1) is not null as "isNew",
-          saved_at < now() - ${SAVE}::interval or ${isForeign} or reader.server <> ${server} as "isDue",
-          turned_at < now() - ${TURN}::interval as "isTurn",
-          turned_at < now() - ${ASLEEP}::interval as "isAsleep",
-          (extract(epoch from now() - saved_at) * 1000)::float8 as age,
-          (extract(epoch from free_at - now()) * 1000 - ${sql.raw(String(AHEAD_MS))})::float8 as owed,
-          ${isAhead(own)} as "isAhead", ${server} as server,
-          pg_current_snapshot()::text as snapshot,
+          ${isOld} or ${isForeign} or reader.server <> ${server} as "isDue",
+          ${isAhead(own)} as "isAhead", ${server} as server, ${TIMES},
           ${linesUnseenBy(own, spares)} as lines
         from ${reader} limit 1`),
     )
     if (found === undefined) throw new Error(`${READER} is empty`)
+    return found
+  }
+
+  /** `isLikely`: there is something new, as after a write of this process. */
+  async function look(isLikely: boolean): Promise<Look> {
+    const found = (isLikely ? undefined : await glance()) ?? (await lookThrough())
     if (isHeard()) tellPod(found)
+    /* What is due for another reason than its age is known to the whole look alone. */
+    const isQuiet = !found.isNew && !found.isAsleep && (publish === undefined || !found.isDue)
+    quiet = isQuiet ? { snapshot: found.snapshot, at: performance.now() } : undefined
     return found
   }
 
   /* One look after another, or an older one would take the cursor of `onRows` back. Whoever asks while one is under way shares the next. */
   let last: Promise<Look | void> = Promise.resolve()
   let coming: Promise<Look> | undefined
-  const lookAnew = (): Promise<Look> =>
+  const lookAnew = (isLikely = false): Promise<Look> =>
     (coming ??= last
       .catch(() => {})
       .then(() => {
         coming = undefined
-        const own = look()
+        const own = look(isLikely)
         last = own
         return own
       }))
@@ -482,8 +518,8 @@ export function createChanges<List extends Tables>({
   }
 
   /** One look and what it asks for; answers how long to wait before the next one. */
-  async function round(): Promise<Rest> {
-    let found = await lookAnew()
+  async function round(isLikely: boolean): Promise<Rest> {
+    let found = await lookAnew(isLikely)
     if (found.isAsleep) {
       await awaken()
       found = await lookAnew()
@@ -514,10 +550,11 @@ export function createChanges<List extends Tables>({
     while (!isStopped) {
       const startedAt = performance.now()
       let next: Rest
+      const isLikely = isWoken
       isWoken = false
       try {
         // oxlint-disable-next-line no-await-in-loop -- one after another on purpose
-        next = await round()
+        next = await round(isLikely)
         failures = 0
       } catch (error) {
         say('changes of tables are not told, trying again', error)
@@ -598,7 +635,7 @@ export function createChanges<List extends Tables>({
       hearers.push(hearer)
     },
     async caughtUp() {
-      if (isHeard()) await outside(lookAnew)
+      if (isHeard()) await outside(() => lookAnew())
     },
     measure,
   }
