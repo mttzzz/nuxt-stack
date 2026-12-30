@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
@@ -10,6 +11,9 @@ import type { UploadManifest, UploadTarget } from './sourcemaps.ts'
    environment. Does the same as the Sentry plugin inside the build, and with the same code: the release,
    then the chunks with maps. Exit code 0: the maps are uploaded.
 
+   It starts while the server is still being built. The end of its input says that the build is over with the server,
+   and only then `serverDir` is read.
+
    For each of the manifest's `targets` it starts itself once more, `bun upload.ts <manifest> <number>`: Sentry's code
    keeps the address, the token and the releases it has told of in its process, and a silent store can only be killed. */
 
@@ -19,8 +23,17 @@ function print(text: string): void {
 
 const nameOf = ({ url, org }: UploadTarget): string => `${new URL(url).host}/${org}`
 
-async function upload(manifest: UploadManifest, target?: UploadTarget): Promise<boolean> {
-  const { project, release, dirs } = manifest
+const chunksIn = (dirs: string[]): string[] => {
+  const chunks: Glob = new Bun.Glob('**/*.{js,mjs,cjs}{,.map}')
+  return dirs.flatMap((cwd) => (existsSync(cwd) ? Array.from(chunks.scanSync({ cwd, absolute: true })) : []))
+}
+
+async function upload(
+  manifest: UploadManifest,
+  serverReady: Promise<unknown>,
+  target?: UploadTarget,
+): Promise<boolean> {
+  const { project, release, dirs, serverDir } = manifest
   const { org, url } = target ?? manifest
   /* The package is a dependency of `@sentry/vite-plugin`, not ours: with an isolated node_modules layout it is visible only from there. */
   const plugin = Bun.resolveSync('@sentry/vite-plugin', import.meta.dir)
@@ -47,13 +60,17 @@ async function upload(manifest: UploadManifest, target?: UploadTarget): Promise<
   await manager.createRelease()
   /* Not every store keeps releases as Sentry does, and a map is found by its debug id. */
   if (target) failed = false
-  const chunks: Glob = new Bun.Glob('**/*.{js,mjs,cjs}{,.map}')
-  const files = dirs.flatMap((cwd) => Array.from(chunks.scanSync({ cwd, absolute: true })))
-  const { uploaded, uploadedSourceMapPaths } = await manager.uploadSourcemaps(files)
-  print(
-    `${target ? nameOf(target) : org}/${project}, релиз ${release?.name ?? '—'}: файлов ${files.length}, карт загружено ${uploadedSourceMapPaths.length}`,
-  )
-  return uploaded && !failed
+  const send = async (part: string, files: string[]): Promise<boolean> => {
+    const { uploaded, uploadedSourceMapPaths } = await manager.uploadSourcemaps(files)
+    print(
+      `${target ? nameOf(target) : org}/${project}, релиз ${release?.name ?? '—'}, ${part}: файлов ${files.length}, карт загружено ${uploadedSourceMapPaths.length}`,
+    )
+    return uploaded && !failed
+  }
+  const isBrowserSent = await send('браузер', chunksIn(dirs))
+  await serverReady
+  const server = serverDir === undefined ? [] : chunksIn([serverDir])
+  return (server.length === 0 || (await send('сервер', server))) && isBrowserSent
 }
 
 /** The same maps for one more store. Whatever happens there is only told in the log. */
@@ -82,8 +99,16 @@ const [manifestPath, index] = process.argv.slice(2)
 if (manifestPath === undefined) throw new Error('использование: bun upload.ts <манифест>')
 const manifest: UploadManifest = await Bun.file(manifestPath).json()
 const { targets = [] } = manifest
-const beside = index === undefined ? targets.map((target, at) => uploadBeside(manifestPath, target, at)) : []
-const isUploaded = await upload(manifest, targets[Number(index)]).catch((error: unknown) => {
+/* The others go once everything is there: their bound must not count the build. */
+const serverReady = manifest.serverDir !== undefined && index === undefined ? Bun.stdin.text() : Promise.resolve()
+const beside =
+  index === undefined
+    ? targets.map(async (target, at) => {
+        await serverReady
+        await uploadBeside(manifestPath, target, at)
+      })
+    : []
+const isUploaded = await upload(manifest, serverReady, targets[Number(index)]).catch((error: unknown) => {
   print(`ошибка: ${String(error)}`)
   return false
 })

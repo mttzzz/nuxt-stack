@@ -94,10 +94,10 @@ async function breakEverything(url: string, store: FakeSentry): Promise<SentryEv
     events.push(...store.takeEvents())
   }
   expect(isComplete()).toBe(true)
-  expect(
-    new Set(events.map(({ sdk, message, exception }) => `${sdk?.name}: ${exception?.values.at(-1)?.value ?? message}`)),
-  ).toEqual(
-    new Set([
+  const senders = events.map((event) => `${event.sdk?.name}: ${titleOf(event)}`)
+  /* The page without its scripts may also have told that they did not come. */
+  expect(senders).toEqual(
+    expect.arrayContaining([
       'sentry.javascript.bun: boom',
       'sentry.javascript.vue: detached boom',
       'nuxt-stack.early-beacon: rejected boom',

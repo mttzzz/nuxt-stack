@@ -19,29 +19,42 @@ beforeAll(async () => {
 })
 afterAll(() => Promise.all([sentry.stop(), rm(dir, { recursive: true })]))
 
-/** `tokens` are the variables of the environment beside the first token. */
-async function upload(manifest: Partial<UploadManifest>, tokens: Record<string, string> = {}) {
+/** `tokens` are the variables of the environment beside the first token, `buildServer` is what the build does while the uploader is at work. */
+async function upload(
+  manifest: Partial<UploadManifest>,
+  tokens: Record<string, string> = {},
+  buildServer?: () => Promise<void>,
+) {
   const file = join(dir, 'manifest.json')
-  await Bun.write(file, JSON.stringify({ version: 1, org: 'example-org', project: 'my-app', dirs: [dir], ...manifest }))
+  await Bun.write(
+    file,
+    JSON.stringify({ version: 1, org: 'example-org', project: 'my-app', dirs: [join(dir, 'client')], ...manifest }),
+  )
   const child = Bun.spawn(['bun', UPLOADER, file], {
     env: { ...process.env, SENTRY_AUTH_TOKEN: 'sntrys_test', SENTRY_CLI_NO_TELEMETRY: '1', ...tokens },
+    stdin: 'pipe',
     stdout: 'pipe',
     stderr: 'pipe',
   })
+  await buildServer?.()
+  await child.stdin.end()
   const [output, code] = await Promise.all([new Response(child.stdout).text(), child.exited])
   return { output, code }
 }
 
 const DEBUG_ID = '6f1c2a8e-3b7d-4c11-9a52-0e4f8d2b7c13'
-const writeChunk = () =>
+const writeChunk = (part = 'client', id = DEBUG_ID) =>
   Promise.all([
     /* As the Sentry plugin marks it. */
-    Bun.write(join(dir, 'entry.js'), `e._sentryDebugIdIdentifier="sentry-dbid-${DEBUG_ID}";console.log(1)`),
-    Bun.write(join(dir, 'entry.js.map'), '{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA"}'),
+    Bun.write(
+      join(dir, part, 'entry.js'),
+      `e._sentryDebugIds[n]="${id}",e._sentryDebugIdIdentifier="sentry-dbid-${id}";console.log(1)`,
+    ),
+    Bun.write(join(dir, part, 'entry.js.map'), '{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA"}'),
   ])
 
 test('карт в сборке нет — код 1: выкатка обязана об этом предупредить', async () => {
-  await Bun.write(join(dir, 'entry.js'), 'console.log(1)')
+  await Bun.write(join(dir, 'client/entry.js'), 'console.log(1)')
   const { code, output } = await upload({ url: sentry.url })
 
   expect(code).toBe(1)
@@ -85,7 +98,9 @@ describe('другие хранилища', () => {
     expect(code).toBe(0)
     expect(debugIdsIn(sentry).slice(seen)).toEqual([DEBUG_ID])
     expect(debugIdsIn(other)).toEqual([DEBUG_ID])
-    expect(output).toContain(`${new URL(other.url).host}/other-org/my-app, релиз r1: файлов 2, карт загружено 1`)
+    expect(output).toContain(
+      `${new URL(other.url).host}/other-org/my-app, релиз r1, браузер: файлов 2, карт загружено 1`,
+    )
     expect(output).not.toContain('НЕ загружены')
   }, 60_000)
 
@@ -116,7 +131,27 @@ describe('другие хранилища', () => {
     expect(code).toBe(0)
     expect(performance.now() - startedAt).toBeLessThan(8_000)
     expect(output).toContain('карты НЕ загружены, нет ответа за 4 с')
-    expect((await readdir(dir)).toSorted()).toEqual(['entry.js', 'entry.js.map', 'manifest.json'])
+    expect((await readdir(dir)).toSorted()).toEqual(['client', 'manifest.json'])
+  }, 60_000)
+
+  test('серверная часть приходит позже браузерной, и её получают все', async () => {
+    const [SERVER_ID, serverDir] = [DEBUG_ID.replace('6f1c', '7a2d'), join(dir, 'server')]
+    const seen = debugIdsIn(sentry).length
+    const { code } = await upload(
+      { url: sentry.url, targets: [target()], serverDir },
+      { OTHER_TOKEN: 'other-secret' },
+      async () => {
+        while (debugIdsIn(sentry).length === seen) await Bun.sleep(20)
+        /* An uploader that does not wait would be gone by now. */
+        await Bun.sleep(1000)
+        await writeChunk('server', SERVER_ID)
+      },
+    )
+    await rm(serverDir, { recursive: true })
+
+    expect(code).toBe(0)
+    expect(debugIdsIn(sentry).slice(seen)).toEqual([DEBUG_ID, SERVER_ID])
+    expect(new Set(debugIdsIn(other))).toEqual(new Set([DEBUG_ID, SERVER_ID]))
   }, 60_000)
 
   test('первое хранилище отказало — код 1, а второе карты получило', async () => {

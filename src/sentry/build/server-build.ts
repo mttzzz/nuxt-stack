@@ -32,9 +32,10 @@ export function addEarlyEntry(nuxt: Nuxt, name: string, file: string): void {
       ...buildPlugins,
       {
         name: 'nuxt-stack:early-entries',
-        renderChunk(code: string, chunk: { isEntry: boolean; name: string }) {
-          if (!chunk.isEntry || entries.has(chunk.name)) return null
-          return { code: [...entries.keys()].map((entry) => `import './${entry}.mjs';\n`).join('') + code, map: null }
+        /* Not `renderChunk`: the bundler itself counts these lines in the source map. */
+        banner(chunk: { isEntry: boolean; name: string }) {
+          if (!chunk.isEntry || entries.has(chunk.name)) return ''
+          return [...entries.keys()].map((entry) => `import './${entry}.mjs';`).join('\n')
         },
       },
     ]
