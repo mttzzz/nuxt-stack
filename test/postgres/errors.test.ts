@@ -46,6 +46,9 @@ describe('ошибки Postgres сквозь Drizzle', () => {
 
     expect([isUniqueViolation(error), isForeignKeyViolation(error)]).toEqual([true, false])
     expect(isUniqueViolation(wrapped(error))).toBe(true)
+    /* `Bun.SQL` has a label of its own in `code`. */
+    const ofBun = Object.assign(new Error('duplicate key'), { code: 'ERR_POSTGRES_SERVER_ERROR', errno: '23505' })
+    expect([isUniqueViolation(ofBun), isForeignKeyViolation(ofBun)]).toEqual([true, false])
   })
 
   test('нарушение внешнего ключа', async () => {
