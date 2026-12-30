@@ -36,11 +36,17 @@ export interface SentryEvent {
   sdk?: { name?: string; version?: string }
 }
 
+type Mode = 'well' | 'refuse' | 'silent'
+
 export interface FakeSentry {
   dsn: string
   url: string
   /** Bodies of all envelopes as is. */
   envelopes: string[]
+  /** The keys the envelopes came with, in the same order: from `X-Sentry-Auth` or from the address. */
+  keys: string[]
+  /** How it answers from now on: as it should, with a refusal, or not at all. */
+  behave: (mode: Mode) => void
   /** Requests to the releases and maps API: `METHOD path`. */
   apiCalls: string[]
   /** Events that arrived since the previous call. */
@@ -58,8 +64,16 @@ export function eventsOf(envelope: string): SentryEvent[] {
     .map((line) => JSON.parse(line))
 }
 
-export function startFakeSentry(): FakeSentry {
+/* The key comes in the address (a server SDK) or in the header (a tunnel). */
+function keyOf({ url, headers }: Request): string | undefined {
+  const auth = /^Sentry .*\bsentry_key=(?<key>\w+)/u.exec(headers.get('x-sentry-auth') ?? '')
+  return new URL(url).searchParams.get('sentry_key') ?? auth?.groups?.key
+}
+
+export function startFakeSentry(key = 'key'): FakeSentry {
   const envelopes: string[] = []
+  const keys: string[] = []
+  let mode: Mode = 'well'
   const apiCalls: string[] = []
   let events: SentryEvent[] = []
   let onArrival: (() => void) | undefined
@@ -68,13 +82,14 @@ export function startFakeSentry(): FakeSentry {
     port: 0,
     async fetch(request) {
       const { pathname, searchParams } = new URL(request.url)
+      if (mode === 'silent') return await new Promise<never>(() => {})
+      if (mode === 'refuse') return Response.json({ detail: 'refused' }, { status: 403 })
       if (pathname.endsWith('/envelope/')) {
         const envelope = await request.text()
-        /* The key comes in the address (a server SDK) or in the envelope itself (a tunnel). Without it the real one refuses. */
-        const [header = ''] = envelope.split('\n')
-        if (!searchParams.has('sentry_key') && !request.headers.has('x-sentry-auth') && !header.includes('"dsn"')) {
-          return Response.json({ detail: 'missing authorization information' }, { status: 401 })
-        }
+        const sentKey = keyOf(request)
+        /* Sentry itself would take the key of the envelope's own header too, other stores do not. */
+        if (sentKey !== key) return Response.json({ detail: 'missing or wrong sentry_key' }, { status: 401 })
+        keys.push(sentKey)
         envelopes.push(envelope)
         events.push(...eventsOf(envelope))
         onArrival?.()
@@ -113,9 +128,13 @@ export function startFakeSentry(): FakeSentry {
   }
   return {
     /* The key is letters and digits only: otherwise the SDK silently rejects the DSN. */
-    dsn: `http://key@127.0.0.1:${server.port}/42`,
+    dsn: `http://${key}@127.0.0.1:${server.port}/42`,
     url: `http://127.0.0.1:${server.port}`,
     envelopes,
+    keys,
+    behave(next) {
+      mode = next
+    },
     apiCalls,
     takeEvents,
     async eventsBefore(message) {

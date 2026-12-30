@@ -190,7 +190,7 @@ events will go to the real project.
 
 **Another store.** Anything that speaks Sentry's envelope protocol will do. `SENTRY_DSN=http://<key>@errors.example.com:8080/1` in the pod and a restart send there the events of the server and,
 through the tunnel, of the browser, also of the tabs that are open already; without the variable they go to the DSN of the build again. A value that is no DSN is
-named in the log at the start, and the DSN of the build stays.
+named in the log at the start, and the DSN of the build stays. The tunnel authorizes itself with the key of the pod's DSN and waits for the store five seconds at most.
 
 ## The tab survives a rollout
 

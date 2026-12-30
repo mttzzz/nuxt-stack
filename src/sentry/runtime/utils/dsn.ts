@@ -9,6 +9,7 @@ export function podDsn(asked: string | undefined, built: string): string {
   if (!dsn) return built
   if (isDsn(dsn)) return dsn
   /* The value is not printed: something secret may have got there by mistake. */
+  /* oxlint-disable-next-line no-console -- said before Sentry is up, and about it */
   console.error('[nuxt-stack] SENTRY_DSN — не DSN Sentry (https://ключ@хост/номер), ошибки идут по адресу из сборки')
   return built
 }
