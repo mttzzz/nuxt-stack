@@ -18,8 +18,9 @@ const MAX_TEXTS = 1000
 const MAX_TEXT_CHARS = 10_000
 
 /* The type could have changed since it was asked for. The driver quotes a text for `json`; unquoted, the same text would be stored there as another
-   value and without an error. A number has one such case left, right after a column of numbers has become one of dates: of six or eight digits
-   (`20260102`) it is read there as a date and not as milliseconds. Ids look the same, so they are not kept from their one trip for it. */
+   value and without an error. A number has one such case left, right after a column of numbers has become one of dates: of six to eleven digits
+   (`20260102`), or with three decimals (`389.353`), it may be read there as a date and not as milliseconds. Ids look the same, so they are not
+   kept from their one trip for it. */
 const MAYBE_JSON = /^\s*(?:["[{]|(?:-?\d+(?:\.\d+)?(?:e[+-]?\d+)?|true|false|null)\s*$)/iu
 const isWrittenAlike = (value: unknown): value is null | boolean | number | string =>
   value === null ||
