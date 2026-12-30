@@ -66,15 +66,19 @@ function keepScale(): ShallowRef<string> | undefined {
    under the clock, where iOS blurs it, and scrolls by the height of the bar. Without `viewport-fit=cover` the phone puts it back
    at once. It is not returned: the phone would not give the areas back while the page lives. */
 const COVER = /,?\s*viewport-fit=cover/u
-/** The bar is always outside the page (mobile.css), so a page as tall as the screen has lost it. The keyboard and a pinch make it less. */
-const hasLostStatusBar = ({ height }: VisualViewport): boolean => height >= Math.max(screen.width, screen.height) - 1
+/** The bar is always outside the page (mobile.css), so a page as tall as the screen has lost it. The keyboard and a pinch do not
+ *  change the height of the document; the window's own is asked because a phone that lost the bar has been seen to tell it there. */
+const hasLostStatusBar = (): boolean =>
+  Math.max(document.documentElement.clientHeight, innerHeight) >= Math.max(screen.width, screen.height) - 1
 
-/* The only trace, a line in the log of requests: how often it happens and whether the page has gone back. Nobody has to be woken by it. */
+/* The only trace, a line in the log of requests: how often it happens, what the phone said and whether the page has gone back.
+   Nobody has to be woken by it. */
 const HEALED_MS = 1000
-function noteHealed(before: number, bottom: string): void {
+function noteHealed(bottom: string): void {
+  const before = [screen.height, document.documentElement.clientHeight, innerHeight, visualViewport?.height ?? 0]
   setTimeout(() => {
-    const seen = [screen.height, before, innerHeight, Number.parseInt(bottom, 10)].map((px) => Math.round(px))
-    void fetch(`/robots.txt?ios-status-bar=${seen.join('-')}`, { cache: 'no-store', keepalive: true }).catch(() => {})
+    const seen = [...before, innerHeight, Number.parseInt(bottom, 10)].map((px) => Math.round(px)).join('_')
+    void fetch(`/robots.txt?ios-status-bar=${seen}`, { cache: 'no-store', keepalive: true }).catch(() => {})
   }, HEALED_MS)
 }
 
@@ -118,10 +122,10 @@ export default defineNuxtPlugin(() => {
     if (!styles && heldBottom !== undefined) root.style.setProperty('--safe-bottom', heldBottom)
   }
   function healStatusBar(): void {
-    if (!isPhoneApp || !scale || !COVER.test(scale.value) || !hasLostStatusBar(viewport!)) return
+    if (!isPhoneApp || !scale || !COVER.test(scale.value) || !hasLostStatusBar()) return
     root.style.removeProperty('--safe-bottom')
     heldBottom = getComputedStyle(root).getPropertyValue('--safe-bottom')
-    noteHealed(innerHeight, heldBottom)
+    noteHealed(heldBottom)
     scale.value = scale.value.replace(COVER, '')
   }
   /* The dialog above the keyboard got shorter, but its scroll position is unchanged: the tapped field would

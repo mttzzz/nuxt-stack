@@ -458,7 +458,7 @@ describe.each(engines)('$name', ({ launch }) => {
       await keyboard(null)
       await until(async () => (await bottom()) === '34px', bottom)
 
-      const once = [`?ios-status-bar=${LOST}-${LOST}-${HEALTHY}-34`]
+      const once = [`?ios-status-bar=${LOST}_${LOST}_${LOST}_${LOST}_${HEALTHY}_34`]
       await until(
         async () => traces.length > 0,
         async () => traces,
@@ -469,15 +469,19 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(traces).toEqual(once)
     })
 
-    test('with a field in focus and no keyboard too; not while the keys are there', async () => {
+    test('with a field in focus too, whatever the visible part says; the keyboard alone is no reason', async () => {
       await start()
+      await areas()
       await field('сообщение').click()
-      await page.setViewportSize({ width: 428, height: LOST })
-      await keyboard({ top: 0, height: 557 })
+      await keyboard({ top: 149, height: 491 })
       await page.waitForTimeout(700)
       expect(await tag()).toContain('viewport-fit=cover')
-      await keyboard(null)
+
+      await page.setViewportSize({ width: 428, height: LOST })
       await until(async () => !(await tag())?.includes('viewport-fit'), tag)
+      expect(await bottom()).toBe('0px')
+      await field('сообщение').blur()
+      await until(async () => (await bottom()) === '34px', bottom)
     })
 
     test.each<[name: string, options: BrowserContextOptions, isInstalled: boolean]>([
