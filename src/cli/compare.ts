@@ -78,6 +78,8 @@ const EXPECTED: readonly [RegExp, string][] = [
   [/\n\/\/# debugId=[\da-f-]{36}$/gu, ''],
 ]
 
+/* A tag the pod writes by its own environment or its database: a build started here has neither. The project marks it itself. */
+const RUNTIME_TAGS = /\s*<meta\b[^>]*\sdata-runtime(?=[\s=/>])[^>]*>/giu
 /* What Vue leaves for itself where an element may come: nobody sees it, nor the space before it. */
 const VUE_MARKS = /\s*<!--[[\]]?-->/gu
 /* The mark of a component's own styles. It is made of the source, so any edit of the component changes it, together with the styles. */
@@ -202,7 +204,10 @@ const styleMarksIn = (html: string): Set<string> => new Set(Array.from(html.matc
 
 /** The page as a person gets it; `others`: the marks of the other side. A component both sides have the same keeps its mark. */
 const asSeen = (html: string, others: ReadonlySet<string>): string =>
-  html.replaceAll(VUE_MARKS, '').replaceAll(STYLE_MARKS, (mark) => (others.has(mark) ? mark : '[стили]'))
+  html
+    .replaceAll(RUNTIME_TAGS, '')
+    .replaceAll(VUE_MARKS, '')
+    .replaceAll(STYLE_MARKS, (mark) => (others.has(mark) ? mark : '[стили]'))
 
 const quoted = (text: string): string => {
   const words = text.replaceAll(/\s+/gu, ' ')

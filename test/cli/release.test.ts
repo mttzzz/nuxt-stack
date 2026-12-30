@@ -382,6 +382,23 @@ describe('compare: каждое отличие названо, и лишних �
     ])
   })
 
+  test('a tag the pod writes by its own environment is no difference once the project has marked it', async () => {
+    const written = (path: string, tags: string): Spoil => {
+      return (asked, answer) => {
+        if (asked === path) rewrite(answer, (html) => html.replace('</head>', `${tags}</head>`))
+      }
+    }
+    live.spoil = written(
+      '/about',
+      '\n<meta name="my-live" content="/live" data-runtime><meta data-runtime="" name="b">',
+    )
+    expect(await changes()).toEqual([])
+
+    /* Neither another tag beside it, nor a mark that only looks like it. */
+    live.spoil = written('/about', '<meta name="a" content="data-runtime"><meta name="b" data-runtimes>')
+    expect(await changes()).toEqual([{ kind: 'page', text: expect.stringContaining('name="a"'), paths: ['/about'] }])
+  })
+
   test('files to fetch ahead are a kind of their own, a link to anything else is the page', async () => {
     live.spoil = (path, answer) => {
       if (path !== '/about') return

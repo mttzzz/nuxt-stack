@@ -52,6 +52,9 @@ new ones.
 - The server from `.output` is started by the command itself, in the environment of the stand (`test/stack.ts`), and without one in the environment of the command. It needs no real keys: a check of your
   own that stops the server without them should let `NUXT_TEST_MODE=1` through, the command sets it.
   Pass to the command your own `NUXT_PUBLIC_*` that the rollout sets on the pod: they are in the page.
+- A `<meta>` the server writes only where the pod has something the stand has not (a variable, a state of the database) is marked by you: `<meta name="my-live" content="/live"
+  data-runtime>`. Such a tag is left out on both sides, its text and its absence. Never put the mark on what people or search engines see: a title, `robots`, a
+  description. The rollout that adds the mark is still red once: the production page has the tag without it.
 - The code of pages behind sign-in is compared: it is in the browser files. But what changes only on the server — endpoint responses, emails, jobs — the command does not see.
   So `0` is an answer about the visitor, not permission to skip reading `CHANGELOG.md`.
 - `--with` — compare with something else: `https://stage.example.com` (files are then found only by links) or the directory of a ready build. Whether that one is older than
