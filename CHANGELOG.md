@@ -1,5 +1,17 @@
 # Changes
 
+## 3.33.0
+
+Роботу: можно
+
+- **The store of errors is changed by a variable of the pod.** `SENTRY_DSN=http://<key>@errors.example.com:8080/1` and a restart: the events of the server and, through the tunnel, of the browser go there, also from tabs that are open already. Without it they go to `stack.sentry.dsn` of the build, as before. A value that is no DSN is named in the log, and the DSN of the build stays. **Look whether your pods have `SENTRY_DSN` from old times: it was ignored and now decides.**
+- The tunnel of the browser's reports authorizes itself (`X-Sentry-Auth`) with the key of that DSN: a store that does not read the key from the envelope answered 401. It waits for the store five seconds at most, a silent one used to hold the request.
+- **An error of the server is shown by the line of its source.** With `SENTRY_AUTH_TOKEN` in the build its maps are uploaded beside the browser's, for the code before the application too; they are never in `.output`. The build of a large project takes about a fifth longer, its peak memory is the same; a chunk of the server is 340 bytes heavier. Without the token nothing changes. In `.log` the deferred upload has a line for the browser and one for the server; `.exit` comes after the server's, let the rollout wait for it before it replaces the pods.
+- `SENTRY_UPLOAD_TARGETS="https://errors.example.com my-org ERRORS_TOKEN"` in the build: the same maps go to more stores, with the deferred upload only. The third word is the NAME of the variable with the token. One that refuses or is silent for a minute is named in `.log` and leaves `.exit` as it is.
+- Maps uploaded inside the build (without `SENTRY_DEFERRED_UPLOAD_FILE`) were one line off for the chunks Nuxt marks with a comment at the very end, the first file among them: errors of the browser pointed to a neighbouring line.
+- `isUniqueViolation`, `isForeignKeyViolation` and `isUnstorableText` know the errors of `Bun.SQL` too (SQLSTATE is in `errno` there); they answered `false`.
+- `stack.server.bodyLimitsMb`: `*` in an address stands for one whole segment, `'/api/files/*/content': 512`, for an endpoint with an id in its path. An exact address goes before a pattern, of two patterns the first written.
+
 ## 3.32.1
 
 Роботу: можно
