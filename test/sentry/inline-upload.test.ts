@@ -28,20 +28,22 @@ export default defineHandler(() =>
 
 let sentry: FakeSentry
 let dir: string
+let output: string
 
-const build = (release: string): Promise<void> =>
+const build = (release: string): Promise<string> =>
   buildFixture(dir, {
     FIXTURE_DSN: sentry.dsn,
     SENTRY_RELEASE: release,
     SENTRY_AUTH_TOKEN: 'sntrys_test',
     SENTRY_URL: sentry.url,
+    SENTRY_UPLOAD_TARGETS: 'https://errors.example.com my-org ERRORS_TOKEN',
   })
 
 beforeAll(async () => {
   sentry = startFakeSentry()
   dir = await installFixture({ project: ['@opentelemetry'] })
   await Bun.write(join(dir, 'server/api/span.get.ts'), SPAN_HANDLER)
-  await build('release-1')
+  output = await build('release-1')
 })
 afterAll(async () => {
   await Promise.all([sentry?.stop(), dir && removeFixture(dir)])
@@ -49,8 +51,12 @@ afterAll(async () => {
 
 test('карты загружены до конца сборки, в выводе их нет', async () => {
   expect(sentry.apiCalls).toContain('POST /api/0/organizations/example-org/artifactbundle/assemble/')
-  const output = await readdir(join(dir, '.output'), { recursive: true })
-  expect(output.filter((file) => file.includes('.map'))).toEqual([])
+  const files = await readdir(join(dir, '.output'), { recursive: true })
+  expect(files.filter((file) => file.includes('.map'))).toEqual([])
+})
+
+test('вторые адреса без отдельного процесса не работают, и сборка об этом говорит', () => {
+  expect(output.match(/SENTRY_UPLOAD_TARGETS не используется/gu)).toHaveLength(1)
 })
 
 test('событие внутри спана приложения несёт его трассу', async () => {

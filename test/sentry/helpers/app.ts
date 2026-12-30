@@ -47,8 +47,8 @@ export async function installFixture({
 
 export const removeFixture = (dir: string): Promise<void> => rm(dir, { recursive: true, force: true })
 
-/** `nuxt build` the way a consumer runs it; a failed build is an exception with its output. */
-export async function buildFixture(dir: string, env: Record<string, string>): Promise<void> {
+/** `nuxt build` the way a consumer runs it. Answers with its output; a failed build is an exception with it. */
+export async function buildFixture(dir: string, env: Record<string, string>): Promise<string> {
   const build = Bun.spawn(['bun', '--bun', 'node_modules/nuxt/bin/nuxt.mjs', 'build'], {
     cwd: dir,
     env: { ...process.env, NODE_ENV: 'production', NUXT_TELEMETRY_DISABLED: '1', ...env },
@@ -60,7 +60,9 @@ export async function buildFixture(dir: string, env: Record<string, string>): Pr
     Bun.readableStreamToText(build.stderr),
     build.exited,
   ])
-  if (code !== 0) throw new Error(`фикстура не собралась (код ${code}):\n${stdout}\n${stderr}`)
+  const output = `${stdout}\n${stderr}`
+  if (code !== 0) throw new Error(`фикстура не собралась (код ${code}):\n${output}`)
+  return output
 }
 
 /** The built server. `NODE_ENV=production` is set by the consumer's image, `KUBERNETES_SERVICE_HOST` by the cluster: without them Sentry is silent.

@@ -21,12 +21,24 @@ import type { Nuxt } from 'nuxt/schema'
      <path>.log    uploader output
      <path>.pid    PID of the shell, which is also the process group leader
      <path>.exit   exit code: 0 means uploaded
-   An upload failure breaks neither the build nor the rollout. */
+   An upload failure breaks neither the build nor the rollout.
+
+   `SENTRY_UPLOAD_TARGETS` names more stores for the same maps, for the deferred upload only. They change
+   neither the exit code nor, beyond a bound of their own, the length of the upload. */
 
 export interface UploadIdentity {
   org: string
   project: string
   release: string | undefined
+}
+
+export interface UploadTarget {
+  url: string
+  org: string
+  /** The variable that holds the token: the token itself is written nowhere. */
+  tokenFrom: string
+  /** The bound of its own: a rollout waits for the uploader. */
+  timeoutMs: number
 }
 
 export interface UploadManifest {
@@ -38,6 +50,32 @@ export interface UploadManifest {
   url?: string
   /** Browser build directories. */
   dirs: string[]
+  /** `SENTRY_UPLOAD_TARGETS`: other stores the same maps go to. */
+  targets?: UploadTarget[]
+}
+
+const TARGET_TIMEOUT_MS = 60_000
+
+/** `https://errors.example.com my-org ERRORS_TOKEN`, several through a comma or on lines of their own. */
+export function parseTargets(text: string, warn: (text: string) => void): UploadTarget[] {
+  const targets: UploadTarget[] = []
+  for (const [index, line] of text
+    .split(/[,\n]/u)
+    .filter((item) => item.trim())
+    .entries()) {
+    const [address = '', org, tokenFrom = '', ...rest] = line.trim().split(/\s+/u)
+    const url = URL.parse(address)
+    const isAddress = url !== null && /^https?:$/u.test(url.protocol) && !url.username && !url.password
+    if (isAddress && org !== undefined && /^[A-Z_][\dA-Z_]*$/u.test(tokenFrom) && rest.length === 0) {
+      targets.push({ url: url.href.replace(/\/$/u, ''), org, tokenFrom, timeoutMs: TARGET_TIMEOUT_MS })
+    } else {
+      /* Not quoted: the token itself may stand there. */
+      warn(
+        `SENTRY_UPLOAD_TARGETS, цель ${String(index + 1)} пропущена: нужны адрес, организация и ИМЯ переменной с токеном через пробел`,
+      )
+    }
+  }
+  return targets
 }
 
 function releaseOptions(name: string): NonNullable<UploadManifest['release']> {
@@ -101,6 +139,15 @@ function startUpload(file: string, manifest: UploadManifest): void {
 export function setupSourcemaps(nuxt: Nuxt, identity: UploadIdentity): void {
   /* Nobody reads the server maps, and in the image they are tens of megabytes. */
   nuxt.options.sourcemap.server = false
+  const file =
+    process.env.SENTRY_DEFERRED_UPLOAD_FILE?.trim() && resolve(process.env.SENTRY_DEFERRED_UPLOAD_FILE.trim())
+  const logger = useLogger('nuxt-stack')
+  const asked = process.env.SENTRY_UPLOAD_TARGETS?.trim()
+  if (asked && !(file && process.env.SENTRY_AUTH_TOKEN)) {
+    logger.warn(
+      'SENTRY_UPLOAD_TARGETS не используется: нужны ещё SENTRY_AUTH_TOKEN и SENTRY_DEFERRED_UPLOAD_FILE, вторым адресам карты шлёт только отдельный процесс',
+    )
+  }
   if (!process.env.SENTRY_AUTH_TOKEN) return
 
   /* No link to the map in the chunk itself. Nuxt uses `vite.build.sourcemap` in preference to `sourcemap.client`. */
@@ -109,8 +156,6 @@ export function setupSourcemaps(nuxt: Nuxt, identity: UploadIdentity): void {
   /* The Sentry CLI inside the plugin sends its own telemetry, and the plugin option doesn't turn it off. */
   process.env.SENTRY_CLI_NO_TELEMETRY ??= '1'
 
-  const file =
-    process.env.SENTRY_DEFERRED_UPLOAD_FILE?.trim() && resolve(process.env.SENTRY_DEFERRED_UPLOAD_FILE.trim())
   nuxt.options.vite.plugins = [
     ...(nuxt.options.vite.plugins ?? []),
     sentryVitePlugin(uploadPluginOptions(identity, { deferred: Boolean(file) })),
@@ -123,6 +168,7 @@ export function setupSourcemaps(nuxt: Nuxt, identity: UploadIdentity): void {
 
   const { org, project, release } = identity
   const url = process.env.SENTRY_URL?.trim()
+  const targets = asked ? parseTargets(asked, (text) => logger.warn(text)) : []
   nuxt.options.vite.plugins.push({
     name: 'nuxt-stack:sentry-upload',
     apply: 'build',
@@ -138,6 +184,7 @@ export function setupSourcemaps(nuxt: Nuxt, identity: UploadIdentity): void {
           ...(release && { release: releaseOptions(release) }),
           ...(url && { url }),
           dirs: [resolve(dir)],
+          ...(targets.length > 0 && { targets }),
         })
       },
     },

@@ -182,6 +182,8 @@ logger.error('заказ не сохранён', error) // a line and an issue
 | `SENTRY_DSN`                  | in the pod: the store all events go to instead of `stack.sentry.dsn` of the build                                 |
 | `SENTRY_AUTH_TOKEN`           | uploading source maps; at build time, without it there are no maps                                                |
 | `SENTRY_DEFERRED_UPLOAD_FILE` | a separate process uploads the maps, the build does not wait for it; `.log`, `.pid` and `.exit` appear next to it |
+| `SENTRY_URL`                  | the store the maps go to, if it is not sentry.io; at build time                                                   |
+| `SENTRY_UPLOAD_TARGETS`       | more stores for the same maps, for the deferred upload only; at build time                                        |
 | `SENTRY_DISABLED`             | `1`: server Sentry is off, the tunnel responds 204; `0`: on anywhere                                              |
 
 **Server-side Sentry works only in a Kubernetes pod** and not where [tests are running](docs/boot-check.md): a production build started for a check would send its
@@ -191,6 +193,11 @@ events will go to the real project.
 **Another store.** Anything that speaks Sentry's envelope protocol will do. `SENTRY_DSN=http://<key>@errors.example.com:8080/1` in the pod and a restart send there the events of the server and,
 through the tunnel, of the browser, also of the tabs that are open already; without the variable they go to the DSN of the build again. A value that is no DSN is
 named in the log at the start, and the DSN of the build stays. The tunnel authorizes itself with the key of the pod's DSN and waits for the store five seconds at most.
+
+**Source maps for several stores.** `SENTRY_UPLOAD_TARGETS="https://errors.example.com my-org ERRORS_TOKEN"`: the address, the organization and the NAME of the variable that holds
+the token, more stores through a comma or on lines of their own. The project and the release are those of the first store, the one of `SENTRY_AUTH_TOKEN` and `SENTRY_URL`. All upload side by side,
+each further one has a minute. One that refuses or is silent is named in `.log` («карты НЕ загружены»); `.exit` speaks of the first store alone. A store without releases will do:
+a map is found by its debug id.
 
 ## The tab survives a rollout
 

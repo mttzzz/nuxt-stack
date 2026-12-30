@@ -21,8 +21,8 @@ let dir: string
 let browser: Browser
 
 beforeAll(async () => {
-  built = startFakeSentry('buildkey')
-  other = startFakeSentry('podkey')
+  built = startFakeSentry({ key: 'buildkey' })
+  other = startFakeSentry({ key: 'podkey' })
   dir = await installFixture()
   await buildFixture(dir, { FIXTURE_DSN: built.dsn, SENTRY_RELEASE: 'release-1' })
   browser = await chromium.launch({ args: [`--host-resolver-rules=MAP ${HOST} 127.0.0.1`] })
