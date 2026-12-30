@@ -153,6 +153,31 @@ test('стек события начинается с места вызова: �
   expect(stacks[0]).toEqual(stacks[1])
 })
 
+test('lines of the message are no frames: an SQL text over several lines', async () => {
+  const text = [
+    'Failed query:',
+    ' select date_trunc($1, x)',
+    "   at time zone 'UTC' as day",
+    ' from orders',
+    ' where x at (y)',
+    '    at midnight (1:2)',
+    ' limit 5',
+  ].join('\n')
+  function failQuery(): Error {
+    return new Error(text, { cause: new Error('the reason\n  at last (z)\n!') })
+  }
+  captureException(failQuery())
+  /* Bun leaves no frames in an error that came from outside its code. */
+  captureException(Object.assign(new Error(text), { stack: `Error: ${text}` }))
+  const [query, bare] = await sdk.take()
+
+  const values = query!.exception!.values ?? []
+  expect(values.map(({ stacktrace }) => stacktrace?.frames?.at(-1)?.function)).toEqual(['failQuery', 'failQuery'])
+  const places = values.flatMap(({ stacktrace }) => stacktrace?.frames ?? []).map(({ filename }) => filename)
+  expect(places.filter((place) => /zone|midnight|\(|last/u.test(place ?? ''))).toEqual([])
+  expect(bare!.exception!.values?.[0]?.stacktrace?.frames ?? []).toEqual([])
+})
+
 test('info — строка и крошка к следующему событию, а не issue', async () => {
   logger.info('шаг', { id: 7 })
   expect(await sdk.take()).toEqual([])

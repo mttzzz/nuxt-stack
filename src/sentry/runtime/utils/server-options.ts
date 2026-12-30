@@ -5,6 +5,7 @@ import {
   captureConsoleIntegration,
   consoleIntegration,
   contextLinesIntegration,
+  defaultStackParser,
   eventFiltersIntegration,
   functionToStringIntegration,
   httpIntegration,
@@ -16,7 +17,7 @@ import {
   processSessionIntegration,
   requestDataIntegration,
 } from '@sentry/bun'
-import type { ErrorEvent, Event, EventHint, Integration } from '@sentry/core'
+import type { ErrorEvent, Event, EventHint, Integration, StackParser } from '@sentry/core'
 
 import { cleanStrings } from '../../privacy.ts'
 import { DATA_COLLECTION } from './data-collection.ts'
@@ -60,6 +61,14 @@ function withoutSecrets(event: ErrorEvent, { originalException }: EventHint): Er
   return cleanStrings(withReadableTitle(event), (text, field) => cleanText(withoutHidden(text, hidden), field))
 }
 
+/* A `stack` begins with the message, and the SDK looks for frames there too: a line `at time zone 'UTC'` of an SQL text became one.
+   The frames are the last lines, as Bun writes them. The first line stays, an empty one: some callers skip it. */
+const parseStack: StackParser = (stack, ...rest) => {
+  const lines = stack.trimEnd().split('\n')
+  const frames = lines.slice(lines.findLastIndex((line) => !line.startsWith('    at ')) + 1)
+  return defaultStackParser(['', ...frames].join('\n'), ...rest)
+}
+
 export function buildServerSentryOptions({
   extraIntegrations,
   ...identity
@@ -91,6 +100,7 @@ export function buildServerSentryOptions({
     enableRuntimeChannelInjection: false,
     dataCollection: DATA_COLLECTION,
     attachStacktrace: true,
+    stackParser: parseStack,
     normalizeDepth: 8,
     /* An outgoing request via node:http. The SDK hides only keys in its query, but not personal data. */
     beforeBreadcrumb: (breadcrumb) => {
