@@ -1,5 +1,11 @@
 # Changes
 
+## 3.32.1
+
+Роботу: можно
+
+- Live data: a pod that finds nothing new asks the database a short question instead of the whole one. Postgres spends about a third of the processor time on it (0.55 ms against 1.9 on a stand), four times a second in every pod. Nothing to change.
+
 ## 3.32.0
 
 Роботу: можно
