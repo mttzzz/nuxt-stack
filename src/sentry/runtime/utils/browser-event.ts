@@ -162,19 +162,6 @@ export function lineTitle({ thrown, line }: Problem, clean: Sender['clean']): st
   return titleOf(line.tag, line.message, typeof cause === 'string' ? clean(cause) : cause)
 }
 
-/** Source maps of the files named in the event: each chunk puts its id into a global, keyed by a stack taken inside that chunk. */
-function sourceMapsOf(event: Event): Event['debug_meta'] {
-  const text = JSON.stringify([event.exception, event.threads])
-  const ids: Record<string, string> = Reflect.get(globalThis, '_sentryDebugIds') ?? {}
-  const images = Object.entries(ids).flatMap(([stack, id]) => {
-    const file = framesOf(stack).at(-1)?.filename
-    return file !== undefined && text.includes(file)
-      ? [{ type: 'sourcemap' as const, code_file: file, debug_id: id }]
-      : []
-  })
-  return images.length > 0 ? { images } : undefined
-}
-
 /** `undefined` means there is nothing to send: noise, an expected failure, third-party code. */
 export function browserEvent(problem: Problem, rules: EventRules): Event | undefined {
   const event = describe(problem, lineTitle(problem, rules.clean))
@@ -185,7 +172,7 @@ export function browserEvent(problem: Problem, rules: EventRules): Event | undef
   )
   if (isIgnored || isUnwanted(event, problem.thrown, rules.documentUrls)) return undefined
   if (event.extra) event.extra = plainFields(event.extra, EVENT_ROOM)
-  return { ...event, debug_meta: sourceMapsOf(event) }
+  return event
 }
 
 /** The data of a breadcrumb. Taken at once: later the values may be others, and they would stay in memory with it. */

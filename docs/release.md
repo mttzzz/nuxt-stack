@@ -4,7 +4,7 @@ Two commands with no sign-in and no writes: `compare` before a rollout, `check:l
 a robot.
 
 ```sh
-SENTRY_AUTH_TOKEN=none SENTRY_DEFERRED_UPLOAD_FILE=.tmp/maps.json bun run build
+bun run build
 nuxt-stack compare https://my-app.example.com                  # .output against the production site
 nuxt-stack check:live https://my-app.example.com --build 1f2e3d4 --closed /api/orders --unknown-email refuse
 ```
@@ -16,9 +16,9 @@ Compares what reaches a guest's browser: the response code, headers, the text of
 `nuxt-stack compare https://my-app.example.com /price /docs`.
 
 The command does not build: only the deployment knows what a build has to be. The first line above prepares it, with the same `nuxt build` the
-image runs. The Sentry token is needed for the marks that are part of the browser files' names; a fake one will do, the source maps are simply
-not uploaded. Add the variables your deployment passes to its own build. No build, sources edited after it, or a build made by the test stand
-(no marks, values from `.env.test`) — code `3` and that very line in the answer: an earlier build would match the site and pass for the new one.
+image runs. It needs no Sentry token: the browser files are the same with it and without. Add the variables your deployment passes to its
+own build. No build, sources edited after it, or a build made by the test stand (values from `.env.test`) — code `3` and that very line in the
+answer: an earlier build would match the site and pass for the new one.
 
 | Code | `verdict` | What it means                                                                                                        |
 | ---- | --------- | -------------------------------------------------------------------------------------------------------------------- |

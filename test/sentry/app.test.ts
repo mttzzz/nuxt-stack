@@ -6,7 +6,14 @@ import { type Browser, type Page, chromium } from 'playwright-core'
 
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from './helpers/app.ts'
 import { type FakeSentry, type SentryEvent, startFakeSentry } from './helpers/fake-sentry.ts'
-import { originalPlace, runningScripts, shownPlace, uploadedScripts } from './helpers/maps.ts'
+import {
+  browserScripts,
+  expectedScripts,
+  originalPlace,
+  serverScripts,
+  shownPlace,
+  uploadedScripts,
+} from './helpers/maps.ts'
 import { BOT, BOT_URL, LAUNCH, PRIVATE_TEXT, SIGNATURE } from './helpers/secrets.ts'
 import { play } from './helpers/tab.ts'
 
@@ -414,19 +421,29 @@ describe('карты исходников', () => {
     })
     const output = await readdir(join(dir, '.output'), { recursive: true })
     expect(output.filter((file) => file.includes('.map'))).toEqual([])
-    expect([...(await runningScripts(dir)).values()].filter((text) => text.includes('sourceMappingURL='))).toEqual([])
+    const running = [...(await serverScripts(dir)).values(), ...(await browserScripts(dir)).values()]
+    expect(running.filter((text) => text.includes('sourceMappingURL='))).toEqual([])
+  })
+
+  test('a file of the browser carries nothing for the maps', async () => {
+    const files = [...(await browserScripts(dir)).values()]
+
+    expect(files.length).toBeGreaterThan(3)
+    expect(files.filter((text) => /sentryDebugId|sentry-dbid|# debugId=/u.test(text))).toEqual([])
   })
 
   /* The CLI adds a line of its own to a script whose id it does not find, and all places move by one. */
   test('загружены ровно те файлы, что работают', async () => {
-    const running = await runningScripts(dir)
-    const uploaded = uploadedScripts(sentry)
+    const [uploaded, expected] = [uploadedScripts(sentry), await expectedScripts(dir)]
 
-    expect([...running.values()].filter((text) => text.includes('instrument.server.mjs'))).toHaveLength(1)
-    expect(uploaded.size).toBeGreaterThan(20)
+    expect([...expected.values()].filter((text) => text.includes('instrument.server.mjs'))).toHaveLength(1)
     /* The place in the chunk Nuxt adds a line to is checked below, in the browser. */
-    expect([...running.values()].find((text) => text.includes('detached boom'))).toStartWith('//# allFunctions')
-    for (const [id, text] of uploaded) expect(text).toBe(running.get(id)!)
+    expect([...expected.values()].find((text) => text.includes('detached boom'))).toStartWith('//# allFunctions')
+    expect(uploaded.size).toBeGreaterThan(20)
+    for (const [id, text] of uploaded) expect(text).toBe(expected.get(id)!)
+    /* The helper of Vue has no source, so it has no map either. */
+    const left = [...(await browserScripts(dir))].filter(([id]) => !uploaded.has(id)).map(([, text]) => text)
+    expect(left).toEqual([expect.stringContaining('_plugin_vue_export_helper')])
   })
 
   test('ошибка сервера показана строкой исходника', async () => {
@@ -510,15 +527,17 @@ describe('браузер', () => {
     expect(errorsOf(await eventsOf(page))).toEqual([[title]])
   })
 
-  test('ошибка в чанке показана строкой исходника', async () => {
+  test.each([
+    ['detached', 'app/scenarios.ts', "throw new RangeError('detached boom')"],
+    ['constructed', 'app/scenarios.ts', "if (shouldFail) throw new RangeError('constructor boom')"],
+    ['click', 'app/app.vue', "throw new TypeError('click boom')"],
+  ])('ошибка в чанке показана строкой исходника: %s', async (scenario, file, text) => {
     const page = await open()
-    await play(page, 'detached')
+    if (scenario === 'click') await page.getByRole('button').click()
+    else await play(page, scenario)
     const [event] = await eventsOf(page)
 
-    expect(shownPlace(sentry, event!)).toEqual({
-      file: expect.stringMatching(/app\/scenarios\.ts$/u),
-      text: "throw new RangeError('detached boom')",
-    })
+    expect(shownPlace(sentry, event!)).toEqual({ file: expect.stringMatching(new RegExp(`${file}$`, 'u')), text })
   })
 
   test('logger.error — issue с причиной в заголовке', async () => {

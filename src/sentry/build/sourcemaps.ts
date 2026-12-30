@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { useLogger } from '@nuxt/kit'
-import { type SentryVitePluginOptions, sentryVitePlugin } from '@sentry/vite-plugin'
+import type { SentryVitePluginOptions } from '@sentry/vite-plugin'
 import type { Nuxt } from 'nuxt/schema'
 
 import { addServerMaps } from './server-maps.ts'
@@ -86,8 +86,9 @@ function releaseOptions(name: string): NonNullable<UploadManifest['release']> {
   return { name, setCommits: { auto: true, ignoreMissing: true }, deploy: { env: 'production' } }
 }
 
-/** The Sentry plugin of the browser and of the server build only writes a debug-id into the chunks: Sentry uses it to find the map.
- *  It never writes the release number there (`inject`): that would change their names on every rollout. */
+/** The Sentry plugin only writes a debug-id into the chunks of the server: Sentry uses it to find the map. The files of the browser carry nothing,
+ *  their ids are made of their names (../debug-id.ts).
+ *  It never writes the release number there (`inject`): that would change the chunks on every rollout. */
 const pluginOptions = ({ org, project, release }: UploadIdentity): SentryVitePluginOptions => ({
   org,
   project,
@@ -178,9 +179,6 @@ export function setupSourcemaps(nuxt: Nuxt, identity: UploadIdentity): void {
   /* The Sentry CLI inside the plugin sends its own telemetry, and the plugin option doesn't turn it off. */
   process.env.SENTRY_CLI_NO_TELEMETRY ??= '1'
 
-  const browserPlugins = sentryVitePlugin(pluginOptions(identity))
-  /* Not in the pages for the server: Nitro builds them once more, and a chunk must carry one id, its own. */
-  for (const { api } of browserPlugins) api?.skipEnvironment(({ name }) => name !== 'client')
   const { buildDir } = nuxt.options
   const serverDir = join(buildDir, 'dist/server-maps')
   addServerMaps(nuxt, pluginOptions(identity), serverDir)
@@ -204,7 +202,6 @@ export function setupSourcemaps(nuxt: Nuxt, identity: UploadIdentity): void {
   })
   nuxt.options.vite.plugins = [
     ...(nuxt.options.vite.plugins ?? []),
-    browserPlugins,
     {
       name: 'nuxt-stack:sentry-upload',
       apply: 'build',

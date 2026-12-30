@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from './helpers/app.ts'
 import { type FakeSentry, startFakeSentry } from './helpers/fake-sentry.ts'
-import { runningScripts, uploadedScripts } from './helpers/maps.ts'
+import { browserScripts, expectedScripts, uploadedScripts } from './helpers/maps.ts'
 
 /* The second kind of project: the build waits for the upload of the source maps, to two stores, and the application has its own OpenTelemetry. */
 
@@ -32,7 +32,7 @@ let other: FakeSentry
 let dir: string
 let output: string
 
-const build = (release: string): Promise<string> =>
+const build = (release: string, env: Record<string, string> = {}): Promise<string> =>
   buildFixture(dir, {
     FIXTURE_DSN: sentry.dsn,
     SENTRY_RELEASE: release,
@@ -42,6 +42,7 @@ const build = (release: string): Promise<string> =>
     ERRORS_TOKEN: 'other-secret',
     /* What a refused upload leaves there goes with the project. */
     TMPDIR: join(dir, 'tmp'),
+    ...env,
   })
 
 beforeAll(async () => {
@@ -62,13 +63,13 @@ async function mapsInOutput(): Promise<string[]> {
 }
 
 test('карты загружены до конца сборки, в выводе их нет', async () => {
-  const running = await runningScripts(dir)
+  const expected = await expectedScripts(dir)
   const uploaded = uploadedScripts(sentry)
 
   expect([...uploaded.values()].some((text) => text.includes('// server/api/span.get.ts'))).toBe(true)
   /* A line Nuxt adds to a chunk at the very end. */
   expect([...uploaded.values()].some((text) => text.startsWith('//# allFunctionsCalledOnLoad'))).toBe(true)
-  for (const [id, text] of uploaded) expect(text).toBe(running.get(id)!)
+  for (const [id, text] of uploaded) expect(text).toBe(expected.get(id)!)
   expect(await mapsInOutput()).toEqual([])
 })
 
@@ -92,20 +93,22 @@ test('событие внутри спана приложения несёт е�
   expect(event?.contexts?.trace?.trace_id).toBe(event!.exception!.values[0]!.value)
 })
 
-/* Goes last: the build here is a second one. */
-test('другой выпуск того же кода — те же файлы: вкладке нечего качать заново', async () => {
-  const chunks = async (): Promise<string[]> => {
-    const files = await readdir(join(dir, '.output/public/_nuxt'), { recursive: true })
-    return files.filter((file) => file.endsWith('.js')).toSorted()
-  }
-  const before = await chunks()
+/* Goes last: the builds here are others. */
+test('другой выпуск того же кода и сборка без токена — те же файлы: вкладке нечего качать заново', async () => {
+  const before = await browserScripts(dir)
 
   sentry.behave('refuse')
   const refused = await build('release-2')
-
-  expect(before.length).toBeGreaterThan(0)
-  expect(await chunks()).toEqual(before)
+  const again = await browserScripts(dir)
   /* The store has refused the maps: the build says so and goes on, and they are not in the image anyway. */
   expect(refused).toContain('Карты исходников в Sentry не загружены, причина выше')
   expect(await mapsInOutput()).toEqual([])
-})
+
+  await build('release-2', { SENTRY_AUTH_TOKEN: '' })
+  const withoutToken = await browserScripts(dir)
+
+  expect(before.size).toBeGreaterThan(3)
+  expect(again).toEqual(before)
+  /* By bytes: a page must not carry anything for the maps, nor be another where nobody uploads them. */
+  expect(withoutToken).toEqual(before)
+}, 200_000)

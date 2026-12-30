@@ -1,3 +1,5 @@
+import { debugImagesOf } from './debug-images.ts'
+
 /* A Sentry envelope: a header line, then «item header, item» pairs. An item takes exactly `length` bytes, and without `length` it runs
    to the line feed. Work on bytes: an attachment can hold anything, and it must pass through unchanged. */
 
@@ -23,10 +25,12 @@ interface Addressee {
   dsn: string
   /** Its public key. */
   key: string
+  /** The directory of the browser files in an address: `/_nuxt/`. */
+  assets: string
 }
 
-/** The envelope for the store of the pod, with the user in its events. Everything else, including what was not parsed, passes through byte for byte. */
-export function addressed(envelope: Buffer, { user, dsn, key }: Addressee): Buffer<ArrayBuffer> {
+/** The envelope for the store of the pod, with the user and the ids of the source maps in its events. Everything else, including what was not parsed, passes through byte for byte. */
+export function addressed(envelope: Buffer, { user, dsn, key, assets }: Addressee): Buffer<ArrayBuffer> {
   const parts: Buffer[] = []
   let copied = 0
   let position = lineEnd(envelope, 0) + 1
@@ -46,7 +50,13 @@ export function addressed(envelope: Buffer, { user, dsn, key }: Addressee): Buff
     const end = length === undefined ? lineEnd(envelope, start) : start + length
     const event = header?.type === 'event' ? parseObject(envelope.subarray(start, end)) : undefined
     if (event !== undefined) {
-      const payload = Buffer.from(JSON.stringify({ ...event, user: { ...Object(event.user), ...user } }))
+      const images = debugImagesOf(event, assets)
+      const known = {
+        ...event,
+        user: { ...Object(event.user), ...user },
+        ...(images && { debug_meta: { ...Object(event.debug_meta), images } }),
+      }
+      const payload = Buffer.from(JSON.stringify(known))
       const itemHeader = length === undefined ? header : { ...header, length: payload.length }
       parts.push(envelope.subarray(copied, position), Buffer.from(`${JSON.stringify(itemHeader)}\n`), payload)
       copied = end

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { awaitUpload, parseTargets, startUpload, type UploadManifest } from '../../src/sentry/build/sourcemaps.ts'
+import { debugIdOf } from '../../src/sentry/debug-id.ts'
 import { type FakeSentry, startFakeSentry } from './helpers/fake-sentry.ts'
 
 /* The map uploader as a separate process, the way the build starts it. A successful upload is in app.test.ts. */
@@ -42,13 +43,13 @@ async function upload(
   return { output, code }
 }
 
-const DEBUG_ID = '6f1c2a8e-3b7d-4c11-9a52-0e4f8d2b7c13'
-const writeChunk = (part = 'client', id = DEBUG_ID) =>
+const DEBUG_ID = debugIdOf('entry.js')
+/** `id`: as the Sentry plugin marks a chunk of the server; one of the browser has no mark. */
+const writeChunk = (part = 'client', id?: string) =>
   Promise.all([
-    /* As the Sentry plugin marks it. */
     Bun.write(
       join(dir, part, 'entry.js'),
-      `e._sentryDebugIds[n]="${id}",e._sentryDebugIdIdentifier="sentry-dbid-${id}";console.log(1)`,
+      `${id === undefined ? '' : `e._sentryDebugIds[n]="${id}",e._sentryDebugIdIdentifier="sentry-dbid-${id}";`}console.log(1)`,
     ),
     Bun.write(join(dir, part, 'entry.js.map'), '{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA"}'),
   ])
@@ -135,7 +136,7 @@ describe('другие хранилища', () => {
   }, 60_000)
 
   test('серверная часть приходит позже браузерной, и её получают все', async () => {
-    const [SERVER_ID, serverDir] = [DEBUG_ID.replace('6f1c', '7a2d'), join(dir, 'server')]
+    const [SERVER_ID, serverDir] = ['7a2d2a8e-3b7d-4c11-9a52-0e4f8d2b7c13', join(dir, 'server')]
     const seen = debugIdsIn(sentry).length
     const { code } = await upload(
       { url: sentry.url, targets: [target()], serverDir },

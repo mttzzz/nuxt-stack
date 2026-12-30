@@ -12,8 +12,7 @@ import { timing } from './site.ts'
 
 const STACK_FILE = 'test/stack.ts'
 const OUTPUT = '.output'
-/* A fake key is enough: it is needed for the Sentry marks, without which the browser files get different names. */
-const BUILD_COMMAND = 'SENTRY_AUTH_TOKEN=none SENTRY_DEFERRED_UPLOAD_FILE=.tmp/maps.json bun run build'
+const BUILD_COMMAND = 'bun run build'
 
 /** Nothing to compare against: there is no build of the current sources. */
 export class NotBuiltError extends Error {

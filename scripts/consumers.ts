@@ -79,9 +79,8 @@ function errorsOf(output: string): Set<string> {
 
 /* Files of a build change with nearly every version; these are what a visitor sees or a search engine reads. */
 const SEEN = new Set(['status', 'header', 'page', 'file-overwritten'])
-/* As a rollout builds: the token is for the marks of Sentry in the files. */
 const BUILD_AND_COMPARE =
-  'rm -rf .tmp/compare; SENTRY_AUTH_TOKEN=none SENTRY_DEFERRED_UPLOAD_FILE=.tmp/maps.json bun run build && bun run nuxt-stack compare "$1"; cat .tmp/compare/result.json'
+  'rm -rf .tmp/compare; bun run build && bun run nuxt-stack compare "$1"; cat .tmp/compare/result.json'
 
 async function compared(copy: string, site: string, log: string): Promise<string[]> {
   const { output } = await run(copy, 'lane', 'exec', '--gib', '4', '--', 'sh', '-c', BUILD_AND_COMPARE, '-', site)

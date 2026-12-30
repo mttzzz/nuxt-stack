@@ -200,6 +200,9 @@ A separate process uploads them beside the build, the server's last, once the se
 failure is a warning and never fails the build. With `SENTRY_DEFERRED_UPLOAD_FILE` nobody waits: a store may read a map only when an event ARRIVES, so there the rollout waits for `.exit`
 before it replaces the pods. Errors that come earlier stay with places in the built files. On a large project the maps of the server add about a fifth to the time of the build, up to a fifth to its peak memory, and some megabytes to the upload.
 
+The files of the browser carry nothing for the maps and are the same bytes with `SENTRY_AUTH_TOKEN` and without. The id of a map is made of the file's name, by the uploader and by the
+tunnel alike, so events of tabs of an older build find their own maps. Therefore keep the hash of the content in the names of the files, as Nuxt does, and let the events through the tunnel.
+
 **Several stores for the maps.** `SENTRY_UPLOAD_TARGETS=https://errors.example.com my-org ERRORS_TOKEN` (quotes belong to the shell, not to the value): the address, the organization and the NAME of the variable that holds
 the token, more stores through a comma or on lines of their own. The project and the release are those of the first store, the one of `SENTRY_AUTH_TOKEN` and `SENTRY_URL`. All upload side by side,
 each further one has a minute. One that refuses or is silent is named in the output («карты НЕ загружены»); `.exit` speaks of the first store alone. A store without releases will do:

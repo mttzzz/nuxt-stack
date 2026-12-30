@@ -74,8 +74,7 @@ const EXPECTED: readonly [RegExp, string][] = [
   [/(?<="nuxt-stack\.[\w-]+","version":")[^"]*/gu, ''],
   [/(?<="prerenderedAt":[^<]*,)1\d{12}(?=[,\]])/gu, '0'],
   [/(?<="timestamp":)1\d{12}\b/gu, '0'],
-  /* The builds of former versions that uploaded the maps inside the build took this line off afterwards.
-   * The same number stands in the code of the chunk, and there it is compared. */
+  /* Builds of former versions marked their files for Sentry. */
   [/\n\/\/# debugId=[\da-f-]{36}$/gu, ''],
 ]
 
@@ -143,8 +142,6 @@ interface Side {
   cdn: string
   /** Builds that identified themselves in responses. */
   builds: Set<string>
-  /** Whether the scripts carry the markers Sentry uses to find the source map: one value per script. */
-  marks: Set<boolean>
 }
 
 interface Visit {
@@ -158,7 +155,7 @@ async function openSide(address: string, url: string, headers: Record<string, st
   if (home.status >= 400) throw new Error(`${address}: главная отвечает кодом ${String(home.status)}`)
   const cdn = /\bcdnURL:"(?<value>[^"]+)"/u.exec(home.body.toString())?.groups?.value ?? ''
   const facts = await siteFacts(url, home, headers)
-  return { address, url, headers, facts, cdn, builds: new Set(), marks: new Set() }
+  return { address, url, headers, facts, cdn, builds: new Set() }
 }
 
 /** A site that is already running. */
@@ -330,7 +327,6 @@ async function compareSides(
     const build = answer.headers.get(BUILD_HEADER)
     if (build !== null) side.builds.add(build)
     const type = answer.headers.get('content-type') ?? ''
-    if (type.includes('javascript')) side.marks.add(answer.body.includes('_sentryDebugIds'))
     return {
       answer,
       isFile: answer.status === 200 && !type.startsWith('text/html'),
@@ -404,11 +400,6 @@ async function compareSides(
 
   if (live.builds.size > 1) {
     throw new Error(`${live.address}: отвечают сразу ${String(live.builds.size)} сборки, идёт выкатка`)
-  }
-  if (live.marks.size > 0 && next.marks.size > 0 && live.marks.has(true) !== next.marks.has(true)) {
-    throw new Error(
-      'сборки сделаны по-разному: метки Sentry есть в скриптах только одной. Соберите, как выкатка: docs/release.md',
-    )
   }
   return { changes: [...changes.values()], ...counts }
 }

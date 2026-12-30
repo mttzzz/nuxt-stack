@@ -1,10 +1,12 @@
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { copyFile, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join } from 'node:path'
 
 import type * as BuildPlugins from '@sentry/bundler-plugins/core'
 import type { Glob } from 'bun'
 
+import { debugIdOf } from '../debug-id.ts'
 import type { UploadManifest, UploadTarget } from './sourcemaps.ts'
 
 /* Source map uploader, a separate process: `bun upload.ts <manifest>`, `SENTRY_AUTH_TOKEN` in the
@@ -26,6 +28,22 @@ const nameOf = ({ url, org }: UploadTarget): string => `${new URL(url).host}/${o
 const chunksIn = (dirs: string[]): string[] => {
   const chunks: Glob = new Bun.Glob('**/*.{js,mjs,cjs}{,.map}')
   return dirs.flatMap((cwd) => (existsSync(cwd) ? Array.from(chunks.scanSync({ cwd, absolute: true })) : []))
+}
+
+/* The files of the browser carry no id, so only the copies for a store get it. At the end, as a comment: not a line moves. The second form is the
+   one the Sentry CLI looks for; where it finds none, it puts a line of its own at the beginning, and the map would be one line off. */
+async function markedCopies(dirs: string[], to: string): Promise<string[]> {
+  const chunks = chunksIn(dirs).filter((file) => !file.endsWith('.map') && existsSync(`${file}.map`))
+  const copies = await Promise.all(
+    chunks.map(async (file) => {
+      const [copy, id] = [join(to, basename(file)), debugIdOf(file)]
+      const code = await Bun.file(file).text()
+      await Bun.write(copy, `${code}\n/* sentry-dbid-${id} _sentryDebugIds[n]="${id}" */`)
+      await copyFile(`${file}.map`, `${copy}.map`)
+      return [copy, `${copy}.map`]
+    }),
+  )
+  return copies.flat()
 }
 
 async function upload(
@@ -67,7 +85,13 @@ async function upload(
     )
     return uploaded && !failed
   }
-  const isBrowserSent = await send('браузер', chunksIn(dirs))
+  const copies = await mkdtemp(join(tmpdir(), 'nuxt-stack-maps-'))
+  let isBrowserSent: boolean
+  try {
+    isBrowserSent = await send('браузер', await markedCopies(dirs, copies))
+  } finally {
+    await rm(copies, { recursive: true, force: true })
+  }
   await serverReady
   const server = serverDir === undefined ? [] : chunksIn([serverDir])
   return (server.length === 0 || (await send('сервер', server))) && isBrowserSent
