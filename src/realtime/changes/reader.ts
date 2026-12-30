@@ -30,7 +30,8 @@ import { TRIGGERS } from './triggers.ts'
    whatever was not finished then is told as soon as it is. */
 
 const POLL_MS = 250
-/* A failover does not pass between two looks this close: longer than that and the pod asks anew which server it is. */
+/* A failover does not pass between two answers this close: longer than that and the pod asks anew which server it is. A pooler does not
+   refuse meanwhile, it holds the question and gives it to the new server. */
 const GLANCE_MS = 1_000
 /* The changes of a stream of writes gather this long; the first one after a silence does not wait. */
 const PACE_MS = 100
@@ -334,8 +335,8 @@ export function createChanges<List extends Tables>({
     const known = quiet
     /* Also when this very query fails. */
     quiet = undefined
-    if (known === undefined || performance.now() - known.at > GLANCE_MS || (isHeard() && seen === undefined))
-      return undefined
+    const isLate = (): boolean => known !== undefined && performance.now() - known.at > GLANCE_MS
+    if (known === undefined || isLate() || (isHeard() && seen === undefined)) return undefined
     const former = sql`${known.snapshot}::text::pg_snapshot`
     const found = await rowOf<Omit<Look, 'isAhead' | 'lines' | 'server'>>(
       db.execute(sql`
@@ -344,7 +345,8 @@ export function createChanges<List extends Tables>({
           ${isOld} as "isDue", ${TIMES}
         from ${reader} limit 1`),
     )
-    if (found === undefined || found.isNew || endOf(found.snapshot) < endOf(known.snapshot)) return undefined
+    if (found === undefined || found.isNew || isLate() || endOf(found.snapshot) < endOf(known.snapshot))
+      return undefined
     return { ...found, isAhead: false, server: seen?.server ?? '', lines: null }
   }
 

@@ -587,6 +587,18 @@ describe('the pod itself', () => {
     }
   })
 
+  test('a question the pooler has held through a change of the server is asked again whole, at once', async () => {
+    let held: Promise<unknown> = Promise.resolve()
+    pod(take, tables, () => held)
+    await Bun.sleep(600)
+    held = Bun.sleep(1200)
+    /* The question is under way by now. */
+    await Bun.sleep(300)
+    kinds.length = 0
+    await until('the answers', async () => kinds.length > 1 || undefined)
+    expect(kinds.slice(0, 2)).toEqual(['short', 'whole'])
+  })
+
   test('a write that was open while the pod found nothing is told when it is committed', async () => {
     pod()
     await Bun.sleep(400)
