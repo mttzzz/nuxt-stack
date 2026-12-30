@@ -99,7 +99,7 @@ const REFUSED_VALUE: readonly TextRule[] = [
     '$<open>[Filtered]',
   ],
   [/(?<open>\bToken (?<escape>\\*)")(?:(?!\bToken \\*")[^])*?(?=\k<escape>" is invalid)/gu, '$<open>[Filtered]'],
-  [/(?<escape>\\*)"[^"\\\s]+(?=\k<escape>" is out of range for type )/gu, '$<escape>"[Filtered]'],
+  [/(?<!\\)(?<escape>\\*)"[^"\\\s]+(?=\k<escape>" is out of range for type )/gu, '$<escape>"[Filtered]'],
   [/(?<open>(?<!\\)(?<escape>\\*)"JSON data, line \d+: )[^]*?(?=(?<!\\)\k<escape>"|$)/gu, '$<open>[Filtered]'],
 ]
 const RULES = [

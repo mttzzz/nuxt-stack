@@ -218,3 +218,13 @@ test('картинка в `data:` не вешает вкладку: строку
   expect(cleanBrowserEvent(image)).toBe(image)
   expect(performance.now() - startedAt).toBeLessThan(1000)
 })
+
+test.each([
+  ['backslashes', `${'\\'.repeat(100_000)}"`],
+  ['an open value', `invalid input syntax for type integer: "${'x "y" '.repeat(100_000)}`],
+  ['words before quotes', 'value "x" and '.repeat(70_000)],
+])('a long text does not hold the pod: %s', (_name, text) => {
+  const startedAt = performance.now()
+  cleanText(text)
+  expect(performance.now() - startedAt).toBeLessThan(1500)
+})
