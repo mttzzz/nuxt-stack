@@ -1,5 +1,20 @@
 # Changes
 
+## 3.34.0
+
+Роботу: можно
+
+- **The browser reports its errors without the Sentry SDK.** The package has a reporter of its own in the first file of the page: every page load carries about 32 KB (brotli) of code less, the first screen about 2.5 KB more, and there is no moment any more when the SDK has not arrived yet. **Remove `@sentry/vue` from `package.json`** (`@sentry/bun`, `@sentry/core` and `@sentry/vite-plugin` stay); if it is left, the build goes on as before. What arrives is as before: errors nobody caught, rejected promises, errors of components, the console, the logger, causes, breadcrumbs, the cutting out of secrets; `createLogger` and all options of `stack.sentry` stay, none has lost its sense. If page code imports `@sentry/vue` or `@sentry/browser` directly, it gets a client that is not started: use the logger.
+- Gone from the browser: Release Health, that is the sessions and the "crash free" share of a release. If an alert is built on it, delete the alert.
+- An error of a component carries the component's name and the place Vue names (`contexts.vue`). An error printed by a library and reported by the logger as well arrives as the logger tells it, with the tag. A thrown object with a getter that throws is now shown by its keys; the event used to be about the reporter itself.
+- **The count of events in an issue falls:** a tab tells the same fault once in ten minutes (a poll that fails all night: some 60 events). The SDK left out only an exact repeat of the event before, so a table with two broken cells sent dozens. An alert like "more than N events an hour" may need a lower N. A fault that differs in its cause, its caller or the words of the logger is another one and is told at once.
+- A page sends a hundred events an hour at most. The tunnel passes on the pause a store asks for (`429`, `Retry-After`, `X-Sentry-Rate-Limits`), and the tab is silent for so long.
+- One huge line in the log no longer costs the tab its later errors: its breadcrumb used to make every next event too large, and the tunnel answered 413. `?token=` and the like in an address are cut out of the arguments of the logger (`extra`) too.
+- Where the reporter itself fails on an error, an event with the text of that error arrives all the same; `extra.reporter` tells what has failed.
+- An issue of a bare `console.warn('text')` or `console.error('text')` without an error may open once more: its stack had four frames of the SDK at the end, they are gone. The others keep their type, text, frames and fingerprint.
+- **Source maps are uploaded in one way.** Without `SENTRY_DEFERRED_UPLOAD_FILE` the same uploader works and the build waits for it, five minutes at most; so `SENTRY_UPLOAD_TARGETS` works in a build inside Docker too. A failure is a warning, never a red build.
+- **The files of the browser carry nothing for the source maps**, 7 to 13 KB a page less, and are the same bytes with `SENTRY_AUTH_TOKEN` and without. The id of a map is made of the file's name, by the uploader and by the tunnel; events of tabs of an older build find their maps as before. A tab of this version answered by a pod of a former one (a rollback, some seconds of the first rollout) leaves its errors without lines of the source: the tunnel of this version is what adds the ids. If the project sets the names of the files itself (`entryFileNames`, `chunkFileNames`), keep `[hash]` in them. The first rollout changes the names of all browser files; `nuxt-stack compare` shows them once as changed, and needs no `SENTRY_AUTH_TOKEN=none` in the build any more.
+
 ## 3.33.1
 
 Роботу: можно

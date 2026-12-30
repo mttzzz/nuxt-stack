@@ -100,7 +100,7 @@ const pluginOptions = ({ org, project, release }: UploadIdentity): SentryVitePlu
 })
 
 /* `$0` is bun, `$1` the uploader, `$2` the manifest. */
-const WRAPPER = '"$0" "$1" "$2"; code=$?; rm -rf "$TMPDIR"; echo $code > "$2.exit"'
+const WRAPPER = '"$0" "$1" "$2"; code=$?; rm -rf "$2.tmp"; echo $code > "$2.exit"'
 
 /* Everything the uploader and those it starts put aside: a killed one cannot clear it away. */
 const tempOf = (file: string): string => `${file}.tmp`
