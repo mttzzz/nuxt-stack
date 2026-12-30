@@ -1,7 +1,5 @@
-import { isEnabled } from '@sentry/bun'
+import { getClient, isEnabled } from '@sentry/bun'
 import { defineHandler, getRequestIP, type RequestEvent, setResponseStatus } from 'nuxt/server'
-
-import { tunnelIngestUrl } from '#nuxt-stack/sentry/config'
 
 import { isReaderRegistered, requestSession } from '../../../access/server/session.ts'
 import { withUser } from '../utils/envelope.ts'
@@ -19,12 +17,13 @@ async function senderOf(event: RequestEvent): Promise<unknown> {
   return state.status === 'user' ? state.user : undefined
 }
 
-/* Tunnel for browser events: blockers cut off direct requests to Sentry. The ingest address is baked into the
-   build, so nothing can be forwarded through it to someone else's address. The server fills in the user and IP:
-   Sentry sees the pod's address, and the browser does not report the user. */
+/* Tunnel for browser events: blockers cut off direct requests to Sentry. The address is that of the server SDK,
+   never the one an envelope names, so nothing can be forwarded through it to someone else's address. The server
+   fills in the user and IP: Sentry sees the pod's address, and the browser does not report the user. */
 export default defineHandler(async (event) => {
+  const dsn = getClient()?.getDsn()
   /* The test stand is the same kind of production build, and the browser there sends events too. */
-  if (!isEnabled()) {
+  if (!isEnabled() || dsn === undefined) {
     setResponseStatus(event, 204)
     return null
   }
@@ -43,8 +42,10 @@ export default defineHandler(async (event) => {
 
   const ip = getRequestIP(event, { xForwardedFor: true })
   const user = { ...requestUser(await senderOf(event)), ...(ip && { ip_address: ip }) }
+  const { protocol, host, port, path, projectId } = dsn
+  const origin = `${protocol}://${host}${port && `:${port}`}${path && `/${path}`}`
   try {
-    const { status } = await fetch(tunnelIngestUrl, {
+    const { status } = await fetch(`${origin}/api/${projectId}/envelope/`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-sentry-envelope' },
       body: withUser(envelope, user),

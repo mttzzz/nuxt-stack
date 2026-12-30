@@ -20,7 +20,7 @@ import { routePatternSource } from './build/route-patterns.ts'
 import { addEarlyEntry } from './build/server-build.ts'
 import { setupSourcemaps } from './build/sourcemaps.ts'
 import { buildIgnoreErrors } from './ignore-errors.ts'
-import { tunnelIngestUrlOf } from './runtime/utils/tunnel-ingest-url.ts'
+import { isDsn } from './runtime/utils/dsn.ts'
 import type { SentryOptions } from './types.ts'
 
 const TUNNEL_PATH = '/api/sentry-tunnel'
@@ -47,7 +47,8 @@ export function setupSentry(options: SentryOptions, nuxt: Nuxt): void {
     if (!options[key]) throw new Error(`[nuxt-stack] не задан \`stack.sentry.${key}\``)
   }
   const { dsn, org, project } = options
-  const tunnelIngestUrl = tunnelIngestUrlOf(dsn)
+  /* Fails the build instead of silently losing production events. */
+  if (!isDsn(dsn)) throw new Error('[nuxt-stack] stack.sentry.dsn: это не DSN Sentry')
   const { client = {} } = options
   const disabledRoutes =
     client === false ? [] : (client.disabledRoutes ?? []).map((pattern) => routePatternSource(pattern))
@@ -70,7 +71,6 @@ export function setupSentry(options: SentryOptions, nuxt: Nuxt): void {
   const config = {
     dsn,
     release,
-    tunnelIngestUrl,
     ignoreErrors: buildIgnoreErrors(options.ignoreNetworkErrors ?? false, options.additionalIgnorePatterns ?? []),
   }
   const { dst } = addTemplate({

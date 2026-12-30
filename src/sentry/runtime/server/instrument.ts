@@ -4,6 +4,7 @@ import { dsn, release } from '#nuxt-stack/sentry/config'
 import { traceLinkIntegration } from '#nuxt-stack/sentry/trace-link'
 
 import { isDeployed } from '../../../server/deployed.ts'
+import { podDsn } from '../utils/dsn.ts'
 import { installLineConsole } from '../utils/line-console.ts'
 import { buildServerSentryOptions } from '../utils/server-options.ts'
 
@@ -33,7 +34,7 @@ if (env.NODE_ENV === 'production' && isWanted && !deployed) {
 
 initWithoutDefaultIntegrations(
   buildServerSentryOptions({
-    dsn,
+    dsn: podDsn(env.SENTRY_DSN, dsn),
     release,
     enabled: isWanted && deployed,
     extraIntegrations: traceLinkIntegration === undefined ? [] : [traceLinkIntegration()],

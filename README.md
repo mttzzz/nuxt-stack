@@ -179,6 +179,7 @@ logger.error('заказ не сохранён', error) // a line and an issue
 | Variable                      | What it does                                                                                                      |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `SENTRY_RELEASE`              | release name; at build time                                                                                       |
+| `SENTRY_DSN`                  | in the pod: the store all events go to instead of `stack.sentry.dsn` of the build                                 |
 | `SENTRY_AUTH_TOKEN`           | uploading source maps; at build time, without it there are no maps                                                |
 | `SENTRY_DEFERRED_UPLOAD_FILE` | a separate process uploads the maps, the build does not wait for it; `.log`, `.pid` and `.exit` appear next to it |
 | `SENTRY_DISABLED`             | `1`: server Sentry is off, the tunnel responds 204; `0`: on anywhere                                              |
@@ -186,6 +187,10 @@ logger.error('заказ не сохранён', error) // a line and an issue
 **Server-side Sentry works only in a Kubernetes pod** and not where [tests are running](docs/boot-check.md): a production build started for a check would send its
 crashes to the production project. A line in the log says that it is off. If the server lives outside the cluster, set `SENTRY_DISABLED=0`, but not for the sake of a check:
 events will go to the real project.
+
+**Another store.** Anything that speaks Sentry's envelope protocol will do. `SENTRY_DSN=http://<key>@errors.example.com:8080/1` in the pod and a restart send there the events of the server and,
+through the tunnel, of the browser, also of the tabs that are open already; without the variable they go to the DSN of the build again. A value that is no DSN is
+named in the log at the start, and the DSN of the build stays.
 
 ## The tab survives a rollout
 

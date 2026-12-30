@@ -1,5 +1,5 @@
 export interface SentryOptions {
-  /** Project DSN. A literal: everyone can see it in the browser, it is not a secret. */
+  /** Project DSN. A literal: everyone can see it in the browser, it is not a secret. `SENTRY_DSN` of the pod sends all events elsewhere, without a build. */
   dsn: string
   /** Sentry organization and project the build uploads source maps to. */
   org: string
