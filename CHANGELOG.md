@@ -4,6 +4,10 @@
 
 Роботу: можно
 
+- **A value Postgres quotes in its refusal no longer gets into the log and Sentry.** `invalid input syntax for type integer: "…"`, `value "…" is out of range`, the piece of a broken JSON in `detail` and `where`: with `[Filtered]` in place of the value, whichever way the error is handed to the logger, the console or Sentry. The sentence and the code stay, and so does what is the cause itself (`""`, `"undefined"`, `"[object Object]"`). Nothing to change.
+- `rootCauseMessage` gives such a message without the value, so a job stores its reason without it, a flow too. If the project compares that text with a value in it (`=== 'invalid input syntax for type integer: "abc"'`), compare the SQLSTATE.
+- Where a Postgres error has lost its object (`{ error: error.message }`), the known sentences are cut by their words. A quoted word later on the same line is cut together with the value: Postgres does not escape quotes, so the end of the value cannot be seen.
+- `/checks`: a question that Postgres refused because of a value is answered with the sentence, `invalid input syntax for type integer: "[Filtered]"`, instead of `отказ базы 22P02`. A check that is broken so today says it once more.
 - Live data: a pod that finds nothing new asks the database a short question instead of the whole one. Postgres spends about a third of the processor time on it (0.55 ms against 1.9 on a stand), four times a second in every pod. Nothing to change.
 
 ## 3.32.0
