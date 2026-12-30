@@ -6,6 +6,7 @@ import { type Browser, type Page, chromium } from 'playwright-core'
 
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from './helpers/app.ts'
 import { type FakeSentry, type SentryEvent, startFakeSentry } from './helpers/fake-sentry.ts'
+import { originalPlace, runningScripts, shownPlace, uploadedScripts } from './helpers/maps.ts'
 import { BOT, BOT_URL, LAUNCH, PRIVATE_TEXT, SIGNATURE } from './helpers/secrets.ts'
 import { flushSdk, play, sdkReady } from './helpers/tab.ts'
 
@@ -387,26 +388,79 @@ describe('туннель', () => {
   })
 })
 
-test('карты исходников загружены отдельным процессом, а в образ и на CDN не попали', async () => {
-  const manifest = join(dir, 'upload/sentry.json')
-  const [exit, log, pid] = await Promise.all(
-    ['exit', 'log', 'pid'].map((name) => Bun.file(`${manifest}.${name}`).text()),
-  )
+describe('карты исходников', () => {
+  const manifest = () => join(dir, 'upload/sentry.json')
 
-  expect(exit).toBe('0\n')
-  expect(pid).toMatch(/^\d+\n$/u)
-  expect(log).toMatch(/карт загружено [1-9]/u)
-  expect(await Bun.file(manifest).json()).toEqual({
-    version: 1,
-    org: 'example-org',
-    project: 'fixture',
-    release: { name: 'release-1', setCommits: { auto: true, ignoreMissing: true }, deploy: { env: 'production' } },
-    url: sentry.url,
-    dirs: [join(dir, '.nuxt/dist/client')],
+  /* The build does not wait for the uploader. */
+  beforeAll(async () => {
+    while (!(await Bun.file(`${manifest()}.exit`).exists())) await Bun.sleep(50)
   })
-  expect(sentry.apiCalls).toContain('POST /api/0/organizations/example-org/artifactbundle/assemble/')
-  const output = await readdir(join(dir, '.output'), { recursive: true })
-  expect(output.filter((file) => file.includes('.map'))).toEqual([])
+
+  test('загружены отдельным процессом, браузера и сервера, а в образ и на CDN не попали', async () => {
+    const [exit, log, pid] = await Promise.all(
+      ['exit', 'log', 'pid'].map((name) => Bun.file(`${manifest()}.${name}`).text()),
+    )
+
+    expect(exit).toBe('0\n')
+    expect(pid).toMatch(/^\d+\n$/u)
+    expect(log).toMatch(/браузер: файлов \d+, карт загружено [1-9]/u)
+    expect(log).toMatch(/сервер: файлов \d+, карт загружено [1-9]/u)
+    expect(await Bun.file(manifest()).json()).toEqual({
+      version: 1,
+      org: 'example-org',
+      project: 'fixture',
+      release: { name: 'release-1', setCommits: { auto: true, ignoreMissing: true }, deploy: { env: 'production' } },
+      url: sentry.url,
+      dirs: [join(dir, '.nuxt/dist/client')],
+      serverDir: join(dir, '.nuxt/dist/server-maps'),
+    })
+    const output = await readdir(join(dir, '.output'), { recursive: true })
+    expect(output.filter((file) => file.includes('.map'))).toEqual([])
+    expect([...(await runningScripts(dir)).values()].filter((text) => text.includes('sourceMappingURL='))).toEqual([])
+  })
+
+  /* The CLI adds a line of its own to a script whose id it does not find, and all places move by one. */
+  test('загружены ровно те файлы, что работают', async () => {
+    const running = await runningScripts(dir)
+    const uploaded = uploadedScripts(sentry)
+
+    expect([...running.values()].filter((text) => text.includes('instrument.server.mjs'))).toHaveLength(1)
+    expect(uploaded.size).toBeGreaterThan(20)
+    /* The place in the chunk Nuxt adds a line to is checked below, in the browser. */
+    expect([...running.values()].find((text) => text.includes('detached boom'))).toStartWith('//# allFunctions')
+    for (const [id, text] of uploaded) expect(text).toBe(running.get(id)!)
+  })
+
+  test('ошибка сервера показана строкой исходника', async () => {
+    await get('boom')
+    const [event] = await serverEvents()
+
+    expect(shownPlace(sentry, event!)).toEqual({
+      file: expect.stringMatching(/server\/api\/\[scenario\]\.get\.ts$/u),
+      text: "throw new TypeError('boom')",
+    })
+  })
+
+  test.each([
+    [
+      'входа, который встаёт до приложения',
+      'instrument.server.mjs',
+      'SENTRY_DSN — не DSN',
+      /runtime\/utils\/dsn\.ts$/u,
+    ],
+    /* Its first lines are written by the build, not by a source. */
+    ['главного файла', 'index.mjs', 'crashAt("import")', /server\/plugins\/00\.crash\.ts$/u],
+  ])('карта %s показывает на свои строки', async (_name, name, text, file) => {
+    const code = await Bun.file(join(dir, '.output/server', name)).text()
+    const lines = code.split('\n')
+    const line = lines.findIndex((item) => item.includes(text))
+    const id = /sentry-dbid-(?<id>[\da-f-]{36})/u.exec(code)!.groups!.id!
+
+    expect(originalPlace(sentry, id, line + 1, lines[line]!.search(/\S/u) + 1)).toEqual({
+      file: expect.stringMatching(file),
+      text: expect.stringContaining(text.replaceAll('"', "'")),
+    })
+  })
 })
 
 describe('браузер', () => {
@@ -458,6 +512,17 @@ describe('браузер', () => {
     const page = await open()
     await play(page, scenario)
     expect(errorsOf(await eventsOf(page))).toEqual([[title]])
+  })
+
+  test('ошибка в чанке показана строкой исходника', async () => {
+    const page = await open()
+    await play(page, 'detached')
+    const [event] = await eventsOf(page)
+
+    expect(shownPlace(sentry, event!)).toEqual({
+      file: expect.stringMatching(/app\/scenarios\.ts$/u),
+      text: "throw new RangeError('detached boom')",
+    })
   })
 
   test('logger.error — issue с причиной в заголовке', async () => {

@@ -3,7 +3,6 @@
 declare module '#nuxt-stack/sentry/config' {
   export const dsn: string
   export const release: string | undefined
-  export const tunnelIngestUrl: string
   export const ignoreErrors: (string | RegExp)[]
 }
 

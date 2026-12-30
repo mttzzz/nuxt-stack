@@ -3,6 +3,7 @@ import { join } from 'node:path'
 
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from './helpers/app.ts'
 import { type FakeSentry, startFakeSentry } from './helpers/fake-sentry.ts'
+import { shownPlace } from './helpers/maps.ts'
 
 /* `stack.sentry.client: false`: the production build of a site without JavaScript, where `@sentry/vue` is not installed. */
 
@@ -55,9 +56,10 @@ test('туннеля нет: 404, как у любого неизвестног�
 })
 
 test.each([
-  ['ручка', '/api/boom', 'TypeError: ручка упала'],
-  ['отрисовка страницы', '/?broken', 'RangeError: страница не нарисована'],
-])('%s упала — одно событие с релизом', async (_name, path, title) => {
+  ['ручка', '/api/boom', 'TypeError: ручка упала', /server\/api\/boom\.get\.ts$/u],
+  /* Built twice, by Vite and then by Nitro. */
+  ['отрисовка страницы', '/?broken', 'RangeError: страница не нарисована', /app\/pages\/index\.vue$/u],
+])('%s упала — одно событие с релизом и строкой исходника', async (_name, path, title, file) => {
   const response = await fetch(url + path)
   await fetch(`${url}/api/flush`, { method: 'POST' })
   const [event, ...rest] = sentry.takeEvents()
@@ -67,6 +69,10 @@ test.each([
   expect(`${value?.type}: ${value?.value}`).toBe(title)
   expect(event?.release).toBe('release-1')
   expect(rest).toEqual([])
+  expect(shownPlace(sentry, event!)).toEqual({
+    file: expect.stringMatching(file),
+    text: expect.stringContaining(title.split(': ')[1]!),
+  })
 })
 
 test('релиз с коммитами заведён, как и у проекта с браузером', () => {

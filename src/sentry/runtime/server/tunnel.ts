@@ -1,15 +1,16 @@
-import { isEnabled } from '@sentry/bun'
+import { getClient, isEnabled } from '@sentry/bun'
+import { dsnToString } from '@sentry/core'
 import { defineHandler, getRequestIP, type RequestEvent, setResponseStatus } from 'nuxt/server'
 
-import { tunnelIngestUrl } from '#nuxt-stack/sentry/config'
-
 import { isReaderRegistered, requestSession } from '../../../access/server/session.ts'
-import { withUser } from '../utils/envelope.ts'
+import { addressed } from '../utils/envelope.ts'
 import { requestUser } from '../utils/request-user.ts'
 
 /* The address is open to everyone, and the body is loaded into memory whole: Bun's ceiling is 128 MB, and a few
    such requests would bring down the pod. Sentry accepts an event of up to 1 MiB. */
 const MAX_ENVELOPE_BYTES = 4 * 1024 * 1024
+/* A store that is silent would otherwise hold the envelopes in memory, and the connections of the tabs. */
+const STORE_TIMEOUT_MS = 5_000
 
 /* The tunnel has no `/access` wrapper, so it reads the session itself. In a project without `/access` a project
    hook puts the user into the context. */
@@ -19,12 +20,13 @@ async function senderOf(event: RequestEvent): Promise<unknown> {
   return state.status === 'user' ? state.user : undefined
 }
 
-/* Tunnel for browser events: blockers cut off direct requests to Sentry. The ingest address is baked into the
-   build, so nothing can be forwarded through it to someone else's address. The server fills in the user and IP:
-   Sentry sees the pod's address, and the browser does not report the user. */
+/* Tunnel for browser events: blockers cut off direct requests to Sentry. The address is that of the server SDK,
+   never the one an envelope names, so nothing can be forwarded through it to someone else's address. The server
+   fills in the user and IP: Sentry sees the pod's address, and the browser does not report the user. */
 export default defineHandler(async (event) => {
+  const dsn = getClient()?.getDsn()
   /* The test stand is the same kind of production build, and the browser there sends events too. */
-  if (!isEnabled()) {
+  if (!isEnabled() || dsn === undefined) {
     setResponseStatus(event, 204)
     return null
   }
@@ -43,11 +45,18 @@ export default defineHandler(async (event) => {
 
   const ip = getRequestIP(event, { xForwardedFor: true })
   const user = { ...requestUser(await senderOf(event)), ...(ip && { ip_address: ip }) }
+  const { protocol, host, port, path, projectId, publicKey = '' } = dsn
+  const origin = `${protocol}://${host}${port ? `:${port}` : ''}${path ? `/${path}` : ''}`
   try {
-    const { status } = await fetch(tunnelIngestUrl, {
+    const { status } = await fetch(`${origin}/api/${projectId}/envelope/`, {
       method: 'POST',
-      headers: { 'content-type': 'application/x-sentry-envelope' },
-      body: withUser(envelope, user),
+      headers: {
+        'content-type': 'application/x-sentry-envelope',
+        /* Not every store reads the key from the envelope itself. */
+        'x-sentry-auth': `Sentry sentry_version=7, sentry_client=nuxt-stack.tunnel, sentry_key=${publicKey}`,
+      },
+      body: addressed(envelope, { user, dsn: dsnToString(dsn), key: publicKey }),
+      signal: AbortSignal.timeout(STORE_TIMEOUT_MS),
     })
     return { status }
   } catch {

@@ -17,11 +17,26 @@ function parseObject(bytes: Buffer): Record<string, unknown> | undefined {
   }
 }
 
-/** Writes the user fields into the envelope's events. Everything else, including what was not parsed, passes through byte for byte. */
-export function withUser(envelope: Buffer, user: Record<string, string>): Buffer<ArrayBuffer> {
+interface Addressee {
+  user: Record<string, string>
+  /** Of the pod: the tab knows only the one of the build. */
+  dsn: string
+  /** Its public key. */
+  key: string
+}
+
+/** The envelope for the store of the pod, with the user in its events. Everything else, including what was not parsed, passes through byte for byte. */
+export function addressed(envelope: Buffer, { user, dsn, key }: Addressee): Buffer<ArrayBuffer> {
   const parts: Buffer[] = []
   let copied = 0
   let position = lineEnd(envelope, 0) + 1
+  const top = parseObject(envelope.subarray(0, position))
+  if (top !== undefined) {
+    /* The SDK names the key once more, in the context of the trace. */
+    const trace = top.trace ? { trace: { ...Object(top.trace), public_key: key } } : undefined
+    parts.push(Buffer.from(JSON.stringify({ ...top, dsn, ...trace })))
+    copied = position - 1
+  }
   while (position < envelope.length) {
     const headerEnd = lineEnd(envelope, position)
     const header = parseObject(envelope.subarray(position, headerEnd))

@@ -1,9 +1,9 @@
-import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import type { UploadManifest } from '../../src/sentry/build/sourcemaps.ts'
+import { parseTargets, type UploadManifest } from '../../src/sentry/build/sourcemaps.ts'
 import { type FakeSentry, startFakeSentry } from './helpers/fake-sentry.ts'
 
 /* The map uploader as a separate process, the way the build starts it. A successful upload is in app.test.ts. */
@@ -19,20 +19,42 @@ beforeAll(async () => {
 })
 afterAll(() => Promise.all([sentry.stop(), rm(dir, { recursive: true })]))
 
-async function upload(manifest: Partial<UploadManifest>) {
+/** `tokens` are the variables of the environment beside the first token, `buildServer` is what the build does while the uploader is at work. */
+async function upload(
+  manifest: Partial<UploadManifest>,
+  tokens: Record<string, string> = {},
+  buildServer?: () => Promise<void>,
+) {
   const file = join(dir, 'manifest.json')
-  await Bun.write(file, JSON.stringify({ version: 1, org: 'example-org', project: 'my-app', dirs: [dir], ...manifest }))
+  await Bun.write(
+    file,
+    JSON.stringify({ version: 1, org: 'example-org', project: 'my-app', dirs: [join(dir, 'client')], ...manifest }),
+  )
   const child = Bun.spawn(['bun', UPLOADER, file], {
-    env: { ...process.env, SENTRY_AUTH_TOKEN: 'sntrys_test', SENTRY_CLI_NO_TELEMETRY: '1' },
+    env: { ...process.env, SENTRY_AUTH_TOKEN: 'sntrys_test', SENTRY_CLI_NO_TELEMETRY: '1', ...tokens },
+    stdin: 'pipe',
     stdout: 'pipe',
     stderr: 'pipe',
   })
+  await buildServer?.()
+  await child.stdin.end()
   const [output, code] = await Promise.all([new Response(child.stdout).text(), child.exited])
   return { output, code }
 }
 
+const DEBUG_ID = '6f1c2a8e-3b7d-4c11-9a52-0e4f8d2b7c13'
+const writeChunk = (part = 'client', id = DEBUG_ID) =>
+  Promise.all([
+    /* As the Sentry plugin marks it. */
+    Bun.write(
+      join(dir, part, 'entry.js'),
+      `e._sentryDebugIds[n]="${id}",e._sentryDebugIdIdentifier="sentry-dbid-${id}";console.log(1)`,
+    ),
+    Bun.write(join(dir, part, 'entry.js.map'), '{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA"}'),
+  ])
+
 test('карт в сборке нет — код 1: выкатка обязана об этом предупредить', async () => {
-  await Bun.write(join(dir, 'entry.js'), 'console.log(1)')
+  await Bun.write(join(dir, 'client/entry.js'), 'console.log(1)')
   const { code, output } = await upload({ url: sentry.url })
 
   expect(code).toBe(1)
@@ -40,12 +62,123 @@ test('карт в сборке нет — код 1: выкатка обязан�
 })
 
 test('Sentry недоступен — код 1, причина в журнале', async () => {
-  await Promise.all([
-    Bun.write(join(dir, 'entry.js'), '//# debugId=6f1c2a8e-3b7d-4c11-9a52-0e4f8d2b7c13\nconsole.log(1)'),
-    Bun.write(join(dir, 'entry.js.map'), '{"version":3,"sources":["a.ts"],"names":[],"mappings":"AAAA"}'),
-  ])
+  await writeChunk()
   const { code, output } = await upload({ url: 'http://127.0.0.1:9' })
 
   expect(code).toBe(1)
   expect(output).toContain('ошибка: ')
 }, 60_000)
+
+describe('другие хранилища', () => {
+  let other: FakeSentry
+  const release = {
+    name: 'r1',
+    setCommits: { auto: true, ignoreMissing: true },
+    deploy: { env: 'production' },
+  } as const
+  const target = () => ({ url: other.url, org: 'other-org', tokenFrom: 'OTHER_TOKEN', timeoutMs: 60_000 })
+  const debugIdsIn = (store: FakeSentry) =>
+    store.uploaded().flatMap(({ name, text }) => (name.endsWith('.map') ? [JSON.parse(text).debug_id] : []))
+
+  beforeEach(async () => {
+    await other?.stop()
+    /* As a store that has no releases: maps are found by the debug id. */
+    other = startFakeSentry({ token: 'other-secret', hasReleases: false })
+    await writeChunk()
+  })
+  afterAll(() => other.stop())
+
+  test('карты уходят и туда, со своим токеном', async () => {
+    const seen = debugIdsIn(sentry).length
+    const { code, output } = await upload(
+      { url: sentry.url, release, targets: [target()] },
+      { OTHER_TOKEN: 'other-secret' },
+    )
+
+    expect(code).toBe(0)
+    expect(debugIdsIn(sentry).slice(seen)).toEqual([DEBUG_ID])
+    expect(debugIdsIn(other)).toEqual([DEBUG_ID])
+    expect(output).toContain(
+      `${new URL(other.url).host}/other-org/my-app, релиз r1, браузер: файлов 2, карт загружено 1`,
+    )
+    expect(output).not.toContain('НЕ загружены')
+  }, 60_000)
+
+  test.each<[string, Record<string, string>, 'well' | 'refuse']>([
+    ['чужой токен', { OTHER_TOKEN: 'wrong-secret' }, 'well'],
+    ['отказ 403', { OTHER_TOKEN: 'other-secret' }, 'refuse'],
+    ['переменной с токеном нет', {}, 'well'],
+  ])(
+    '%s — назван в журнале, код первого хранилища прежний, токенов в журнале нет',
+    async (_name, tokens, mode) => {
+      other.behave(mode)
+      const { code, output } = await upload({ url: sentry.url, release, targets: [target()] }, tokens)
+
+      expect(code).toBe(0)
+      expect(debugIdsIn(other)).toEqual([])
+      expect(output).toContain(`${new URL(other.url).host}/other-org: карты НЕ загружены`)
+      expect(output).not.toMatch(/(?:other|wrong)-secret|sntrys_test/u)
+    },
+    60_000,
+  )
+
+  test('молчит — срок кончается, и выкатка идёт дальше; за собой ничего не оставлено', async () => {
+    other.behave('silent')
+    const startedAt = performance.now()
+    const targets = [{ ...target(), timeoutMs: 4_000 }]
+    const { code, output } = await upload({ url: sentry.url, targets }, { OTHER_TOKEN: 'other-secret' })
+
+    expect(code).toBe(0)
+    expect(performance.now() - startedAt).toBeLessThan(8_000)
+    expect(output).toContain('карты НЕ загружены, нет ответа за 4 с')
+    expect((await readdir(dir)).toSorted()).toEqual(['client', 'manifest.json'])
+  }, 60_000)
+
+  test('серверная часть приходит позже браузерной, и её получают все', async () => {
+    const [SERVER_ID, serverDir] = [DEBUG_ID.replace('6f1c', '7a2d'), join(dir, 'server')]
+    const seen = debugIdsIn(sentry).length
+    const { code } = await upload(
+      { url: sentry.url, targets: [target()], serverDir },
+      { OTHER_TOKEN: 'other-secret' },
+      async () => {
+        while (debugIdsIn(sentry).length === seen) await Bun.sleep(20)
+        /* An uploader that does not wait would be gone by now. */
+        await Bun.sleep(1000)
+        await writeChunk('server', SERVER_ID)
+      },
+    )
+    await rm(serverDir, { recursive: true })
+
+    expect(code).toBe(0)
+    expect(debugIdsIn(sentry).slice(seen)).toEqual([DEBUG_ID, SERVER_ID])
+    expect(new Set(debugIdsIn(other))).toEqual(new Set([DEBUG_ID, SERVER_ID]))
+  }, 60_000)
+
+  test('первое хранилище отказало — код 1, а второе карты получило', async () => {
+    const manifest = { url: 'http://127.0.0.1:9', targets: [target()] }
+    const { code } = await upload(manifest, { OTHER_TOKEN: 'other-secret' })
+
+    expect(code).toBe(1)
+    expect(debugIdsIn(other)).toEqual([DEBUG_ID])
+  }, 60_000)
+})
+
+test('SENTRY_UPLOAD_TARGETS: адрес, организация и имя переменной; остальное пропущено, без самого значения', () => {
+  const warn = mock((_text: string) => {})
+  const targets = parseTargets(
+    `https://errors.example.com/ my-org ERRORS_TOKEN,
+     http://10.0.0.7:8080/base  other  OTHER_TOKEN
+     errors.example.com my-org ERRORS_TOKEN
+     https://errors.example.com my-org a1b2c3d4
+     https://user:secret@errors.example.com my-org ERRORS_TOKEN
+     https://errors.example.com my-org`,
+    warn,
+  )
+
+  expect(targets).toEqual([
+    { url: 'https://errors.example.com', org: 'my-org', tokenFrom: 'ERRORS_TOKEN', timeoutMs: 60_000 },
+    { url: 'http://10.0.0.7:8080/base', org: 'other', tokenFrom: 'OTHER_TOKEN', timeoutMs: 60_000 },
+  ])
+  expect(warn.mock.calls.map(([text]) => /цель \d/u.exec(text)?.[0])).toEqual(['цель 3', 'цель 4', 'цель 5', 'цель 6'])
+  expect(warn.mock.calls.join()).not.toMatch(/a1b2c3d4|secret/u)
+})
