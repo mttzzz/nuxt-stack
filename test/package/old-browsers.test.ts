@@ -120,7 +120,7 @@ test('what a tab loads asks for nothing iOS 16.4 has not', async () => {
     )
     const child = Bun.spawn(['bun', 'check', '-p', config], { cwd: REPO, stdout: 'pipe', stderr: 'pipe' })
     const said = `${await Bun.readableStreamToText(child.stdout)}${await Bun.readableStreamToText(child.stderr)}`
-    expect(said).toMatch(/checked \d{3}/iu)
+    expect(said).toMatch(/(?:checked|no type errors in) \d{3}/iu)
     return said.split('\n').filter((line) => line.includes('error TS'))
   }
   const known = new Set(await check('ESNext'))

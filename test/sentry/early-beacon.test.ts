@@ -1,60 +1,11 @@
-import { describe, expect, mock, test } from 'bun:test'
-import { createContext, runInContext } from 'node:vm'
+import { describe, expect, test } from 'bun:test'
 
 import { parse } from 'acorn'
 
 import type { ChunkReloadBlockedEventDetail, LoadTimeoutDetail } from '../../src/deploy-guard/events.ts'
-import { type EarlyBeaconOptions, buildEarlyBeaconScript } from '../../src/sentry/build/early-beacon.ts'
-import type { SentryEvent } from './helpers/fake-sentry.ts'
+import { buildEarlyBeaconScript } from '../../src/sentry/build/early-beacon.ts'
+import { eventOf, openDocument as open, OPTIONS, PAGE } from './helpers/beacon.ts'
 import { LAUNCH, PRIVATE_TEXT, SIGNATURE } from './helpers/secrets.ts'
-
-const OPTIONS: EarlyBeaconOptions = {
-  dsn: 'https://key@sentry.example.com/42',
-  tunnelEndpoint: '/api/sentry-tunnel',
-  release: 'a1b2c3d',
-  disabledRoutes: [],
-  version: '1.0.0',
-}
-const PAGE = 'https://app.example.com/invite/abc?from=mail'
-
-type SendBeacon = (url: string, body: string) => boolean
-
-/* The script runs in a separate global that has only `window`: access to anything else is a ReferenceError, not someone else's value. */
-function open(
-  options: Partial<EarlyBeaconOptions> = {},
-  {
-    page = PAGE,
-    sendBeacon = () => true,
-    userAgent = 'Старый браузер',
-  }: { page?: string; sendBeacon?: SendBeacon | null; userAgent?: string } = {},
-) {
-  const listeners = new Map<string, (event: { detail: unknown }) => void>()
-  const beacon = mock(sendBeacon ?? (() => true))
-  const fetchMock = mock((_url: string, _init: { body: string; keepalive: boolean; method: string }) =>
-    Promise.reject(new Error('офлайн')),
-  )
-  const { href, hostname, pathname } = new URL(page)
-  const window: Pick<Window, '__nuxtStackSentry'> & Record<string, unknown> = {
-    location: { href, hostname, pathname },
-    navigator: { userAgent, sendBeacon: sendBeacon === null ? undefined : beacon },
-    crypto,
-    fetch: fetchMock,
-    addEventListener: (type: string, listener: (event: { detail: unknown }) => void) => listeners.set(type, listener),
-  }
-  runInContext(buildEarlyBeaconScript({ ...OPTIONS, ...options }), createContext({ window }))
-  return {
-    window,
-    beacon,
-    fetchMock,
-    chunk: (detail: ChunkReloadBlockedEventDetail) => listeners.get('app:chunk-reload-blocked')?.({ detail }),
-    timeout: (detail: LoadTimeoutDetail) => listeners.get('app:load-timeout')?.({ detail }),
-    events: () => beacon.mock.calls.map(([, body]) => eventOf(body)),
-  }
-}
-
-function eventOf(envelope: string): SentryEvent & { event_id: string } {
-  return JSON.parse(envelope.split('\n')[2]!)
-}
 
 const UNSUPPORTED: ChunkReloadBlockedEventDetail = { reason: 'unsupported-browser', missing: 'importmap' }
 const LOAD_TIMEOUT: LoadTimeoutDetail = {
@@ -78,11 +29,13 @@ const LOAD_TIMEOUT: LoadTimeoutDetail = {
 test('конверт: DSN в заголовке, событие с релизом, адресом и браузером', () => {
   const page = open()
   page.chunk(UNSUPPORTED)
-  const [url, body] = page.beacon.mock.calls[0]!
+  const [url, { body, ...how }] = page.fetchMock.mock.calls[0]!
   const [header, item] = body.split('\n').map((line): unknown => JSON.parse(line))
   const event = eventOf(body)
 
   expect(url).toBe('/api/sentry-tunnel')
+  /* It outlives the page. */
+  expect(how).toEqual({ method: 'POST', keepalive: true })
   expect(header).toEqual({ event_id: event.event_id, sent_at: expect.any(String), dsn: OPTIONS.dsn })
   expect(item).toEqual({ type: 'event' })
   expect(event.event_id).toMatch(/^[0-9a-f]{32}$/)
@@ -167,15 +120,12 @@ describe('исходы', () => {
     })
   })
 
-  test('упавший чанк живой вкладки: пока SDK нет — раз на причину, с ним скрипт молчит', () => {
+  test('упавший чанк живой вкладки — раз на причину, а рабочая вкладка — только крошка', () => {
     const page = open()
     const error = new TypeError('Failed to fetch dynamically imported module')
     const cooldown: ChunkReloadBlockedEventDetail = { reason: 'cooldown', error, buildId: 'b1' }
-    page.chunk({ reason: 'not-stale', error, probes: [], buildId: 'b1' })
-    page.chunk(cooldown)
-    page.chunk(cooldown)
-    delete page.window.__nuxtStackSentry
-    page.chunk({ reason: 'circuit-breaker', error, probes: [], buildId: 'b1', attempts: 4, windowMs: 1 })
+    const alive: ChunkReloadBlockedEventDetail = { reason: 'not-stale', error, probes: [], buildId: 'b1' }
+    for (const detail of [alive, alive, cooldown, cooldown]) page.chunk(detail)
 
     expect(page.events()).toMatchObject([
       {
@@ -184,8 +134,10 @@ describe('исходы', () => {
         fingerprint: ['chunk-reload-blocked', 'cooldown'],
         tags: { 'chunk.reason': 'cooldown', 'chunk.error': error.message },
         contexts: { chunk: { buildId: 'b1' } },
+        breadcrumbs: [{ category: 'chunk-reload', data: { error: error.message, buildId: 'b1' } }],
       },
     ])
+    expect(page.events()[0]?.breadcrumbs).toHaveLength(1)
   })
 })
 
@@ -205,16 +157,16 @@ test('фрагмент адреса не уходит: в нём строка з
     request: { url: PAGE },
     contexts: { load: { url: PAGE, errors: [{ message: 'redirect=%23tgWebAppData=[Filtered]' }] } },
   })
-  expect(page.beacon.mock.calls.join('\n')).not.toMatch(new RegExp(`${SIGNATURE}|${PRIVATE_TEXT}`, 'u'))
+  expect(JSON.stringify(page.fetchMock.mock.calls)).not.toMatch(new RegExp(`${SIGNATURE}|${PRIVATE_TEXT}`, 'u'))
 })
 
-/* Neither `sendBeacon` nor `keepalive` accepts a body over 64 KB: the event would be lost entirely. */
+/* A store refuses an event over a megabyte. */
 test('длинный текст обрезан — после чистки, а не до: половину секрета правило уже не узнало бы', () => {
   const page = open()
   const image = `data:image/png;base64,${'A'.repeat(200_000)}`
   const start = 'x'.repeat(4978)
   for (const message of [image, `${start}postgresql://app:${PRIVATE_TEXT}@db/app`, `${'x'.repeat(4999)}😀`]) {
-    page.window.__nuxtStackSentry!.event({ message })
+    page.sender!.event({ message })
   }
 
   /* The last one comes out without the half of an emoji: with it the event is unreadable for the server. */
@@ -222,6 +174,17 @@ test('длинный текст обрезан — после чистки, а �
     image.slice(0, 5000),
     `${start}postgresql://app:[Filt`,
     'x'.repeat(4999),
+  ])
+})
+
+test('arguments that weigh more than a store takes do not take the event with them', () => {
+  const page = open()
+  page.sender!.event({ message: 'light', extra: { args: ['x'.repeat(5000)] } })
+  page.sender!.event({ message: 'heavy', extra: { args: Array.from({ length: 1000 }, () => 'ж'.repeat(5000)) } })
+
+  expect(page.events().map(({ message, extra }) => [message, extra !== undefined])).toEqual([
+    ['light', true],
+    ['heavy', false],
   ])
 })
 
@@ -243,8 +206,8 @@ describe('где скрипт молчит', () => {
     person!.chunk(UNSUPPORTED)
 
     expect([robot!.events().length, person!.events().length]).toEqual([0, 1])
-    /* The application takes a document without a sender for a silent one, and does not load the SDK. */
-    expect(robot!.window.__nuxtStackSentry).toBeUndefined()
+    /* The application takes a document without a sender for a silent one. */
+    expect(robot!.sender).toBeUndefined()
   })
 
   test('отключённый маршрут — и только он', () => {
@@ -259,23 +222,55 @@ describe('где скрипт молчит', () => {
   })
 })
 
-test.each<[string, SendBeacon | null]>([
-  ['нет', null],
-  ['отказал: очередь полна', () => false],
-  [
-    'бросил',
-    () => {
-      throw new Error('Illegal invocation')
-    },
-  ],
-])('sendBeacon %s — тот же конверт уходит запросом, который переживёт закрытие вкладки', (_name, sendBeacon) => {
-  const page = open({}, { sendBeacon })
-  page.chunk(UNSUPPORTED)
-  const [url, init] = page.fetchMock.mock.calls[0]!
+describe('the way to the tunnel', () => {
+  const refused = () => Promise.reject(new TypeError('Failed to fetch'))
+  const settle = () => Bun.sleep(5)
 
-  expect(url).toBe('/api/sentry-tunnel')
-  expect(init).toMatchObject({ method: 'POST', keepalive: true })
-  expect(eventOf(init.body).message).toBe('Браузер без import maps')
+  test('refused: not sent again, a page that is being left would send it twice', async () => {
+    const page = open({}, { answer: refused })
+    page.chunk(UNSUPPORTED)
+    await settle()
+
+    expect(page.events()).toHaveLength(1)
+  })
+
+  test('requests that outlive the page get 64 KB together, by bytes; when one has landed there is room again', async () => {
+    const { promise: isLanded, resolve: land } = Promise.withResolvers<Response>()
+    const page = open({}, { answer: () => isLanded })
+    /* 20 KB each in UTF-8. */
+    const report = () => page.sender!.event({ tags: { one: 'ж'.repeat(5000), more: 'ж'.repeat(5000) } })
+    for (let count = 0; count < 4; count += 1) report()
+    land(new Response('{}'))
+    await settle()
+    report()
+
+    expect(page.fetchMock.mock.calls.map(([, { keepalive }]) => keepalive)).toEqual([true, true, false, false, true])
+  })
+
+  test('without a network: again when it is back', async () => {
+    const page = open({}, { answer: refused })
+    page.navigator.onLine = false
+    page.chunk(UNSUPPORTED)
+    await settle()
+    const before = page.events().length
+    page.online()
+    await settle()
+
+    expect([before, page.events().length]).toEqual([1, 2])
+  })
+
+  test('the store asks for a pause: nothing leaves, not even a report of a page that did not load', async () => {
+    const pauses = ['60', '']
+    const answer = () => Promise.resolve(new Response('{}', { headers: { 'retry-after': pauses.shift() ?? '' } }))
+    const page = open({}, { answer })
+    /* The answer to the second one, without a word of a pause, does not take it back. */
+    for (const missing of ['importmap', 'module'] as const)
+      page.chunk({ ...UNSUPPORTED, missing } as typeof UNSUPPORTED)
+    await settle()
+    page.timeout(LOAD_TIMEOUT)
+
+    expect(page.events()).toHaveLength(2)
+  })
 })
 
 describe('текст скрипта', () => {

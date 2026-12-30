@@ -1,125 +1,101 @@
-import type { Event } from '@sentry/core'
-import { defineNuxtPlugin, useRouter } from 'nuxt/app'
+import type { Breadcrumb, Event } from '@sentry/core'
+import { defineNuxtPlugin } from 'nuxt/app'
+import type { ComponentPublicInstance } from 'vue'
 
 import { ignoreErrors } from '#nuxt-stack/sentry/config'
 
+import { breadcrumbData, browserEvent, lineTitle } from './utils/browser-event.ts'
 import { documentUrl } from './utils/foreign-code.ts'
-import { attempt } from './utils/log-call.ts'
-import { type Noticed, outlet, type Problem } from './utils/outlet.ts'
-import { plainEvent, sendPlain, type SessionOutcome } from './utils/plain-event.ts'
-import { importQuietly } from './utils/quiet-import.ts'
-import { record } from './utils/record.ts'
+import { createLogThrottle } from './utils/log-throttle.ts'
+import { outlet, type Problem } from './utils/outlet.ts'
+import { watch } from './utils/watch.ts'
 
-/* LATE SENTRY. The SDK is the heaviest part of the page's first file, and it is needed only once something has already broken, so it
-   is loaded after the first screen. Until then, what is noticed piles up here and is sent through the SDK when it arrives. If the page
-   is closed earlier or the SDK chunk never arrives, it is sent without the SDK (plain-event.ts), through the early report sender
-   from <head>. */
+/* THE REPORTER OF THE TAB: collects what broke and hands it to the script from <head> (../build/early-beacon.ts), which cuts the secrets out and
+   sends. The whole of it is in the page's first file: it weighs less than a separate file would cost in code. */
+
+/* A fault that comes again and again: every row of a table throws, a poll fails all night. */
+const REPEAT_MS = 60_000
 
 /** What broke and where. The rest of the stack does not count: one cell of a table is rendered by many roads. */
-function faultOf({ message, exception, threads }: Event): string {
+function faultOf({ message, exception, threads, fingerprint }: Event): string {
   const { type, value, stacktrace } = exception?.values?.at(-1) ?? {}
   const place = (stacktrace ?? threads?.values[0]?.stacktrace)?.frames?.at(-1)
-  return JSON.stringify([message, type, value, place])
+  return JSON.stringify([message, type, value, place, fingerprint])
 }
 
-/* How long to wait for the tab to become idle. Where there is no `requestIdleCallback` (Safari), this is just a pause. */
-const IDLE_WAIT_MS = 2_000
-/* The first ones matter more: the rest are most often their consequence. */
-const MAX_NOTICED = 30
-
-function onHook(thrown: unknown): void {
-  outlet.take?.({ level: 'error', thrown })
+/* In a production build Vue names the place with a code: https://vuejs.org/error-reference/#runtime-m */
+function vueContext(instance: ComponentPublicInstance | null | undefined, info: string | undefined) {
+  if (info === undefined) return undefined
+  const { name, __name }: { name?: string; __name?: string } = instance?.$options ?? {}
+  return { vue: { componentName: `<${name ?? __name ?? 'Anonymous'}>`, lifecycleHook: info.split('#').pop() } }
 }
 
-export default defineNuxtPlugin((nuxtApp) => {
-  /* No sender means the script from <head> decided the document stays silent: a test stand or a disabled route. The decision is made
-     once per document; navigation inside the SPA does not change it. */
-  const { __nuxtStackSentry: sender } = window
-  if (!sender) return
+/* Before the others: their failures are reported too, and of the hooks of an error the first one names the component. */
+export default defineNuxtPlugin({
+  name: 'nuxt-stack:sentry',
+  enforce: 'pre',
+  setup(nuxtApp) {
+    /* No sender means the script from <head> decided the document stays silent: a test stand or a disabled route. The decision is made
+       once per document; navigation inside the SPA does not change it. */
+    const { __nuxtStackSentry: sender } = window
+    if (!sender) return
 
-  /* V8 keeps 10 frames, and console wrappers take almost all of them: the call site would not get into the event. */
-  Error.stackTraceLimit = 50
+    /* V8 keeps 10 frames, and console wrappers take almost all of them: the call site would not get into the event. */
+    Error.stackTraceLimit = 50
 
-  const visited = new Set<string>()
-  const documentUrls = (): Set<string> => visited.add(documentUrl(location.href))
-  documentUrls()
-  useRouter().afterEach(() => {
-    documentUrls()
-  })
+    const documentUrls = new Set([documentUrl(location.href)])
+    const seen = new WeakSet<object>()
+    const isDue = createLogThrottle(REPEAT_MS)
+    let last: string | undefined
 
-  const stopRecording = record()
-  const noticed: Noticed[] = []
-  let loading: Promise<void> | undefined
-  let isLost = false
-  /* One fault may come again and again: every row of a table throws, and Vue tells about each error both by its hook and through the console. The
-     copies must not take the places of other errors. */
-  const seen = new WeakSet<Error>()
-  const said = new Set<string>()
-  let isMarked = false
-  const outcome: SessionOutcome = { status: 'ok', errors: 0 }
-
-  function flushPlain(): void {
-    for (const problem of noticed.splice(0)) sendPlain(problem, sender!)
-  }
-  /* Release Health wants one mark per page load, and the SDK's own would not know of the errors that left without it. */
-  function mark(): void {
-    if (!isMarked) sender!.session(outcome)
-    isMarked = true
-  }
-  /* Without a network, what is sent would be lost: we wait for it, and if it does not come, we send on page close. */
-  function flushLost(): void {
-    if (isLost && navigator.onLine) flushPlain()
-  }
-
-  async function loadSdk(): Promise<void> {
-    try {
-      const { startSdk } = await importQuietly(() => import('./sdk.client.ts'))
-      startSdk({ nuxtApp, documentUrls, noticed, isMarked })
-      stopRecording()
-      isMarked = true
-    } catch {
-      isLost = true
-      flushLost()
+    function note({ data, ...breadcrumb }: Breadcrumb): void {
+      sender!.note({ ...breadcrumb, data: data && breadcrumbData(data) })
     }
-  }
-  function start(): void {
-    loading ??= loadSdk()
-  }
 
-  function take(problem: Problem): void {
-    if (noticed.length === MAX_NOTICED) return
-    const { thrown } = problem
-    if (thrown instanceof Error && seen.has(thrown)) return
-    const event = plainEvent(problem, { ignoreErrors, documentUrls: documentUrls() })
-    if (event === undefined) return
-    const fault = faultOf(event)
-    if (said.has(fault)) return
-    if (said.size === MAX_NOTICED) said.clear()
-    said.add(fault)
-    if (thrown instanceof Error) seen.add(thrown)
-    outcome.errors = 1
-    if (problem.mechanism?.handled === false) outcome.status = 'unhandled'
-    noticed.push({ ...problem, event: { ...event, timestamp: Date.now() / 1000, request: { url: location.href } } })
-    start()
-    flushLost()
-  }
-  outlet.take = (problem) => attempt(() => take(problem))
-  nuxtApp.hook('app:error', onHook)
-  nuxtApp.hook('vue:error', onHook)
+    function take(problem: Problem): void {
+      const { level, thrown, line } = problem
+      if (line?.tag !== undefined) {
+        const { tag, args } = line
+        note({
+          category: tag,
+          level,
+          message: lineTitle(problem, sender!.clean),
+          data: args.length > 0 ? { args } : undefined,
+        })
+      }
+      /* One error comes by several roads: Vue tells about it both by its hook and through the console. */
+      const isObject = typeof thrown === 'object' && thrown !== null
+      if (isObject && seen.has(thrown)) return
+      const event = browserEvent(problem, { ignoreErrors, documentUrls, clean: sender!.clean })
+      if (event === undefined) return
+      if (isObject) seen.add(thrown)
+      const fault = faultOf(event)
+      if (fault === last || isDue(fault) === undefined) return
+      last = fault
+      sender!.event(event)
+    }
 
-  window.addEventListener('online', flushLost)
-  window.addEventListener('pagehide', () => {
-    flushPlain()
-    mark()
-  })
-  /* A phone closes a backgrounded tab without warning. */
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'hidden' || !navigator.onLine || noticed.length === 0) return
-    flushPlain()
-    mark()
-  })
-  nuxtApp.hook('app:mounted', () => {
-    if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: IDLE_WAIT_MS })
-    else setTimeout(start, IDLE_WAIT_MS)
-  })
+    /* The values are foreign: a getter that throws must not reach whoever wrote the line, one that writes a line itself must not start a loop. */
+    let isBusy = false
+    const quietly =
+      <T>(run: (value: T) => void) =>
+      (value: T): void => {
+        if (isBusy) return
+        isBusy = true
+        try {
+          run(value)
+        } catch {
+          /* There is nobody to tell. */
+        } finally {
+          isBusy = false
+        }
+      }
+
+    outlet.take = quietly(take)
+    nuxtApp.hook('app:error', (thrown) => outlet.take!({ level: 'error', thrown }))
+    nuxtApp.hook('vue:error', (thrown, instance, info) =>
+      outlet.take!({ level: 'error', thrown, contexts: vueContext(instance, info) }),
+    )
+    watch({ take: outlet.take, note: quietly(note), moved: () => documentUrls.add(documentUrl(location.href)) })
+  },
 })

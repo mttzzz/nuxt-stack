@@ -4,6 +4,7 @@ import { defineHandler, getRequestIP, type RequestEvent, setResponseStatus } fro
 
 import { isReaderRegistered, requestSession } from '../../../access/server/session.ts'
 import { addressed } from '../utils/envelope.ts'
+import { pauseOf } from '../utils/pause.ts'
 import { requestUser } from '../utils/request-user.ts'
 
 /* The address is open to everyone, and the body is loaded into memory whole: Bun's ceiling is 128 MB, and a few
@@ -48,7 +49,7 @@ export default defineHandler(async (event) => {
   const { protocol, host, port, path, projectId, publicKey = '' } = dsn
   const origin = `${protocol}://${host}${port ? `:${port}` : ''}${path ? `/${path}` : ''}`
   try {
-    const { status } = await fetch(`${origin}/api/${projectId}/envelope/`, {
+    const { status, headers } = await fetch(`${origin}/api/${projectId}/envelope/`, {
       method: 'POST',
       headers: {
         'content-type': 'application/x-sentry-envelope',
@@ -58,9 +59,11 @@ export default defineHandler(async (event) => {
       body: addressed(envelope, { user, dsn: dsnToString(dsn), key: publicKey }),
       signal: AbortSignal.timeout(STORE_TIMEOUT_MS),
     })
+    const pause = pauseOf(status, headers)
+    if (pause !== undefined) event.res.headers.set('retry-after', String(pause))
     return { status }
   } catch {
-    /* Sentry being unavailable is not the user's concern: the SDK does not read the tunnel's response. */
+    /* The store being unavailable is not the user's concern: the tab reads only for how long to be silent. */
     return { status: 502 }
   }
 })

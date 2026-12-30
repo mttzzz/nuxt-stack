@@ -15,7 +15,7 @@ bun add github:mttzzz/nuxt-stack#v3.33.1
 
 The package is TypeScript sources without a build: the project itself compiles them. It needs Bun ≥ 1.5, Nuxt ≥ 4.7.1 and `nitro` 3 in `dependencies`.
 
-Required companions: `@sentry/bun`, `@sentry/core`, `@sentry/vite-plugin`, `srvx`, and `@sentry/vue` if Sentry also catches browser errors.
+Required companions: `@sentry/bun`, `@sentry/core`, `@sentry/vite-plugin` and `srvx`.
 The rest are only for what you connect:
 
 | Subpath                                                                                                      | Also needed                               |
@@ -99,7 +99,7 @@ export default defineNuxtConfig({
 })
 ```
 
-With `client: false` there is neither the Sentry script in `<head>` nor `/api/sentry-tunnel`, and `@sentry/vue` is not needed.
+With `client: false` there is neither the Sentry script in `<head>` nor `/api/sentry-tunnel`.
 
 ## Parts with their own description
 
@@ -139,7 +139,7 @@ With `client: false` there is neither the Sentry script in `<head>` nor `/api/se
 
 ## Sentry
 
-Errors only: no tracing, no replay, no Crons. In dev and on `localhost` the SDK does not work, the loggers write to the console.
+Errors only: no tracing, no replay, no Crons, and from the browser no Release Health. In dev and on `localhost` nothing is sent, the loggers write to the console.
 
 - Server: the SDK starts before the application code. 5xx errors from handlers are sent with the original error, deliberate 4xx (`createError`) are not.
   An unhandled error from an external API with a 4xx status is a breakage, and it is sent. Your own filter is `errorReportFilter`. In a unit test
@@ -148,13 +148,14 @@ Errors only: no tracing, no replay, no Crons. In dev and on `localhost` the SDK 
   `event.context.user`. A deliberate 4xx from `createError` and API refusals about the session are not sent by themselves, only through the logger; a 403 from the API and a 503 from the gateway are
   events. In `client.disabledRoutes`, list the pages whose environment cannot be fixed. Browser and framework noise is silenced by a built-in list, network
   failures by `ignoreNetworkErrors`.
-- The browser SDK is a separate file. The page loads it after the first screen: when the tab becomes idle, but no later than two seconds after start, and on
-  the first error immediately. Errors, console lines and logger calls that happened earlier are sent through it with their own time, stack and tags.
-  If the page was closed before that or the file did not arrive, they are sent without it, but without arguments and breadcrumbs. Clicks, requests and navigations of the first seconds are not in the
-  breadcrumbs: the SDK itself records them.
-- Do not import `@sentry/vue` and `@sentry/core` in page code: the SDK would return to the first file, and that is 30 KB of compressed code before the first frame. The logger
-  is what reports errors.
-- An app that failed to start reports itself on its own, with a script from `<head>`, without the SDK.
+- The browser has no SDK: the package has a reporter of its own, about 5 KB of compressed code in the page's first file and 2 KB in `<head>`, so nothing is lost before
+  something else has loaded. It reports what nobody caught, rejected promises, errors of components with the component's name and
+  [the place Vue names with a code](https://vuejs.org/error-reference/), lines of `console.warn` and `console.error`, and calls of the logger; with causes, arguments and up to a
+  hundred breadcrumbs: the console, requests with their status, navigation, clicks and typing (the element, never the text).
+- One fault is one event: the same one is not told twice in a row, nor again within a minute. A page sends a hundred events at most, so a loop cannot flood the
+  store. If the store answers `429`, the tab is silent for as long as the store asks. What fails without a network goes when it is back.
+- Do not import `@sentry/*` in page code: that is 30 KB of compressed code more. The logger is what reports errors.
+- An app that failed to start reports itself with the script from `<head>`, the same one all events of the tab leave through.
 - In production a log entry is one line, a line break inside it is `\n`: fields and stack are found by the message text. Both the logger and any
   `console.*`, including third-party ones, write this way. In dev it is as the console prints.
 - Secrets are cut out of events and of the production log, whoever writes them: the Telegram bot token (`bot<число>:…`), the Mini App launch string

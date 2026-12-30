@@ -12,7 +12,7 @@ setDefaultTimeout(120_000)
 
 /* Of the machinery, `src/realtime/client/ring.ts`, and of the SDK. */
 const LATER = ['nuxt-stack:rang:', 'unsubscribe called']
-/* Of brotli. The guard against files that did not come (`importQuietly`) is a part of it, and a portal with Sentry has that anyway. */
+/* Of brotli. The guard against files that did not come (`importQuietly`) is a part of it. */
 const BUDGET = 1600
 
 let browser: Browser

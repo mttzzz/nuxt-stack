@@ -3,7 +3,7 @@
 import { gunzipSync, inflateRawSync } from 'node:zlib'
 
 interface Stacktrace {
-  frames?: { filename?: string; function?: string; lineno?: number; colno?: number }[]
+  frames?: { filename?: string; function?: string; lineno?: number; colno?: number; in_app?: boolean }[]
 }
 
 export interface SentryEvent {

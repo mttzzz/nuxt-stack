@@ -1,26 +1,35 @@
 import { CHUNK_RELOAD_BLOCKED_EVENT, LOAD_TIMEOUT_EVENT } from '../../deploy-guard/events.ts'
 import { LOCAL_HOSTS } from '../local-hosts.ts'
-import { BROWSER_RULES, SECRET_QUERY } from '../privacy.ts'
-import { BLOCKED_CHUNK_TITLES } from '../runtime/utils/chunk-report.ts'
+import { BROWSER_RULES, SECRET_NAME, SECRET_QUERY } from '../privacy.ts'
 
-/* EARLY REPORT: an inline script in <head> that sends an envelope to the tunnel by itself, without
-   the SDK. It is needed for outcomes where the application did not start and the client Sentry is silent:
-   a browser without import maps, a page that failed to load even after the automatic retry, an application
-   that did not mount within the allotted time. Each of the three guards reports once per document.
-   The script reports a failed chunk of a running tab only while there is no SDK: after that,
-   see runtime/utils/chunk-report.ts.
+/* THE ONLY WAY OUT OF THE TAB: an inline script in <head> that cuts the secrets out of an event and sends it to
+   the tunnel. It is inline for the outcomes where the application did not start: a browser without import maps, a
+   page that failed to load even after the automatic retry, an application that did not mount within the allotted
+   time. Each of the three guards reports once per document. So does the script about a failed chunk of a running
+   tab, once per reason.
 
-   The application uses the same sending for errors that happened before the SDK arrived
-   (runtime/plugin.client.ts): `__nuxtStackSentry`. If it is absent, the document is silent
-   (test stand, disabled route, a robot) or the SDK is already in place.
+   The application (runtime/plugin.client.ts) sends through it too and leaves here the breadcrumbs for every event:
+   `__nuxtStackSentry`. If it is absent, the document is silent: test stand, disabled route, a robot.
 
-   Strings longer than 5000 characters are truncated: the browser would not send an envelope heavier
-   than 64 KB at all. The same 64 KB are the limit for all background requests in flight together,
-   beacons and `keepalive` alike; what does not fit goes as a usual request, which an open tab finishes.
+   Strings longer than 5000 characters are truncated. All requests in
+   flight that outlive the page (`keepalive`) get 64 KB together, and the browser refuses the rest; so what does not
+   fit goes as a usual request, which an open tab finishes. Nothing is sent twice: only what failed without a network
+   waits for it.
 
    The script text is ES5: it runs in the oldest browsers, and the bundler does not touch it.
    Do not change the fingerprint, tags and titles unless necessary: Sentry uses them to recognize
    issues already created. */
+
+/* A loop that throws a new text every time must not flood the store. */
+const MAX_EVENTS = 100
+const MAX_BREADCRUMBS = 100
+/* A store refuses an event over a megabyte: one that is longer goes without what was only of help. */
+const MAX_LENGTH = 500_000
+
+const BLOCKED_CHUNK_TITLES = {
+  'circuit-breaker': 'Чанк не загрузился, перезагрузки исчерпаны',
+  cooldown: 'Чанк не загрузился сразу после перезагрузки',
+}
 
 export interface EarlyBeaconOptions {
   dsn: string
@@ -46,6 +55,7 @@ export function buildEarlyBeaconScript({ version, ...options }: EarlyBeaconOptio
     /* A server of Google opens the page a person listens to in Chrome on Android, without their session and with a renderer that refuses
        service workers. `navigator.webdriver` is no such sign: tests of a project look at what a driven browser reports. */
     robot: 'Google-Read-Aloud',
+    /* `nuxt-stack compare` and `check:live` read the version of a live site from here. */
     sdk: { name: 'nuxt-stack.early-beacon', version },
     /* Watchdog report fields that are searched by: they are also sent as tags. */
     loadTags: [
@@ -85,13 +95,33 @@ export function buildEarlyBeaconScript({ version, ...options }: EarlyBeaconOptio
   ) {
     return;
   }
+  var secret = /${SECRET_NAME}$/i;
+  var crumbs = [];
+  var sent = 0;
+  var silentUntil = 0;
+  var load = 0;
+  var flights = 0;
   function cut(text, max) {
     return text.slice(0, max).replace(/[\ud800-\udbff]$/, '');
   }
-  function clean(key, value) {
-    return typeof value !== 'string' ? value : cut(rules.reduce(function (text, rule) {
-      return text.replace(rule[0], rule[1]);
-    }, value), 5000);
+  function clean(text) {
+    return rules.reduce(function (rest, rule) {
+      return rest.replace(rule[0], rule[1]);
+    }, text);
+  }
+  function cleanField(name, value) {
+    var isSecret = secret.test(name);
+    if (typeof value === 'string') return isSecret && value ? '[Filtered]' : cut(clean(value), 5000);
+    if (isSecret && typeof value === 'number' && /^\d{4,}$/.test(value)) return '[Filtered]';
+    if (Array.isArray(value)) {
+      return isSecret ? value.map(function (item) { return cleanField(name, item); }) : value;
+    }
+    if (!value || typeof value !== 'object') return value;
+    var copy = {};
+    Object.keys(value).forEach(function (key) {
+      copy[clean(key)] = value[key];
+    });
+    return copy;
   }
   function newId() {
     var bytes = w.crypto.getRandomValues(new Uint8Array(16));
@@ -101,48 +131,69 @@ export function buildEarlyBeaconScript({ version, ...options }: EarlyBeaconOptio
     }
     return id;
   }
-  function deliver(body, keepalive) {
-    return nativeFetch.call(w, c.tunnelEndpoint, { method: 'POST', body: body, keepalive: keepalive });
-  }
-  function post(type, item) {
-    var sent = false;
-    var body =
-      JSON.stringify({ event_id: item.event_id, sent_at: new Date().toISOString(), dsn: c.dsn }) +
-      '\n{"type":"' + type + '"}\n' +
-      JSON.stringify(item, clean);
-    try {
-      sent = w.navigator.sendBeacon(c.tunnelEndpoint, body);
-    } catch (e) {}
-    if (!sent) {
-      deliver(body, true).then(null, function () {
-        return deliver(body, false);
-      }).then(null, function () {});
+  function post(body) {
+    var size = new w.Blob([body]).size;
+    load += size;
+    flights += 1;
+    function land() {
+      load -= size;
+      flights -= 1;
     }
+    nativeFetch.call(w, c.tunnelEndpoint, {
+      method: 'POST',
+      body: body,
+      keepalive: load < 6e4 && flights < 15
+    }).then(function (response) {
+      var pause = response.headers.get('Retry-After') * 1000;
+      if (pause) silentUntil = Date.now() + pause;
+      /* Read to the end: Chromium counts an unread response as a request in flight. */
+      return response.text();
+    }).then(land, function () {
+      land();
+      if (w.navigator.onLine !== false) return;
+      w.addEventListener('online', function again() {
+        w.removeEventListener('online', again);
+        post(body);
+      });
+    });
+  }
+  function note(crumb) {
+    crumb.timestamp = Date.now() / 1000;
+    crumbs.push(crumb);
+    if (crumbs.length > ${MAX_BREADCRUMBS}) crumbs.shift();
   }
   function send(event) {
+    if (sent === ${MAX_EVENTS} || Date.now() < silentUntil) return;
+    sent += 1;
     event.event_id = newId();
-    event.timestamp = event.timestamp || Date.now() / 1000;
+    event.timestamp = Date.now() / 1000;
     event.platform = 'javascript';
     event.environment = 'production';
     event.release = c.release;
-    event.request = {
-      url: event.request ? event.request.url : loc.href,
-      headers: { 'User-Agent': w.navigator.userAgent }
-    };
+    event.request = { url: loc.href, headers: { 'User-Agent': w.navigator.userAgent } };
+    if (w.document.referrer) event.request.headers.Referer = w.document.referrer;
+    event.breadcrumbs = crumbs;
     event.sdk = c.sdk;
-    post('event', event);
+    var item = JSON.stringify(event, cleanField);
+    if (item.length > ${MAX_LENGTH}) {
+      delete event.extra;
+      delete event.breadcrumbs;
+      item = JSON.stringify(event, cleanField);
+    }
+    post(
+      JSON.stringify({ event_id: event.event_id, sent_at: new Date().toISOString(), dsn: c.dsn }) +
+        '\n{"type":"event"}\n' +
+        item
+    );
+    var top = event.exception && event.exception.values.slice(-1)[0];
+    note({
+      category: 'sentry.event',
+      event_id: event.event_id,
+      level: event.level,
+      message: top ? top.type + ': ' + top.value : event.message
+    });
   }
-  w.__nuxtStackSentry = {
-    event: send,
-    session: function (session) {
-      session.sid = newId();
-      session.init = true;
-      session.started = session.timestamp = new Date().toISOString();
-      session.attrs = { release: c.release, environment: 'production', user_agent: w.navigator.userAgent };
-      post('session', session);
-    },
-    fetch: nativeFetch
-  };
+  w.__nuxtStackSentry = { event: send, note: note, clean: clean };
   w.addEventListener('${CHUNK_RELOAD_BLOCKED_EVENT}', function (e) {
     var d = e.detail;
     var error = d.error;
@@ -155,7 +206,7 @@ export function buildEarlyBeaconScript({ version, ...options }: EarlyBeaconOptio
     } else if (d.reason === 'retry-failed') {
       tags['chunk.kind'] = d.kind;
       fingerprint.push(d.kind);
-    } else if (!title || reported[d.reason] || !w.__nuxtStackSentry) {
+    } else if (reported[d.reason]) {
       return;
     }
     reported[d.reason] = true;
@@ -164,7 +215,17 @@ export function buildEarlyBeaconScript({ version, ...options }: EarlyBeaconOptio
     }
     if (error) {
       chunk.error = { name: error.name, message: error.message || String(error), stack: error.stack };
-      tags['chunk.error'] = cut(chunk.error.message.replace(/\s+/g, ' '), 200);
+      tags['chunk.error'] = cut(clean(chunk.error.message.replace(/\s+/g, ' ')), 200);
+    }
+    if (d.reason === 'not-stale') {
+      /* The tab works: not an issue, but context for later events. */
+      note({
+        category: 'chunk-reload',
+        level: 'warning',
+        message: 'Чанк не загрузился, вкладку не трогаем',
+        data: { error: tags['chunk.error'], probes: d.probes, buildId: d.buildId }
+      });
+      return;
     }
     send({
       message: title,

@@ -71,7 +71,7 @@ const headerOf = (path: string, name: string, value: string): string =>
 const EXPECTED: readonly [RegExp, string][] = [
   [/(?<="sentry-early-beacon">[^<]*)"release":"[^"]*",/gu, ''],
   [/(?<=\bsentry:\{[^}]*\brelease:")[^"]*/gu, ''],
-  [/(?<="nuxt-stack\.early-beacon","version":")[^"]*/gu, ''],
+  [/(?<="nuxt-stack\.[\w-]+","version":")[^"]*/gu, ''],
   [/(?<="prerenderedAt":[^<]*,)1\d{12}(?=[,\]])/gu, '0'],
   [/(?<="timestamp":)1\d{12}\b/gu, '0'],
   /* The Sentry plugin that uploads maps inside the build takes this line off afterwards, the deferred upload leaves it.

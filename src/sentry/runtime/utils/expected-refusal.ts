@@ -12,7 +12,7 @@ const isApiFailure = (error: Error): error is ApiFailure =>
   [error, error.cause].some((link) => link instanceof Error && link.name === 'FetchError')
 
 /**
- * A refusal that the SDK must not report on its own, wherever it catches it (Vue handler, dropped promise, console): 4xx from
+ * A refusal that must not be reported on its own, wherever it is caught (Vue handler, dropped promise, console): 4xx from
  * `createError` (no permission for the page, no such address) and API refusals about the session. Other API refusals remain events:
  * a 403 is a button that should not have been shown, and a gateway 503 is seen only by the browser.
  */

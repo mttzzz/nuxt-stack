@@ -1,7 +1,7 @@
 import type { ExhaustiveDataCollection } from '@sentry/core'
 
 /**
- * What Sentry puts into events, listed for every category and explicitly: the SDK defaults are broader and change between versions.
+ * What the SDK of the server puts into events, listed for every category and explicitly: the SDK defaults are broader and change between versions.
  * The type check will not let a new SDK category through without a decision here. Request bodies, queue jobs and MCP contents are not
  * collected: they hold passwords and payments. The SDK itself replaces the values of the session cookie, `authorization` and keys in
  * the query with `[Filtered]`.

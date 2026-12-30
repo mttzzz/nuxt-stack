@@ -1,18 +1,23 @@
 import { describe, expect, test } from 'bun:test'
 
-import { cleanBrowserEvent, cleanStrings } from '../../src/sentry/privacy.ts'
+import { applyRules, cleanStrings, SECRET_QUERY } from '../../src/sentry/privacy.ts'
 import { cleanText } from '../../src/sentry/runtime/utils/server-text.ts'
+import { openDocument } from './helpers/beacon.ts'
 import { BOT, INIT_DATA, LAUNCH, PRIVATE_TEXT, SIGNATURE } from './helpers/secrets.ts'
 
 const encoded = encodeURIComponent
 const API = 'https://api.telegram.org'
 const UUID = '6f1c2a8e-3b7d-4c11-9a52-0e4f8d2b7c13'
 
+const { clean: cleanInTab } = openDocument().sender!
+/* A tab hides an address parameter with a telling name in any text, the server in its own addresses. */
+const inTab = (text: string): string => applyRules(text, [SECRET_QUERY])
+
 /* The server and the browser share one list of secrets. */
-describe.each<[string, (text: string) => string]>([
-  ['сервер', cleanText],
-  ['браузер', cleanBrowserEvent],
-])('секреты в тексте: %s', (_where, clean) => {
+describe.each<[string, (text: string) => string, (text: string) => string]>([
+  ['сервер', cleanText, (text) => text],
+  ['браузер', cleanInTab, inTab],
+])('секреты в тексте: %s', (_where, clean, told) => {
   test.each([
     ['токен бота в адресе', `${API}/${BOT}/sendMessage`, `${API}/bot[Filtered]/sendMessage`],
     ['в адресе файла', `${API}/file/${BOT}/photos/1.jpg`, `${API}/file/bot[Filtered]/photos/1.jpg`],
@@ -66,7 +71,7 @@ describe.each<[string, (text: string) => string]>([
       '/login?id=7&auth_date=1700000000&hash=[Filtered]',
     ],
   ])('%s', (_name, text, expected) => {
-    expect(clean(text)).toBe(expected)
+    expect(clean(text)).toBe(told(expected))
   })
 
   test.each([
@@ -188,7 +193,8 @@ test('событие браузера: фрагмент отрезан от ка
   const event = (fragment: string) => ({
     message: `Page not found: /old?a=1${fragment}`,
     request: { url: page + fragment, headers: { Referer: page } },
-    breadcrumbs: [
+    tags: { source: page + fragment },
+    trail: [
       { category: 'navigation', data: { from: `/orders?page=2${fragment}`, to: `/${fragment}` } },
       { category: 'fetch', data: { url: `https://api.example.com/x?y=1${fragment}`, status_code: 200 } },
       { category: 'console', message: `открыт ${page}${fragment} из почты` },
@@ -197,10 +203,33 @@ test('событие браузера: фрагмент отрезан от ка
     contexts: { load: { url: page + fragment, online: true, pending: [] } },
     extra: { args: [{ href: `<a href="/orders${fragment}">` }, null, 7] },
   })
-  const cleaned = cleanBrowserEvent(event(LAUNCH))
+  const tab = openDocument({}, { page: page + LAUNCH, referrer: page })
+  tab.sender!.event(event(LAUNCH))
+  const [cleaned] = tab.events()
 
-  expect(cleaned).toEqual(event(''))
+  expect(cleaned).toMatchObject({ ...event(''), breadcrumbs: [] })
   expect(JSON.stringify(cleaned)).not.toMatch(new RegExp(`tgWebApp|${SIGNATURE}|${PRIVATE_TEXT}`, 'u'))
+})
+
+test('an event of the browser: a field with a telling name is hidden, whatever it holds, and names are cleaned too', () => {
+  const tab = openDocument()
+  const args = [
+    { password: 'a', accessToken: 123_456, apiKey: ['a', 7, { note: 'stays' }], otp: 12, token: '', cookie: null },
+    { [`${API}/${BOT}`]: 1, inputTokens: 5000, secretName: 'stays' },
+  ]
+  tab.sender!.event({ extra: { args } })
+
+  expect(tab.events()[0]?.extra?.args).toEqual([
+    {
+      password: '[Filtered]',
+      accessToken: '[Filtered]',
+      apiKey: ['[Filtered]', 7, { note: 'stays' }],
+      otp: 12,
+      token: '',
+      cookie: null,
+    },
+    { [`${API}/bot[Filtered]`]: 1, inputTokens: 5000, secretName: 'stays' },
+  ])
 })
 
 test.each([
@@ -208,14 +237,14 @@ test.each([
   ['от корня', "to='/#/orders#c' /x#y", "to='/ /x"],
   ['не адрес', 'owner/repo#5, #app, a#b/c', 'owner/repo#5, #app, a#b/c'],
 ])('фрагмент адреса в тексте: %s', (_name, text, expected) => {
-  expect(cleanBrowserEvent(text)).toBe(expected)
+  expect(cleanInTab(text)).toBe(expected)
 })
 
 test('картинка в `data:` не вешает вкладку: строку без фрагмента правила проходят один раз', () => {
   const image = `data:image/png;base64,${'+/'.repeat(100_000)}`
   const startedAt = performance.now()
 
-  expect(cleanBrowserEvent(image)).toBe(image)
+  expect(cleanInTab(image)).toBe(image)
   expect(performance.now() - startedAt).toBeLessThan(1000)
 })
 

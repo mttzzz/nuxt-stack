@@ -1,7 +1,6 @@
 import type { Problem } from './outlet.ts'
 
-/* A logger or console call: where it was called from and with what.
-   Separate from logger-report.ts: the tab needs that one along with the SDK, and this one before it. */
+/* A logger or console call: where it was called from and with what. */
 
 type Caller = (...args: never[]) => unknown
 

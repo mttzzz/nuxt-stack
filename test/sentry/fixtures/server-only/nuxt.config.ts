@@ -1,5 +1,5 @@
 /* A site that the server renders and that sends the browser no scripts at all:
-   only the server sends events, `@sentry/vue` is not installed. */
+   only the server sends events. */
 export default defineNuxtConfig({
   modules: ['@mttzzz/nuxt-stack'],
   compatibilityDate: '2026-12-01',
@@ -12,7 +12,7 @@ export default defineNuxtConfig({
       dsn: process.env.FIXTURE_DSN!,
       org: 'example-org',
       project: 'fixture',
-      client: process.env.FIXTURE_BROWSER ? {} : false,
+      client: false,
     },
     deployGuard: false,
     version: false,

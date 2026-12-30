@@ -37,7 +37,7 @@ function resolveErrorFilter(path: string, nuxt: Nuxt): string {
   return found
 }
 
-/** Server and browser errors go to Sentry. Production build only: in dev there is neither SDK nor tunnel, loggers write to the console. */
+/** Server and browser errors go to Sentry. Production build only: in dev there is neither sender nor tunnel, loggers write to the console. */
 export function setupSentry(options: SentryOptions, nuxt: Nuxt): void {
   /* `nuxt prepare` also runs on dependency install, before project files exist; the module adds nothing to project types. */
   // oxlint-disable-next-line no-underscore-dangle -- Nuxt has no other indicator
@@ -54,15 +54,7 @@ export function setupSentry(options: SentryOptions, nuxt: Nuxt): void {
     client === false ? [] : (client.disabledRoutes ?? []).map((pattern) => routePatternSource(pattern))
   const errorFilter = options.errorReportFilter && resolveErrorFilter(options.errorReportFilter, nuxt)
   const release = process.env.SENTRY_RELEASE?.trim() || undefined
-  if (client !== false) {
-    /* The build passes without it, and the tab would silently be left without Sentry. */
-    if (!isInstalled('@sentry/vue')) {
-      throw new Error(
-        '[nuxt-stack] ошибкам браузера нужен `@sentry/vue`: поставьте его или задайте `stack.sentry.client: false`',
-      )
-    }
-    nuxt.options.runtimeConfig.public.sentry = { dsn, release, tunnelEndpoint: TUNNEL_PATH }
-  }
+  if (client !== false) nuxt.options.runtimeConfig.public.sentry = { dsn, release, tunnelEndpoint: TUNNEL_PATH }
   if (nuxt.options.dev) return
 
   const resolver = createResolver(import.meta.url)
@@ -107,15 +99,7 @@ export function setupSentry(options: SentryOptions, nuxt: Nuxt): void {
     method: 'post',
     handler: { nuxt: resolver.resolve('./runtime/server/tunnel.ts') },
   })
-  /* Nobody has tracing, and nobody reads prod debug output: without the flags, both's code would ship in the page's first file. */
-  nuxt.options.vite.define = { __SENTRY_TRACING__: false, __SENTRY_DEBUG__: false, ...nuxt.options.vite.define }
   addPlugin({ src: resolver.resolve('./runtime/plugin.client.ts'), mode: 'client' })
-  /* A preload hint in the markup would download the SDK on every page, including one where Sentry is silent. */
-  nuxt.hook('build:manifest', (manifest) => {
-    for (const file of Object.values(manifest)) {
-      if (file.src?.endsWith('sentry/runtime/sdk.client.ts')) file.prefetch = false
-    }
-  })
 
   /* Before the deploy guard scripts, whose events it listens to: the order of adding is the order in the markup. */
   addInlineScript(

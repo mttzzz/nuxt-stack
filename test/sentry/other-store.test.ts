@@ -5,7 +5,7 @@ import { type Browser, chromium } from 'playwright-core'
 
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from './helpers/app.ts'
 import { type FakeSentry, type SentryEvent, startFakeSentry } from './helpers/fake-sentry.ts'
-import { flushSdk, play, sdkReady } from './helpers/tab.ts'
+import { play } from './helpers/tab.ts'
 
 /* One build, and the pod is told of another store at its start. Tabs know only the store of the build. */
 
@@ -54,26 +54,17 @@ async function withPod(SENTRY_DSN: string | undefined, use: (url: string) => Pro
 
 const titleOf = ({ message, exception }: SentryEvent): string | undefined => message ?? exception?.values.at(-1)?.value
 
-/** An error of the server and of the browser by each of its three ways. The titles of what a store got. */
+/** An error of the server and of the browser by each of its ways. The titles of what a store got. */
 async function breakEverything(url: string, store: FakeSentry): Promise<SentryEvent[]> {
   await fetch(`${url}/api/boom`, { headers: HEADERS })
   await fetch(`${url}/api/flush`, { method: 'POST' })
 
   const origin = `http://${HOST}:${new URL(url).port}`
   const context = await browser.newContext({ extraHTTPHeaders: HEADERS })
-  const bySdk = await context.newPage()
-  await bySdk.goto(origin)
-  await sdkReady(bySdk)
-  await play(bySdk, 'detached')
-  await flushSdk(bySdk)
-
-  /* The file of the SDK does not come: the sender of the page itself reports. */
-  const plain = await context.newPage()
-  await plain.addInitScript(() => Object.assign(window, { requestIdleCallback: () => 0 }))
-  await plain.goto(origin)
-  await plain.getByRole('button').waitFor()
-  await plain.route('**/_nuxt/*.js', (route) => route.abort())
-  await play(plain, 'rejected')
+  const page = await context.newPage()
+  await page.goto(origin)
+  await page.getByRole('button').waitFor()
+  await play(page, 'detached')
 
   /* The app does not start at all. */
   const early = await context.newPage()
@@ -86,7 +77,7 @@ async function breakEverything(url: string, store: FakeSentry): Promise<SentryEv
 
   const events: SentryEvent[] = []
   const isComplete = (): boolean =>
-    ['boom', 'detached boom', 'rejected boom', 'Приложение не загрузилось'].every((title) =>
+    ['boom', 'detached boom', 'Приложение не загрузилось'].every((title) =>
       events.some((event) => titleOf(event)?.startsWith(title)),
     )
   for (let attempt = 0; !isComplete() && attempt < 400; attempt += 1) {
@@ -99,8 +90,7 @@ async function breakEverything(url: string, store: FakeSentry): Promise<SentryEv
   expect(senders).toEqual(
     expect.arrayContaining([
       'sentry.javascript.bun: boom',
-      'sentry.javascript.vue: detached boom',
-      'nuxt-stack.early-beacon: rejected boom',
+      'nuxt-stack.early-beacon: detached boom',
       'nuxt-stack.early-beacon: Приложение не загрузилось за 45 с: сбой при старте',
     ]),
   )
@@ -117,7 +107,6 @@ test('у пода другой SENTRY_DSN: туда идёт всё, с его �
   const wire = other.envelopes.join('\n')
 
   expect(new Set(other.keys)).toEqual(new Set(['podkey']))
-  expect(wire).toContain('"type":"session"')
   expect(wire).toContain(`"dsn":"${other.dsn}"`)
   expect(wire).not.toContain('buildkey')
   expect(wire).not.toContain(new URL(built.url).host)
