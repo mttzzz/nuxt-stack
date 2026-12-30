@@ -163,14 +163,21 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
 
   describe('an event', () => {
-    /** The line of the source a frame points to. */
-    async function lineOf(frame: { filename?: string; lineno?: number; colno?: number } | undefined): Promise<string> {
+    interface Frame {
+      filename?: string
+      lineno?: number
+      colno?: number
+    }
+    async function placeOf(frame: Frame | undefined) {
       const map = await mapOf(frame?.filename?.split('/_nuxt/')[1] ?? '').json()
       const entry = new SourceMap(map).findEntry(frame!.lineno! - 1, frame!.colno! - 1)
       if (!('originalSource' in entry)) throw new Error('not in the map')
       const source: string = map.sourcesContent[map.sources.indexOf(entry.originalSource)]
-      return source.split('\n')[entry.originalLine]!.trim()
+      return { file: entry.originalSource, line: source.split('\n')[entry.originalLine]!.trim() }
     }
+    const sourceOf = async (frame: Frame | undefined): Promise<string> => (await placeOf(frame)).file
+    /** The line of the source a frame points to. */
+    const lineOf = async (frame: Frame | undefined): Promise<string> => (await placeOf(frame)).line
 
     const REJECTION = { type: 'auto.browser.global_handlers.onunhandledrejection', handled: false }
     const UNCAUGHT = { type: 'auto.browser.global_handlers.onerror', handled: false }
@@ -390,6 +397,8 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
       expect(said).toBe(isChromium ? 'TypeError: Failed to fetch' : 'TypeError: Load failed')
       expect(value).toBe(`${said.slice(11)} (app.example.com:${front.port})`)
+      const files = await Promise.all(stacktrace!.frames!.map((frame) => sourceOf(frame).catch(() => '')))
+      expect(files.filter((file) => file.endsWith('src/sentry/runtime/utils/watch.ts'))).toEqual([])
       expect(lines).toContainEqual(expect.stringContaining("fetch('/unreachable?token=QUERY-SECRET')"))
     })
 
@@ -415,6 +424,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
           inner: { name: 'TypeError', message: 'inner boom', stack: expect.any(String), code: 7 },
           text: 'y'.repeat(5000),
           event: { type: 'ping', target: null, currentTarget: null, detail: { id: 7 }, isTrusted: false },
+          bytes: ['[object Uint8Array]', '[object ArrayBuffer]'],
           list: expect.any(Array),
         },
       ])
@@ -501,17 +511,49 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(titlesOf(await eventsAfter(scenario))).toEqual(titles)
     })
 
-    test('hours later: neither the same as the last one nor the same error object, but a line that has come back', async () => {
+    /* Twice each: the second time all of it is known. */
+    test.each([
+      ['a shared function called from two places', 'two-callers', ['shared boom', 'shared boom']],
+      ['two requests to one host', 'two-requests', ['no answer', 'no answer']],
+      ['two texts that are no JSON', 'two-parses', undefined],
+      ['one failure for two reasons', 'two-causes', ['shared boom', 'shared boom']],
+      ['two lines of the logger around one failure', 'two-words', ['shared boom', 'shared boom']],
+    ])('but %s are two', async (_name, scenario, titles) => {
+      const tab = await openTab()
+      await play(tab.page, scenario)
+      await tab.events(2)
+      await play(tab.page, scenario)
+      const events = await tab.events(2)
+      await tab.close()
+
+      expect(events).toHaveLength(2)
+      if (titles) expect(titlesOf(events)).toEqual(titles)
+    })
+
+    test('a poll that fails all the time: once in ten minutes', async () => {
+      const tab = await openTab({ before: (page) => page.clock.install() })
+      for (let minute = 0; minute < 25; minute += 1) {
+        await play(tab.page, 'logged')
+        await tab.page.clock.fastForward(60_000)
+      }
+      const events = await tab.events(3)
+      await tab.close()
+
+      expect(events).toHaveLength(3)
+    })
+
+    test('hours later: not the same error object, but a line that has come back', async () => {
       const tab = await openTab({ before: (page) => page.clock.install() })
       for (const scenario of ['same', 'console', 'console', 'logged', 'same', 'console']) {
         await play(tab.page, scenario)
         await tab.page.clock.fastForward(3_600_000)
       }
-      const events = await tab.events(4)
+      const events = await tab.events(5)
       await tab.close()
 
       expect(titlesOf(events)).toEqual([
         '[fixture] save failed: quota exceeded',
+        'raw warning',
         'raw warning',
         'raw warning',
         'same boom',
@@ -556,6 +598,56 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     expect(tab.envelopes().join('\n')).not.toMatch(/(?:FIELD|TEXT|QUERY)-SECRET/u)
   })
 
+  test('no half of a secret either, where a long text is clipped', async () => {
+    const [event] = await eventsAfter('long-secret')
+
+    expect(event?.exception?.values[0]?.value).toBe(`${'x'.repeat(1980)}postgresql://app:[Fi...`)
+  })
+
+  describe('the reporter itself fails', () => {
+    test('on an error that cannot be read: a bare event with its text and what failed, once for each', async () => {
+      const events = await eventsAfter('unreadable')
+
+      expect(titlesOf(events)).toEqual(['cause boom', 'stack boom'])
+      for (const event of events) {
+        expect(event).toMatchObject({
+          level: 'error',
+          exception: { values: [{ type: 'RangeError' }] },
+          extra: { reporter: expect.stringContaining('do not read') },
+        })
+      }
+    })
+
+    test('a browser without `toSorted` and with a broken `Intl` loses no event', async () => {
+      const tab = await openTab()
+      await tab.page.evaluate(() => {
+        Reflect.deleteProperty(Array.prototype, 'toSorted')
+        Intl.DateTimeFormat = function broken() {
+          throw new RangeError('no such zone')
+        } as never
+      })
+      await play(tab.page, 'rejected-object')
+      await play(tab.page, 'rejected')
+      const events = await tab.events(2)
+      await tab.close()
+
+      expect(titlesOf(events)).toEqual([
+        'Object captured as promise rejection with keys: code, message',
+        'rejected boom',
+      ])
+      for (const { extra } of events) expect(extra).not.toHaveProperty('reporter')
+    })
+  })
+
+  test('a line of the console does not subscribe the effect that writes it to what it prints', async () => {
+    const tab = await openTab()
+    await play(tab.page, 'effects')
+    const runs = await tab.page.waitForFunction(() => Reflect.get(window, 'runs')).then((found) => found.jsonValue())
+    await tab.close()
+
+    expect(runs).toBe(2)
+  })
+
   test('failures before the application is mounted are told, with the address of that moment', async () => {
     const tab = await openTab({ path: '/?early=rejected,logged,console&page=2' })
     await tab.page.getByRole('link', { name: 'other' }).click()
@@ -598,16 +690,25 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await tab.close()
     })
 
-    test('a flood ends at a hundred events of a page', async () => {
-      const tab = await openTab()
+    test('a flood ends at a hundred events of any hour, and what breaks after it is told', async () => {
+      const tab = await openTab({ before: (page) => page.clock.install() })
+      await play(tab.page, 'hook')
+      await tab.page.clock.fastForward(1_800_000)
       await play(tab.page, 'flood')
       await tab.events(100)
+      /* The first one is over an hour old, so there is room for one. */
+      await tab.page.clock.fastForward(1_900_000)
       await play(tab.page, 'rejected')
-      const events = await tab.events(100)
+      await play(tab.page, 'logged')
+      const loud = await tab.events(101)
+      await tab.page.clock.fastForward(1_800_000)
+      await play(tab.page, 'console')
+      const events = await tab.events(102)
       await tab.close()
 
-      expect(events).toHaveLength(100)
-      expect(titlesOf(events)).toEqual(Array.from({ length: 100 }, (_item, index) => `flood ${index}`).toSorted())
+      const flood = Array.from({ length: 99 }, (_item, index) => `flood ${index}`)
+      expect(titlesOf(loud)).toEqual([...flood, 'hook boom', 'rejected boom'].toSorted())
+      expect(titlesOf(events)).toEqual([...flood, 'hook boom', 'raw warning', 'rejected boom'].toSorted())
     })
 
     test('without a network an event waits for it', async () => {

@@ -1,5 +1,10 @@
+import { toRaw } from 'vue'
+
+import { attempt } from './log-call.ts'
+
 /* ANY VALUE AS PLAIN DATA for an event: arguments of a logger and of the console are foreign, with cycles, DOM nodes and getters that throw. The
-   shape is the one the Sentry SDK gives. */
+   shape is the one the Sentry SDK gives. State of Vue is read past its proxy: a line in the console must not subscribe the effect that writes
+   it to all the state it has printed. */
 
 const MAX_DEPTH = 8
 /** Of one list or object: a long one must not take the room of its neighbours. */
@@ -73,11 +78,14 @@ export function plainFields(root: object, room: number): Record<string, unknown>
   let left = room
   const above = new Set<object>()
 
-  function visit(value: unknown, depth: number): unknown {
+  function visit(given: unknown, depth: number): unknown {
+    const value = attempt(() => toRaw(given)) ?? given
     if (value === null || ['undefined', 'string', 'boolean'].includes(typeof value) || Number.isFinite(value))
       return value
     const name = nameOf(value)
     if (typeof value !== 'object' || value === null || !name.startsWith('[object ')) return name
+    /* Megabytes, and they tell nothing. */
+    if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return name
     if (depth === 0) return name.replace('object ', '')
     if (above.has(value)) return '[Circular ~]'
     above.add(value)
@@ -85,7 +93,11 @@ export function plainFields(root: object, room: number): Record<string, unknown>
       if ('toJSON' in value && typeof value.toJSON === 'function') return visit(value.toJSON(), depth - 1)
       const fields = fieldsOf(value)
       const told: Record<string, unknown> = Array.isArray(value) ? Object.assign([]) : {}
-      for (const [index, key] of Object.keys(fields).entries()) {
+      /* Not `Object.keys`: it would name every item of a long list. */
+      const names = Array.isArray(value)
+        ? Array.from({ length: Math.min(value.length, MAX_FIELDS + 1) }, (_item, index) => String(index))
+        : Object.keys(fields)
+      for (const [index, key] of names.entries()) {
         if ((left -= 1) < 0 || index === MAX_FIELDS) {
           told[key] = '[MaxProperties ~]'
           break

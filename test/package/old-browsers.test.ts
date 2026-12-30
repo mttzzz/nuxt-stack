@@ -49,11 +49,8 @@ const scriptOf = (file: string, text: string): string =>
 const parsed = (file: string, code: string) => parseSync(file.replace(/\.vue$/u, '.vue.ts'), code)
 
 /** The files a browser gets: of the subpaths for it and of the plugins, with all they import. */
-async function filesOfBrowser(): Promise<Map<string, string>> {
-  const exported: Readonly<Record<string, string>> = manifest.exports
-  const left = [...BROWSER.map((name) => exported[name]!), ...new Bun.Glob('src/**/*.client.ts').scanSync(REPO)].map(
-    (file) => join(REPO, file),
-  )
+async function filesOfBrowser(starts: string[]): Promise<Map<string, string>> {
+  const left = starts.map((file) => join(REPO, file))
   const found = new Map<string, string>()
   for (const file of left) {
     if (found.has(file) || !/\.(?:ts|vue)$/u.test(file)) continue
@@ -71,8 +68,8 @@ async function filesOfBrowser(): Promise<Map<string, string>> {
 }
 
 /** The names a browser of that age stumbles over. */
-function youngerIn(node: unknown, found: string[] = []): string[] {
-  if (Array.isArray(node)) for (const each of node) youngerIn(each, found)
+function youngerIn(node: unknown, found: string[] = [], methods: ReadonlySet<string> = new Set()): string[] {
+  if (Array.isArray(node)) for (const each of node) youngerIn(each, found, methods)
   else if (typeof node === 'object' && node !== null) {
     const own = node as Node
     if (own.type === 'MemberExpression' && own.property.type === 'Identifier') {
@@ -87,8 +84,10 @@ function youngerIn(node: unknown, found: string[] = []): string[] {
       if (object.type === 'Identifier' && YOUNGER.has(`${object.name}.${property.name}`))
         found.push(`${object.name}.${property.name}`)
     }
+    if (own.type === 'MemberExpression' && own.property.type === 'Identifier' && methods.has(own.property.name))
+      found.push(own.property.name)
     if (own.type === 'Literal' && 'regex' in own && own.regex.flags.includes('v')) found.push('flag v')
-    for (const each of Object.values(node)) youngerIn(each, found)
+    for (const each of Object.values(node)) youngerIn(each, found, methods)
   }
   return found
 }
@@ -97,7 +96,11 @@ const dirs: string[] = []
 afterAll(() => Promise.all(dirs.map((dir) => rm(dir, { recursive: true }))))
 
 test('what a tab loads asks for nothing iOS 16.4 has not', async () => {
-  const files = await filesOfBrowser()
+  const exported: Readonly<Record<string, string>> = manifest.exports
+  const files = await filesOfBrowser([
+    ...BROWSER.map((name) => exported[name]!),
+    ...new Bun.Glob('src/**/*.client.ts').scanSync(REPO),
+  ])
   expect(files.size).toBeGreaterThan(200)
   const byName = Array.from(files, ([file, code]) =>
     youngerIn(parsed(file, code).program).map((name) => `${relative(REPO, file)}: ${name}`),
@@ -126,4 +129,15 @@ test('what a tab loads asks for nothing iOS 16.4 has not', async () => {
   const known = new Set(await check('ESNext'))
   const byType = (await check('ES2023')).filter((line) => !known.has(line))
   expect([...byName, ...byType]).toEqual([])
+})
+
+/* An application that does not start in an old Chrome has to be heard of. */
+test('the reporter of errors asks for nothing Chrome 109 has not, the last one on Windows 7', async () => {
+  const files = await filesOfBrowser(['src/sentry/runtime/plugin.client.ts'])
+  expect(files.size).toBeGreaterThan(8)
+  const methods = new Set(['toReversed', 'toSorted', 'toSpliced', 'with', 'isWellFormed', 'toWellFormed'])
+  const found = Array.from(files, ([file, code]) =>
+    youngerIn(parsed(file, code).program, [], methods).map((name) => `${relative(REPO, file)}: ${name}`),
+  )
+  expect(found.flat()).toEqual([])
 })

@@ -14,6 +14,19 @@ class Order {
     throw new RangeError('method boom')
   }
 }
+/* The same text at the same place, for faults that differ in everything else. */
+const refuse = (cause?: unknown): never => {
+  throw new RangeError('shared boom', { cause })
+}
+const quietly = (run: () => unknown): unknown => {
+  try {
+    return run()
+  } catch (error) {
+    return error
+  }
+}
+const report = (request: Promise<unknown>) =>
+  request.catch((cause: unknown) => logger.error('no answer', new Error('no answer', { cause })))
 const settle = async (): Promise<void> => {
   await new Order().pay()
 }
@@ -66,12 +79,38 @@ export const scenarios: Record<string, () => unknown> = {
   },
   /* Every row of a table throws two errors, and each comes by two roads. */
   table: async () => {
+    /* So that the first row is called from where the others are. */
+    await Promise.resolve()
     for (let row = 0; row < 50; row += 1) {
       for (const error of [new RangeError('bad date'), new TypeError('bad price')]) {
         await useNuxtApp().callHook('app:error', error)
         console.error('render function', error)
       }
     }
+  },
+  /* Two faults each, told apart by one thing. */
+  'two-callers'() {
+    void Promise.reject(quietly(() => refuse()))
+    void Promise.reject(quietly(() => refuse()))
+  },
+  'two-requests'() {
+    void report(fetch('/unreachable?one'))
+    void report(fetch('/unreachable?two'))
+  },
+  'two-parses'() {
+    void Promise.reject(quietly(() => JSON.parse('')))
+    void Promise.reject(quietly(() => JSON.parse('')))
+  },
+  'two-causes'() {
+    for (const cause of [new TypeError('no money'), new TypeError('no goods')])
+      void Promise.reject(quietly(() => refuse(cause)))
+  },
+  'two-words'() {
+    for (const words of ['order not saved', 'client not saved'])
+      logger.error(
+        words,
+        quietly(() => refuse()),
+      )
   },
   /* 150 KB of events at once. */
   heavy: () => {
@@ -148,6 +187,43 @@ export const scenarios: Record<string, () => unknown> = {
     ),
   'no-message': () => void Promise.reject(new RangeError()),
   long: () => void Promise.reject(new RangeError('x'.repeat(3000))),
+  /* The limit of the text falls on the middle of the password. */
+  'long-secret': () =>
+    void Promise.reject(new RangeError(`${'x'.repeat(1980)}postgresql://app:TEXT-SECRET@db/app ${'y'.repeat(100)}`)),
+  /* The reporter breaks on these. */
+  unreadable() {
+    for (const [name, text] of [
+      ['stack', 'stack boom'],
+      ['stack', 'stack boom'],
+      ['cause', 'cause boom'],
+    ] as const) {
+      const error = Object.defineProperty(new RangeError(text), name, {
+        get() {
+          throw new Error('do not read')
+        },
+      })
+      void Promise.reject(error)
+    }
+  },
+  /* Two effects that print one state and write into it. */
+  async effects() {
+    const state = reactive({ first: 0, error: 'none', nested: { list: [{ id: 1 }] } })
+    let runs = 0
+    watchEffect(() => {
+      if ((runs += 1) < 500) console.log('state', state, { held: state })
+      state.error = `${runs}`
+    })
+    watchEffect(() => {
+      if ((runs += 1) < 500) logger.warn('state', state)
+      state.first = runs
+      state.nested.list = [{ id: runs }]
+    })
+    for (let tick = 0; tick < 1000; tick += 1) await nextTick()
+    /* None of the effects has written this after the other had printed it. */
+    state.error = 'later'
+    await nextTick()
+    Object.assign(window, { runs })
+  },
   'rejected-holder': () => void Promise.reject({ code: 7, error: new RangeError('held boom') }),
   'rejected-nothing': () => void Promise.reject(undefined),
   'no-stack': () => void Promise.reject(Object.assign(new RangeError('stackless boom'), { stack: undefined })),
@@ -198,7 +274,16 @@ export const scenarios: Record<string, () => unknown> = {
       inner: Object.assign(new TypeError('inner boom', { cause: new Error('why') }), { code: 7 }),
       text: 'y'.repeat(9000),
       event: new CustomEvent('ping', { detail: { id: 7 } }),
-      list: Array.from({ length: 100_000 }, (_item, id) => ({ id })),
+      bytes: [new Uint8Array(5_000_000), new ArrayBuffer(8)],
+      /* To name every item of a long one takes seconds. */
+      list: new Proxy(
+        Array.from({ length: 100_000 }, (_item, id) => ({ id })),
+        {
+          ownKeys() {
+            throw new Error('listed')
+          },
+        },
+      ),
     })
   },
   /* What a person did before the error. */

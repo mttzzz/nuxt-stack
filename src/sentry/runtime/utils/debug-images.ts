@@ -12,6 +12,15 @@ const listIn = (holder: unknown, name: string): unknown[] => {
   return Array.isArray(list) ? list : []
 }
 
+/* The browser writes a name in its frames as in an address: `%D1%84.js`. */
+function decoded(path: string): string {
+  try {
+    return decodeURIComponent(path)
+  } catch {
+    return path
+  }
+}
+
 /**
  * Source maps of the browser files an event names: `debug_meta.images`. `undefined`: it names none of ours, or it brings its own ids, as tabs of
  * builds that marked the files do. A store compares `code_file` with the address in the frame character for character, also when the files are on a
@@ -26,7 +35,7 @@ export function debugImagesOf(event: Record<string, unknown>, assets: string): D
   const images = [...new Set(files)].flatMap((file): DebugImage[] => {
     if (typeof file !== 'string' || !file.includes(assets)) return []
     const path = file.replace(/[?#].*$/su, '')
-    return /\.m?js$/u.test(path) ? [{ type: 'sourcemap', code_file: file, debug_id: debugIdOf(path) }] : []
+    return /\.m?js$/u.test(path) ? [{ type: 'sourcemap', code_file: file, debug_id: debugIdOf(decoded(path)) }] : []
   })
   return images.length > 0 ? images : undefined
 }

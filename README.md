@@ -152,8 +152,10 @@ Errors only: no tracing, no replay, no Crons, and from the browser no Release He
   something else has loaded. It reports what nobody caught, rejected promises, errors of components with the component's name and
   [the place Vue names with a code](https://vuejs.org/error-reference/), lines of `console.warn` and `console.error`, and calls of the logger; with causes, arguments and up to a
   hundred breadcrumbs: the console, requests with their status, navigation, clicks and typing (the element, never the text).
-- One fault is one event: the same one is not told twice in a row, nor again within a minute. A page sends a hundred events at most, so a loop cannot flood the
-  store. If the store answers `429`, the tab is silent for as long as the store asks. What fails without a network goes when it is back.
+- One fault is one event: the same one is told again after ten minutes. The same means the text, the causes, the nearest places in the code and the words of the logger, so a shared function
+  that fails for two pages makes two events. A page sends a hundred events an hour at most: a loop cannot flood the store, and what breaks later is still told. If the store answers `429`,
+  the tab is silent for as long as the store asks. What fails without a network goes when it is back. If the reporter itself fails on an error, an event with the text of that error
+  goes all the same, and `extra.reporter` tells what has failed.
 - Do not import `@sentry/*` in page code: that is 30 KB of compressed code more. The logger is what reports errors.
 - An app that failed to start reports itself with the script from `<head>`, the same one all events of the tab leave through.
 - In production a log entry is one line, a line break inside it is `\n`: fields and stack are found by the message text. Both the logger and any

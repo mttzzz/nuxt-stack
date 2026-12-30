@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from 'bun:test'
-import { mkdir, readdir } from 'node:fs/promises'
+import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from './helpers/app.ts'
@@ -40,8 +40,6 @@ const build = (release: string, env: Record<string, string> = {}): Promise<strin
     SENTRY_URL: sentry.url,
     SENTRY_UPLOAD_TARGETS: `${other.url} other-org ERRORS_TOKEN`,
     ERRORS_TOKEN: 'other-secret',
-    /* What a refused upload leaves there goes with the project. */
-    TMPDIR: join(dir, 'tmp'),
     ...env,
   })
 
@@ -49,7 +47,6 @@ beforeAll(async () => {
   sentry = startFakeSentry()
   other = startFakeSentry({ token: 'other-secret', hasReleases: false })
   dir = await installFixture({ project: ['@opentelemetry'] })
-  await mkdir(join(dir, 'tmp'))
   await Bun.write(join(dir, 'server/api/span.get.ts'), SPAN_HANDLER)
   output = await build('release-1')
 }, 200_000)

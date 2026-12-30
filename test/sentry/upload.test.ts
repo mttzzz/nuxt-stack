@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -164,39 +164,62 @@ describe('другие хранилища', () => {
   }, 60_000)
 })
 
-test('a build that waits does not wait for ever: the uploader is ended with all it has started', async () => {
-  const silent = startFakeSentry()
-  silent.behave('silent')
-  await writeChunk()
-  const file = join(dir, 'awaited.json')
-  process.env.SENTRY_AUTH_TOKEN = 'sntrys_test'
-  const started = startUpload(file, {
-    version: 1,
-    org: 'example-org',
-    project: 'my-app',
-    url: silent.url,
-    dirs: [join(dir, 'client')],
+describe('a build that waits', () => {
+  let silent: FakeSentry
+  beforeEach(async () => {
+    silent = startFakeSentry()
+    silent.behave('silent')
+    await writeChunk()
   })
-  delete process.env.SENTRY_AUTH_TOKEN
-  const startedAt = performance.now()
-  await awaitUpload(started, 1500)
-  const waited = performance.now() - startedAt
-  await started.ended
-  await silent.stop()
+  afterEach(() => silent.stop())
 
-  expect(waited).toBeWithin(1400, 5000)
-  expect(await Bun.file(`${file}.exit`).exists()).toBe(false)
-  /* Whoever it has started belongs to its group. */
-  const isGone = () => {
-    try {
-      return !process.kill(-started.pid!, 0)
-    } catch {
-      return true
-    }
+  /** An uploader that is held by the store, with the copies of the files put aside. */
+  async function held(name: string) {
+    const file = join(dir, `${name}.json`)
+    process.env.SENTRY_AUTH_TOKEN = 'sntrys_test'
+    const started = startUpload(file, {
+      version: 1,
+      org: 'example-org',
+      project: 'my-app',
+      url: silent.url,
+      dirs: [join(dir, 'client')],
+    })
+    delete process.env.SENTRY_AUTH_TOKEN
+    return { file, started, isGone: async () => !(await readdir(dir)).includes(`${name}.json.tmp`) }
   }
-  for (let attempt = 0; !isGone() && attempt < 100; attempt += 1) await Bun.sleep(50)
-  expect(isGone()).toBe(true)
-}, 20_000)
+
+  test('does not wait for ever: the uploader is ended with all it has started, and nothing is left of it', async () => {
+    const { file, started, isGone: isCleared } = await held('awaited')
+    const startedAt = performance.now()
+    await awaitUpload(started, 1500)
+    const waited = performance.now() - startedAt
+    const cleared = await isCleared()
+    await started.ended
+
+    expect(waited).toBeWithin(1400, 5000)
+    expect(cleared).toBe(true)
+    expect(await Bun.file(`${file}.exit`).exists()).toBe(false)
+    /* Whoever it has started belongs to its group. */
+    const isGone = () => {
+      try {
+        return !process.kill(-started.pid!, 0)
+      } catch {
+        return true
+      }
+    }
+    for (let attempt = 0; !isGone() && attempt < 100; attempt += 1) await Bun.sleep(50)
+    expect(isGone()).toBe(true)
+  }, 20_000)
+
+  test('goes on when someone else has killed the uploader', async () => {
+    const { started, isGone } = await held('killed')
+    await Bun.sleep(300)
+    process.kill(-started.pid!, 'SIGKILL')
+    await awaitUpload(started, 10_000)
+
+    expect(await isGone()).toBe(true)
+  }, 20_000)
+})
 
 test('SENTRY_UPLOAD_TARGETS: адрес, организация и имя переменной; остальное пропущено, без самого значения', () => {
   const warn = mock((_text: string) => {})

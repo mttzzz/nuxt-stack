@@ -1,26 +1,33 @@
-import type { Breadcrumb, Event } from '@sentry/core'
+import type { Breadcrumb, Event, Exception } from '@sentry/core'
 import { defineNuxtPlugin } from 'nuxt/app'
 import type { ComponentPublicInstance } from 'vue'
 
 import { ignoreErrors } from '#nuxt-stack/sentry/config'
 
-import { breadcrumbData, browserEvent, lineTitle } from './utils/browser-event.ts'
+import { bareEvent, breadcrumbData, browserEvent, lineTitle } from './utils/browser-event.ts'
 import { documentUrl } from './utils/foreign-code.ts'
+import { attempt } from './utils/log-call.ts'
 import { createLogThrottle } from './utils/log-throttle.ts'
-import { outlet, type Problem } from './utils/outlet.ts'
+import { type Line, outlet, type Problem } from './utils/outlet.ts'
 import { watch } from './utils/watch.ts'
 
 /* THE REPORTER OF THE TAB: collects what broke and hands it to the script from <head> (../build/early-beacon.ts), which cuts the secrets out and
    sends. The whole of it is in the page's first file: it weighs less than a separate file would cost in code. */
 
 /* A fault that comes again and again: every row of a table throws, a poll fails all night. */
-const REPEAT_MS = 60_000
+const REPEAT_MS = 10 * 60_000
+const KEY_FRAMES = 5
 
-/** What broke and where. The rest of the stack does not count: one cell of a table is rendered by many roads. */
-function faultOf({ message, exception, threads, fingerprint }: Event): string {
-  const { type, value, stacktrace } = exception?.values?.at(-1) ?? {}
-  const place = (stacktrace ?? threads?.values[0]?.stacktrace)?.frames?.at(-1)
-  return JSON.stringify([message, type, value, place, fingerprint])
+/** What broke, why, on whose call and in whose words: a different fault must not pass for one that was told. The rest of the stack does not
+ *  count: one cell of a table is rendered by many roads. */
+function faultOf({ message, exception, threads, fingerprint }: Event, line: Line | undefined): string {
+  const values = [...(exception?.values ?? []), ...(threads?.values ?? [])]
+  const chain = values.map(({ type, value, stacktrace }: Exception) => [
+    type,
+    value,
+    stacktrace?.frames?.slice(-KEY_FRAMES),
+  ])
+  return JSON.stringify([message, chain, line?.tag, line?.message, fingerprint])
 }
 
 /* In a production build Vue names the place with a code: https://vuejs.org/error-reference/#runtime-m */
@@ -46,7 +53,6 @@ export default defineNuxtPlugin({
     const documentUrls = new Set([documentUrl(location.href)])
     const seen = new WeakSet<object>()
     const isDue = createLogThrottle(REPEAT_MS)
-    let last: string | undefined
 
     function note({ data, ...breadcrumb }: Breadcrumb): void {
       sender!.note({ ...breadcrumb, data: data && breadcrumbData(data) })
@@ -69,29 +75,32 @@ export default defineNuxtPlugin({
       const event = browserEvent(problem, { ignoreErrors, documentUrls, clean: sender!.clean })
       if (event === undefined) return
       if (isObject) seen.add(thrown)
-      const fault = faultOf(event)
-      if (fault === last || isDue(fault) === undefined) return
-      last = fault
-      sender!.event(event)
+      if (isDue(faultOf(event, line)) !== undefined) sender!.event(event)
+    }
+
+    /* The reporter itself has failed on what it was given: what can still be had of it goes, and what failed. */
+    function takeBare(problem: Problem, failure: unknown): void {
+      const event = bareEvent(problem, failure)
+      if (isDue(JSON.stringify(event)) !== undefined) sender!.event(event)
     }
 
     /* The values are foreign: a getter that throws must not reach whoever wrote the line, one that writes a line itself must not start a loop. */
     let isBusy = false
     const quietly =
-      <T>(run: (value: T) => void) =>
+      <T>(run: (value: T) => void, failed?: (value: T, failure: unknown) => void) =>
       (value: T): void => {
         if (isBusy) return
         isBusy = true
         try {
           run(value)
-        } catch {
-          /* There is nobody to tell. */
+        } catch (failure) {
+          attempt(() => failed?.(value, failure))
         } finally {
           isBusy = false
         }
       }
 
-    outlet.take = quietly(take)
+    outlet.take = quietly(take, takeBare)
     nuxtApp.hook('app:error', (thrown) => outlet.take!({ level: 'error', thrown }))
     nuxtApp.hook('vue:error', (thrown, instance, info) =>
       outlet.take!({ level: 'error', thrown, contexts: vueContext(instance, info) }),

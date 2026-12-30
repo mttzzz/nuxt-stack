@@ -105,7 +105,7 @@ async function uploadBeside(manifestPath: string, target: UploadTarget, index: n
     return
   }
   /* What a killed process leaves behind goes with its directory. */
-  const TMPDIR = await mkdtemp(`${manifestPath}.`)
+  const TMPDIR = await mkdtemp(join(tmpdir(), 'nuxt-stack-store-'))
   const child = Bun.spawn([process.execPath, import.meta.path, manifestPath, String(index)], {
     env: { ...process.env, SENTRY_AUTH_TOKEN: token, SENTRY_URL: target.url, TMPDIR },
     stdio: ['ignore', 'inherit', 'inherit'],

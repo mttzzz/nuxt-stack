@@ -1,7 +1,7 @@
 import type { Breadcrumb } from '@sentry/core'
 
 import { failedRequests } from './browser-event.ts'
-import { attempt, lineOf } from './log-call.ts'
+import { attempt, lineOf, siteOf } from './log-call.ts'
 import { outlet, type Problem } from './outlet.ts'
 import { elementPath, nameOf } from './plain-data.ts'
 
@@ -91,30 +91,29 @@ function watchConsole({ take, note }: Watcher): void {
 }
 
 function watchRequests({ note }: Watcher): void {
-  window.fetch = new Proxy(window.fetch, {
-    async apply(native, self, args: Parameters<typeof fetch>) {
-      const { stack } = new Error('request')
-      const data = attempt(() => {
-        const [input, init] = args
-        const { url, method } = input instanceof Request ? input : { url: String(input), method: 'GET' }
-        return { url, method: (init?.method ?? method).toUpperCase() }
-      })
-      const told = { category: 'fetch', type: 'http' }
-      try {
-        const response: Response = await Reflect.apply(native, self, args)
-        const { status } = response
-        note({ ...told, level: levelOf(status), data: { ...data, status_code: status } })
-        return response
-      } catch (error) {
-        note({ ...told, level: 'error', data })
-        const url = attempt(() => new URL(data!.url, location.href))
-        if (error instanceof TypeError && url) {
-          failedRequests.set(error, { host: url.host, stack: stack?.split('\n').slice(1).join('\n') })
-        }
-        throw error
+  async function apply(native: typeof fetch, self: unknown, args: Parameters<typeof fetch>): Promise<Response> {
+    const site = siteOf(apply)
+    const data = attempt(() => {
+      const [input, init] = args
+      const { url, method } = input instanceof Request ? input : { url: String(input), method: 'GET' }
+      return { url, method: (init?.method ?? method).toUpperCase() }
+    })
+    const told = { category: 'fetch', type: 'http' }
+    try {
+      const response: Response = await Reflect.apply(native, self, args)
+      const { status } = response
+      note({ ...told, level: levelOf(status), data: { ...data, status_code: status } })
+      return response
+    } catch (error) {
+      note({ ...told, level: 'error', data })
+      const url = attempt(() => new URL(data!.url, location.href))
+      if (error instanceof TypeError && url) {
+        failedRequests.set(error, { host: url.host, site })
       }
-    },
-  })
+      throw error
+    }
+  }
+  window.fetch = new Proxy(window.fetch, { apply })
   wrap(XMLHttpRequest.prototype, 'open', (call, [method, url], request) => {
     attempt(() => {
       if (!(request instanceof XMLHttpRequest)) return

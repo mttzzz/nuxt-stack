@@ -75,6 +75,14 @@ describe('source maps of the browser files', () => {
     expect(imagesOf({ exception: { values: [{ stacktrace }] } })).toMatchObject([{ code_file: `${CDN}BjX1a.js` }])
   })
 
+  test('a name outside ASCII stands percent-encoded in a frame, and is not so on the disk', () => {
+    const encoded = `${CDN}${encodeURIComponent('заказ-Bj.js')}`
+    expect(imagesOf({ exception: frames(encoded, '/_nuxt/%E0%A4%A.js') })).toMatchObject([
+      { code_file: encoded, debug_id: debugIdOf('заказ-Bj.js') },
+      { debug_id: debugIdOf('%E0%A4%A.js') },
+    ])
+  })
+
   test('a tab of a build that marked its files brings their ids itself', () => {
     const images = [{ type: 'sourcemap', code_file: `${CDN}old.js`, debug_id: 'its own' }]
     expect(imagesOf({ exception: frames(`${CDN}old.js`), debug_meta: { images } })).toEqual(images)

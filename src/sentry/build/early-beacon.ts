@@ -20,8 +20,9 @@ import { BROWSER_RULES, SECRET_NAME, SECRET_QUERY } from '../privacy.ts'
    Do not change the fingerprint, tags and titles unless necessary: Sentry uses them to recognize
    issues already created. */
 
-/* A loop that throws a new text every time must not flood the store. */
+/* Of any hour: a loop that throws a new text every time must not flood the store, nor take the place of what breaks later. */
 const MAX_EVENTS = 100
+const HOUR_MS = 3_600_000
 const MAX_BREADCRUMBS = 100
 /* A store refuses an event over a megabyte: one that is longer goes without what was only of help. */
 const MAX_LENGTH = 500_000
@@ -97,7 +98,7 @@ export function buildEarlyBeaconScript({ version, ...options }: EarlyBeaconOptio
   }
   var secret = /${SECRET_NAME}$/i;
   var crumbs = [];
-  var sent = 0;
+  var sent = [];
   var silentUntil = 0;
   var load = 0;
   var flights = 0;
@@ -163,10 +164,12 @@ export function buildEarlyBeaconScript({ version, ...options }: EarlyBeaconOptio
     if (crumbs.length > ${MAX_BREADCRUMBS}) crumbs.shift();
   }
   function send(event) {
-    if (sent === ${MAX_EVENTS} || Date.now() < silentUntil) return;
-    sent += 1;
+    var now = Date.now();
+    while (sent[0] <= now - ${HOUR_MS}) sent.shift();
+    if (sent.length === ${MAX_EVENTS} || now < silentUntil) return;
+    sent.push(now);
     event.event_id = newId();
-    event.timestamp = Date.now() / 1000;
+    event.timestamp = now / 1000;
     event.platform = 'javascript';
     event.environment = 'production';
     event.release = c.release;

@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { readdir, rm } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { useLogger } from '@nuxt/kit'
@@ -100,7 +100,10 @@ const pluginOptions = ({ org, project, release }: UploadIdentity): SentryVitePlu
 })
 
 /* `$0` is bun, `$1` the uploader, `$2` the manifest. */
-const WRAPPER = '"$0" "$1" "$2"; echo $? > "$2.exit"'
+const WRAPPER = '"$0" "$1" "$2"; code=$?; rm -rf "$TMPDIR"; echo $code > "$2.exit"'
+
+/* Everything the uploader and those it starts put aside: a killed one cannot clear it away. */
+const tempOf = (file: string): string => `${file}.tmp`
 
 export interface Upload {
   file: string
@@ -113,7 +116,7 @@ export interface Upload {
 
 export function startUpload(file: string, manifest: UploadManifest): Upload {
   /* Not earlier: Nuxt empties its own directory at the start of a build. */
-  mkdirSync(dirname(file), { recursive: true })
+  mkdirSync(tempOf(file), { recursive: true })
   const log = openSync(`${file}.log`, 'a')
   writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`)
   /* Its own session and output to a file: the build may finish earlier, and a CI step waits as long as at least
@@ -127,7 +130,7 @@ export function startUpload(file: string, manifest: UploadManifest): Upload {
       fileURLToPath(new URL('upload.ts', import.meta.url)),
       file,
     ],
-    { detached: true, stdio: ['pipe', log, log] },
+    { detached: true, env: { ...process.env, TMPDIR: tempOf(file) }, stdio: ['pipe', log, log] },
   )
   closeSync(log)
   const ended = new Promise((end) => {
@@ -162,9 +165,12 @@ export async function awaitUpload({ file, pid, ended }: Upload, waitMs = WAIT_MS
       /* It has ended this very moment. */
     }
   }
+  /* The shell may have been killed by someone else, and then it has neither cleared away nor written the code. */
+  rmSync(tempOf(file), { recursive: true, force: true, maxRetries: 5 })
+  const exit = `${file}.exit`
   logger.info(readFileSync(`${file}.log`, 'utf8').trim())
   if (isSilent) logger.warn(`Карты исходников в Sentry не загружены: нет ответа за ${String(waitMs / 1000)} с`)
-  else if (readFileSync(`${file}.exit`, 'utf8').trim() !== '0') {
+  else if (!existsSync(exit) || readFileSync(exit, 'utf8').trim() !== '0') {
     logger.warn('Карты исходников в Sentry не загружены, причина выше')
   }
 }
@@ -186,7 +192,7 @@ export function setupSourcemaps(nuxt: Nuxt, identity: UploadIdentity): void {
   const deferred = process.env.SENTRY_DEFERRED_UPLOAD_FILE?.trim()
   const file = deferred ? resolve(deferred) : join(buildDir, 'sentry-upload/maps.json')
   /* Files of the previous build: whoever is waiting would take its exit code for the current one. */
-  for (const suffix of ['.exit', '.pid']) rmSync(`${file}${suffix}`, { force: true })
+  for (const suffix of ['.exit', '.pid', '.tmp']) rmSync(`${file}${suffix}`, { recursive: true, force: true })
   rmSync(serverDir, { recursive: true, force: true })
 
   const logger = useLogger('nuxt-stack')

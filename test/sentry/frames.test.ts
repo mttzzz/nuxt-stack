@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
 import { framesOf } from '../../src/sentry/runtime/utils/frames.ts'
 
@@ -7,8 +7,8 @@ import { framesOf } from '../../src/sentry/runtime/utils/frames.ts'
 
 const FILE = 'https://app.example.com/_nuxt/BjX1a.js'
 type Row = [name: string, file: string, line?: number, column?: number]
-const rows = (stack: string): Row[] =>
-  framesOf(stack).map(({ function: name = '', filename = '', lineno, colno }) =>
+const rows = (stack: string, message?: string): Row[] =>
+  framesOf(stack, message).map(({ function: name = '', filename = '', lineno, colno }) =>
     lineno === undefined ? [name, filename] : [name, filename, lineno, colno!],
   )
 
@@ -83,15 +83,31 @@ test.each<[string, string[], Row[]]>([
   expect(rows(lines.join('\n'))).toEqual(expected)
 })
 
-test('lines of the message are no frames, whatever they look like', () => {
-  const message = [
-    "RangeError: select created_at at time zone 'UTC'",
+describe('text around the frames', () => {
+  const MESSAGE = [
+    "select created_at at time zone 'UTC'",
     "    at time zone 'UTC'",
     'from orders',
     `pay@${FILE}:1:1`,
-  ]
-  expect(rows([...message, `    at save (${FILE}:3:7)`].join('\n'))).toEqual([['save', FILE, 3, 7]])
-  expect(rows(message.slice(0, 3).join('\n'))).toEqual([])
+  ].join('\n')
+  const SAVE = `    at save (${FILE}:3:7)`
+  const BELOW = ['Caused by: Error: inner', `    at inner (${FILE}:5:5)`, 'request id 7'].join('\n')
+
+  test('lines of the message are no frames, whatever they look like', () => {
+    const stack = `RangeError: ${MESSAGE}\n${SAVE}`
+    expect(rows(stack, MESSAGE)).toEqual([['save', FILE, 3, 7]])
+    expect(rows(stack)).toEqual([['save', FILE, 3, 7]])
+    expect(rows(`RangeError: ${MESSAGE}`, MESSAGE)).toEqual([])
+  })
+
+  test('what someone has written below them does not lose them', () => {
+    expect(rows(`RangeError: boom\n${SAVE}\n${BELOW}`, 'boom')).toEqual([['save', FILE, 3, 7]])
+    expect(rows(`RangeError: boom\n${SAVE}\nrequest id 7\n`, 'said otherwise')).toEqual([['save', FILE, 3, 7]])
+  })
+
+  test('a message that stands in an address of WebKit cuts nothing off', () => {
+    expect(rows(`pay@${FILE}:9:120\nsave@${FILE}:3:7`, 'pay')).toHaveLength(2)
+  })
 })
 
 test('fifty frames at most, the ones nearest to the failure', () => {
@@ -100,6 +116,15 @@ test('fifty frames at most, the ones nearest to the failure', () => {
 
   expect(frames).toHaveLength(50)
   expect(frames.at(-1)?.[0]).toBe('f0')
+})
+
+test('a line of a script in `data:` is clipped, and no half of a secret is left in it', () => {
+  const script = `data:text/javascript,${'x'.repeat(970)}postgresql://app:hunter2@db`
+  const [frame] = rows(`Error: boom\n    at save (${script}:1:2)`)
+  const file = frame![1]
+  expect(file.length).toBeWithin(1000, 1025)
+  expect(file).toContain('postgresql://app:')
+  expect(file).not.toContain('hun')
 })
 
 test('a very long line does not hold the tab', () => {
