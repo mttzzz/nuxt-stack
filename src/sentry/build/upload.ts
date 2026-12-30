@@ -85,16 +85,20 @@ async function upload(
     )
     return uploaded && !failed
   }
-  const copies = await mkdtemp(join(tmpdir(), 'nuxt-stack-maps-'))
-  let isBrowserSent: boolean
-  try {
-    isBrowserSent = await send('браузер', await markedCopies(dirs, copies))
-  } finally {
-    await rm(copies, { recursive: true, force: true })
+  /* A site without scripts (`features.noScripts`) has nothing to send. A directory that is gone is another matter: its scripts are not known. */
+  const hasScripts = !dirs.every(existsSync) || chunksIn(dirs).some((file) => !file.endsWith('.map'))
+  let isBrowserSent = true
+  if (hasScripts) {
+    const copies = await mkdtemp(join(tmpdir(), 'nuxt-stack-maps-'))
+    try {
+      isBrowserSent = await send('браузер', await markedCopies(dirs, copies))
+    } finally {
+      await rm(copies, { recursive: true, force: true })
+    }
   }
   await serverReady
   const server = serverDir === undefined ? [] : chunksIn([serverDir])
-  return (server.length === 0 || (await send('сервер', server))) && isBrowserSent
+  return (server.length === 0 ? hasScripts : await send('сервер', server)) && isBrowserSent
 }
 
 /** The same maps for one more store. Whatever happens there is only told in the log. */

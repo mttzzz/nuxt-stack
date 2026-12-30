@@ -63,6 +63,22 @@ test('карт в сборке нет — код 1: выкатка обязан�
   expect(output).toContain('карт загружено 0')
 })
 
+test('a site without scripts: the maps of the server are all there is, and nothing is missing', async () => {
+  const [dirs, serverDir] = [[join(dir, 'styles')], join(dir, 'server')]
+  await Bun.write(join(dir, 'styles/entry.css'), 'a{}')
+  await writeChunk('server', '5b1c2a8e-3b7d-4c11-9a52-0e4f8d2b7c13')
+  const { code, output } = await upload({ url: sentry.url, dirs, serverDir })
+  await rm(serverDir, { recursive: true })
+  /* Neither part: whatever the reason, the maps are not there. */
+  const { code: nothing } = await upload({ url: sentry.url, dirs, serverDir })
+  const { code: gone } = await upload({ url: sentry.url, dirs: [join(dir, 'gone')] })
+  await rm(join(dir, 'styles'), { recursive: true })
+
+  expect([code, nothing, gone]).toEqual([0, 1, 1])
+  expect(output).toContain('сервер: файлов 2, карт загружено 1')
+  expect(output).not.toContain('браузер')
+}, 60_000)
+
 test('Sentry недоступен — код 1, причина в журнале', async () => {
   await writeChunk()
   const { code, output } = await upload({ url: 'http://127.0.0.1:9' })
