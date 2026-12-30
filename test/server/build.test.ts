@@ -264,6 +264,11 @@ describe('ошибки настройки останавливают сборк�
     ['у проекта свой вход', { nitro: { entry: './server/entry.ts' } }, 'у проекта свой nitro.entry'],
     ['настройки остались в server/server.ts', { nitro: { serverEntry: './server/pool.ts' } }, 'вход пакета не читает'],
     ['сокеты включены только в Nitro', { nitro: { features: { websocket: true } } }, 'stack.server.websocket не задан'],
+    [
+      'звёздочка не на всю часть пути',
+      { server: { bodyLimitsMb: { '/api/files/**': 500 } } },
+      'звёздочка заменяет ровно одну часть пути',
+    ],
   ])(
     '%s',
     async (_name, options, message) => {

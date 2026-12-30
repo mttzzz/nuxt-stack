@@ -81,6 +81,15 @@ export function setupServer(
       )
     }
 
+    const vague = Object.keys(bodyLimitsMb).find((address) =>
+      address.split('/').some((part) => part !== '*' && part.includes('*')),
+    )
+    if (vague !== undefined) {
+      throw new Error(
+        `[nuxt-stack] stack.server.bodyLimitsMb: «${vague}» - звёздочка заменяет ровно одну часть пути целиком, например /api/files/*/content`,
+      )
+    }
+
     /* What the project did not enable is not imported into the build. */
     const sockets = websocket === false ? 'undefined' : `createSockets(${JSON.stringify(websocket)})`
     options.virtual['#nuxt-stack/server'] = [

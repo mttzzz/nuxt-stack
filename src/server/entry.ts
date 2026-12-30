@@ -18,12 +18,13 @@ import { serve } from 'srvx/bun'
 
 import { bodyLimitsMb, idleTimeoutSeconds, sockets, startScheduleRunner } from '#nuxt-stack/server'
 
-import { limitBody } from './body-limit.ts'
+import { createBodyLimit } from './body-limit.ts'
 import { captureProcessErrors } from './process-errors.ts'
 import { countUnsentResponses, trackBackgroundWork, trackRequest } from './requests.ts'
 import { installDefaultShutdown } from './shutdown.ts'
 
 const nitroApp = useNitroApp()
+const limitBody = createBodyLimit(bodyLimitsMb)
 
 const server = serve({
   port: Number.parseInt(process.env.NITRO_PORT || process.env.PORT || '3000', 10),
@@ -37,7 +38,7 @@ const server = serve({
   },
   fetch(request) {
     if (sockets !== undefined && request.headers.get('upgrade') === 'websocket') return sockets.upgrade(request)
-    const limited = limitBody(request, bodyLimitsMb)
+    const limited = limitBody(request)
     return limited instanceof Response ? limited : trackRequest(() => nitroApp.fetch(limited))
   },
 })

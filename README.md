@@ -261,6 +261,7 @@ WebSockets are enabled by `stack.server.websocket: { path, maxFrameBytes, backpr
 are incompatible with the package: the build will say so.
 
 The server rejects a request body larger than 128 MB with an explanatory message. For an endpoint that reads it as a stream, the limit is set by `stack.server.bodyLimitsMb: { '/api/uploads': 500 }`.
+In an address with an id `*` stands for one whole segment: `'/api/files/*/content'`. An exact address goes before a pattern.
 
 ## Permissions and session
 

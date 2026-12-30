@@ -9,14 +9,37 @@ import { say } from '../words/errors/index.ts'
 const DEFAULT_MB = 128
 const MEGABYTE = 1024 * 1024
 
-/** A request whose body is within the limits, or a ready refusal in words. */
-export function limitBody(
-  request: ServerRequest,
+/** The limit of a path: by its exact address, else by the first pattern that fits, where `*` stands for one segment. */
+function limitsOf(limitsMb: Readonly<Record<string, number>>): (path: string) => number {
+  const exact = new Map(Object.entries(limitsMb))
+  const patterns = [...exact]
+    .map(([address, limitMb]) => ({ parts: address.split('/'), limitMb }))
+    .filter(({ parts }) => parts.includes('*'))
+  return (path) => {
+    const known = exact.get(path)
+    if (known !== undefined || patterns.length === 0) return known ?? DEFAULT_MB
+    const segments = path.split('/')
+    const found = patterns.find(
+      ({ parts }) =>
+        parts.length === segments.length &&
+        parts.every((part, index) => (part === '*' ? segments[index] !== '' : part === segments[index])),
+    )
+    return found?.limitMb ?? DEFAULT_MB
+  }
+}
+
+/** Gives back a request whose body is within the limits, or a ready refusal in words. */
+export function createBodyLimit(
   limitsMb: Readonly<Record<string, number>>,
-): ServerRequest | Response {
+): (request: ServerRequest) => ServerRequest | Response {
+  const limitOf = limitsOf(limitsMb)
+  return (request) => limitBody(request, limitOf)
+}
+
+function limitBody(request: ServerRequest, limitOf: (path: string) => number): ServerRequest | Response {
   const length = request.headers.get('content-length')
   if (length === null && !request.headers.has('transfer-encoding')) return request
-  const limitMb = limitsMb[new URL(request.url).pathname] ?? DEFAULT_MB
+  const limitMb = limitOf(new URL(request.url).pathname)
   const refusal = () =>
     createOwnError({
       statusCode: 413,

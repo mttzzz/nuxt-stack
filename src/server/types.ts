@@ -22,6 +22,7 @@ export interface ServerOptions {
    *  Default: 255, Bun's ceiling; its own 10 seconds silently cut off a long request. */
   idleTimeoutSeconds?: number
   /** Request body limit in megabytes by endpoint address, including `app.baseURL`: `{ '/api/uploads': 500 }`;
+   *  `*` in an address stands for one whole segment; an exact address goes before a pattern, of two patterns the first;
    *  the rest get 128. More than 128 suits an endpoint that reads the body as a stream:
    *  the others could not fit that much in memory. */
   bodyLimitsMb?: Readonly<Record<string, number>>
