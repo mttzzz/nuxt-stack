@@ -6,7 +6,7 @@ import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer 
 import { type FakeSentry, startFakeSentry } from './helpers/fake-sentry.ts'
 import { runningScripts, uploadedScripts } from './helpers/maps.ts'
 
-/* The second kind of project: the build itself uploads the source maps, and the application has its own OpenTelemetry. */
+/* The second kind of project: the build waits for the upload of the source maps, to two stores, and the application has its own OpenTelemetry. */
 
 setDefaultTimeout(60_000)
 
@@ -28,6 +28,7 @@ export default defineHandler(() =>
 `
 
 let sentry: FakeSentry
+let other: FakeSentry
 let dir: string
 let output: string
 
@@ -37,20 +38,22 @@ const build = (release: string): Promise<string> =>
     SENTRY_RELEASE: release,
     SENTRY_AUTH_TOKEN: 'sntrys_test',
     SENTRY_URL: sentry.url,
-    SENTRY_UPLOAD_TARGETS: 'https://errors.example.com my-org ERRORS_TOKEN',
+    SENTRY_UPLOAD_TARGETS: `${other.url} other-org ERRORS_TOKEN`,
+    ERRORS_TOKEN: 'other-secret',
     /* What a refused upload leaves there goes with the project. */
     TMPDIR: join(dir, 'tmp'),
   })
 
 beforeAll(async () => {
   sentry = startFakeSentry()
+  other = startFakeSentry({ token: 'other-secret', hasReleases: false })
   dir = await installFixture({ project: ['@opentelemetry'] })
   await mkdir(join(dir, 'tmp'))
   await Bun.write(join(dir, 'server/api/span.get.ts'), SPAN_HANDLER)
   output = await build('release-1')
-})
+}, 200_000)
 afterAll(async () => {
-  await Promise.all([sentry?.stop(), dir && removeFixture(dir)])
+  await Promise.all([sentry?.stop(), other?.stop(), dir && removeFixture(dir)])
 })
 
 async function mapsInOutput(): Promise<string[]> {
@@ -65,12 +68,16 @@ test('карты загружены до конца сборки, в вывод�
   expect([...uploaded.values()].some((text) => text.includes('// server/api/span.get.ts'))).toBe(true)
   /* A line Nuxt adds to a chunk at the very end. */
   expect([...uploaded.values()].some((text) => text.startsWith('//# allFunctionsCalledOnLoad'))).toBe(true)
-  for (const [id, text] of uploaded) expect(text.replace(`\n//# debugId=${id}`, '')).toBe(running.get(id)!)
+  for (const [id, text] of uploaded) expect(text).toBe(running.get(id)!)
   expect(await mapsInOutput()).toEqual([])
 })
 
-test('вторые адреса без отдельного процесса не работают, и сборка об этом говорит', () => {
-  expect(output.match(/SENTRY_UPLOAD_TARGETS не используется/gu)).toHaveLength(1)
+test('the second store has got the same, and what the uploader said is in the output of the build', () => {
+  expect(uploadedScripts(other)).toEqual(uploadedScripts(sentry))
+  expect(output).toMatch(/example-org\/fixture, релиз release-1, браузер: файлов \d+, карт загружено [1-9]/u)
+  expect(output).toMatch(/other-org\/fixture, релиз release-1, сервер: файлов \d+, карт загружено [1-9]/u)
+  expect(output).not.toContain('НЕ загружены')
+  expect(output).not.toMatch(/other-secret|sntrys_test/u)
 })
 
 test('событие внутри спана приложения несёт его трассу', async () => {
@@ -94,10 +101,11 @@ test('другой выпуск того же кода — те же файлы:
   const before = await chunks()
 
   sentry.behave('refuse')
-  await build('release-2')
+  const refused = await build('release-2')
 
   expect(before.length).toBeGreaterThan(0)
   expect(await chunks()).toEqual(before)
-  /* The store has refused the maps: they are not in the image anyway. */
+  /* The store has refused the maps: the build says so and goes on, and they are not in the image anyway. */
+  expect(refused).toContain('Карты исходников в Sentry не загружены, причина выше')
   expect(await mapsInOutput()).toEqual([])
 })

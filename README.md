@@ -177,15 +177,15 @@ logger.error('заказ не сохранён', error) // a line and an issue
 
 `defineSentryTask` (`/sentry/task`) is a Nitro task whose failure becomes an issue: the scheduler itself says nothing about it.
 
-| Variable                      | What it does                                                                                                      |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `SENTRY_RELEASE`              | release name; at build time                                                                                       |
-| `SENTRY_DSN`                  | in the pod: the store all events go to instead of `stack.sentry.dsn` of the build                                 |
-| `SENTRY_AUTH_TOKEN`           | uploading source maps, of the browser and of the server; at build time, without it there are no maps              |
-| `SENTRY_DEFERRED_UPLOAD_FILE` | a separate process uploads the maps, the build does not wait for it; `.log`, `.pid` and `.exit` appear next to it |
-| `SENTRY_URL`                  | the store the maps go to, if it is not sentry.io; at build time                                                   |
-| `SENTRY_UPLOAD_TARGETS`       | more stores for the same maps, for the deferred upload only; at build time                                        |
-| `SENTRY_DISABLED`             | `1`: server Sentry is off, the tunnel responds 204; `0`: on anywhere                                              |
+| Variable                      | What it does                                                                                            |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `SENTRY_RELEASE`              | release name; at build time                                                                             |
+| `SENTRY_DSN`                  | in the pod: the store all events go to instead of `stack.sentry.dsn` of the build                       |
+| `SENTRY_AUTH_TOKEN`           | uploading source maps, of the browser and of the server; at build time, without it there are no maps    |
+| `SENTRY_DEFERRED_UPLOAD_FILE` | the build does not wait for the upload of the maps; `.log`, `.pid` and `.exit` appear next to this file |
+| `SENTRY_URL`                  | the store the maps go to, if it is not sentry.io; at build time                                         |
+| `SENTRY_UPLOAD_TARGETS`       | more stores for the same maps; at build time                                                            |
+| `SENTRY_DISABLED`             | `1`: server Sentry is off, the tunnel responds 204; `0`: on anywhere                                    |
 
 **Server-side Sentry works only in a Kubernetes pod** and not where [tests are running](docs/boot-check.md): a production build started for a check would send its
 crashes to the production project. A line in the log says that it is off. If the server lives outside the cluster, set `SENTRY_DISABLED=0`, but not for the sake of a check:
@@ -196,12 +196,13 @@ through the tunnel, of the browser, also of the tabs that are open already; with
 named in the log at the start, and the DSN of the build stays. The tunnel authorizes itself with the key of the pod's DSN and waits for the store five seconds at most.
 
 **Source maps** are uploaded for the browser and for the server and are never in `.output`, also when the upload has failed: a store shows an error of a handler by the line of its source.
-The server's go last, once the server is built. A store may read a map only when an event ARRIVES, so the rollout waits for `.exit` before it replaces the pods: errors that come
-earlier stay with places in the built files. On a large project the maps of the server add about a fifth to the time of the build, up to a fifth to its peak memory, and some megabytes to the upload.
+A separate process uploads them beside the build, the server's last, once the server is built; at its end the build waits for that process, five minutes at most, and prints what it has said. A
+failure is a warning and never fails the build. With `SENTRY_DEFERRED_UPLOAD_FILE` nobody waits: a store may read a map only when an event ARRIVES, so there the rollout waits for `.exit`
+before it replaces the pods. Errors that come earlier stay with places in the built files. On a large project the maps of the server add about a fifth to the time of the build, up to a fifth to its peak memory, and some megabytes to the upload.
 
 **Several stores for the maps.** `SENTRY_UPLOAD_TARGETS=https://errors.example.com my-org ERRORS_TOKEN` (quotes belong to the shell, not to the value): the address, the organization and the NAME of the variable that holds
 the token, more stores through a comma or on lines of their own. The project and the release are those of the first store, the one of `SENTRY_AUTH_TOKEN` and `SENTRY_URL`. All upload side by side,
-each further one has a minute. One that refuses or is silent is named in `.log` («карты НЕ загружены»); `.exit` speaks of the first store alone. A store without releases will do:
+each further one has a minute. One that refuses or is silent is named in the output («карты НЕ загружены»); `.exit` speaks of the first store alone. A store without releases will do:
 a map is found by its debug id. The address is the public one the store knows itself by: the uploader refuses to follow a store to another host.
 
 ## The tab survives a rollout

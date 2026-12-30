@@ -8,7 +8,7 @@ import type { Glob } from 'bun'
 import type { UploadManifest, UploadTarget } from './sourcemaps.ts'
 
 /* Source map uploader, a separate process: `bun upload.ts <manifest>`, `SENTRY_AUTH_TOKEN` in the
-   environment. Does the same as the Sentry plugin inside the build, and with the same code: the release,
+   environment. Does with Sentry's own code what its plugin would do inside the build: the release,
    then the chunks with maps. Exit code 0: the maps are uploaded.
 
    It starts while the server is still being built. The end of its input says that the build is over with the server,

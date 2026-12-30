@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { parseTargets, type UploadManifest } from '../../src/sentry/build/sourcemaps.ts'
+import { awaitUpload, parseTargets, startUpload, type UploadManifest } from '../../src/sentry/build/sourcemaps.ts'
 import { type FakeSentry, startFakeSentry } from './helpers/fake-sentry.ts'
 
 /* The map uploader as a separate process, the way the build starts it. A successful upload is in app.test.ts. */
@@ -162,6 +162,40 @@ describe('другие хранилища', () => {
     expect(debugIdsIn(other)).toEqual([DEBUG_ID])
   }, 60_000)
 })
+
+test('a build that waits does not wait for ever: the uploader is ended with all it has started', async () => {
+  const silent = startFakeSentry()
+  silent.behave('silent')
+  await writeChunk()
+  const file = join(dir, 'awaited.json')
+  process.env.SENTRY_AUTH_TOKEN = 'sntrys_test'
+  const started = startUpload(file, {
+    version: 1,
+    org: 'example-org',
+    project: 'my-app',
+    url: silent.url,
+    dirs: [join(dir, 'client')],
+  })
+  delete process.env.SENTRY_AUTH_TOKEN
+  const startedAt = performance.now()
+  await awaitUpload(started, 1500)
+  const waited = performance.now() - startedAt
+  await started.ended
+  await silent.stop()
+
+  expect(waited).toBeWithin(1400, 5000)
+  expect(await Bun.file(`${file}.exit`).exists()).toBe(false)
+  /* Whoever it has started belongs to its group. */
+  const isGone = () => {
+    try {
+      return !process.kill(-started.pid!, 0)
+    } catch {
+      return true
+    }
+  }
+  for (let attempt = 0; !isGone() && attempt < 100; attempt += 1) await Bun.sleep(50)
+  expect(isGone()).toBe(true)
+}, 20_000)
 
 test('SENTRY_UPLOAD_TARGETS: адрес, организация и имя переменной; остальное пропущено, без самого значения', () => {
   const warn = mock((_text: string) => {})
