@@ -196,9 +196,9 @@ named in the log at the start, and the DSN of the build stays. The tunnel author
 
 **Source maps** are uploaded for the browser and for the server and are never in `.output`, also when the upload has failed: a store shows an error of a handler by the line of its source.
 The server's go last, once the server is built. A store may read a map only when an event ARRIVES, so the rollout waits for `.exit` before it replaces the pods: errors that come
-earlier stay with places in the built files. On a large project the maps of the server add about a fifth to the time of the build and some megabytes to the upload; its peak memory stays.
+earlier stay with places in the built files. On a large project the maps of the server add about a fifth to the time of the build, up to a fifth to its peak memory, and some megabytes to the upload.
 
-**Several stores for the maps.** `SENTRY_UPLOAD_TARGETS="https://errors.example.com my-org ERRORS_TOKEN"`: the address, the organization and the NAME of the variable that holds
+**Several stores for the maps.** `SENTRY_UPLOAD_TARGETS=https://errors.example.com my-org ERRORS_TOKEN` (quotes belong to the shell, not to the value): the address, the organization and the NAME of the variable that holds
 the token, more stores through a comma or on lines of their own. The project and the release are those of the first store, the one of `SENTRY_AUTH_TOKEN` and `SENTRY_URL`. All upload side by side,
 each further one has a minute. One that refuses or is silent is named in `.log` («карты НЕ загружены»); `.exit` speaks of the first store alone. A store without releases will do:
 a map is found by its debug id. The address is the public one the store knows itself by: the uploader refuses to follow a store to another host.

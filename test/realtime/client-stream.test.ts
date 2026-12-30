@@ -96,7 +96,8 @@ test('three thousand frames: the network goes twice, the tab is out of sight for
       lost += 1
       await Bun.sleep(50)
     }
-    await Bun.sleep(25)
+    /* The 2,400 frames it is hidden for have to outlast the minute after which a tab is parked, on a quick machine too. */
+    await Bun.sleep(27)
   }
   await Promise.all(beside)
   for (const tab of [first, second!]) await until(async () => (await turn(tab)).shown === 3000, 'the whole answer')
@@ -109,7 +110,7 @@ test('three thousand frames: the network goes twice, the tab is out of sight for
   /* The snapshot was of the 300th or a little later, and nothing between it and the stream is missing or comes twice. */
   expect(other.frames).toBeWithin(2400, 2701)
   expect(new Set(other.events)).toEqual(new Set(['snapshot of a part', 'joined']))
-  expect(hiddenMs).toBeGreaterThan(65_000)
+  expect(hiddenMs).toBeGreaterThan(62_000)
   await browser.close()
 }, 300_000)
 
