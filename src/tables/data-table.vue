@@ -49,6 +49,7 @@ const failureText = list.failureText ?? createFailureText()
 const formatCount = (count: number) => count.toLocaleString(say.language)
 
 const { rows, status, stale, isLate, refusal, hasMore, totalItems, pendingHeadCount } = list
+const root = useTemplateRef('root')
 const table = useTemplateRef<{ $el: HTMLElement }>('table')
 const scroller = () => table.value?.$el
 useListScroll(scroller, list)
@@ -152,6 +153,21 @@ function onFocusIn({ target }: FocusEvent): void {
   element.scrollLeft +=
     Math.max(0, Math.ceil(item.right - right + SHADE)) || Math.min(0, Math.floor(item.left - left - SHADE))
 }
+
+/* A phone on its side: the floor keeps two rows in sight under something tall. It needs a box around that scrolls: in any other the last rows
+   would be past its edge for good. Not in the observer below: a height changed there resizes the table again in the same frame. */
+const lowScreen = matchMedia('(max-height: 30rem) and (orientation: landscape)')
+const hasFloor = ref(false)
+function tellFloor(): void {
+  let outer = root.value?.parentElement
+  while (outer && getComputedStyle(outer).overflowY === 'visible') outer = outer.parentElement
+  hasFloor.value = lowScreen.matches && (!outer || ['auto', 'scroll'].includes(getComputedStyle(outer).overflowY))
+}
+onMounted(() => {
+  tellFloor()
+  lowScreen.addEventListener('change', tellFloor)
+})
+onBeforeUnmount(() => lowScreen.removeEventListener('change', tellFloor))
 
 /* The table's width in rem, for `from`. Until it is measured — never, in a component test without layout — every column is shown. The
    observer reports before the first paint, so a column that does not fit never flashes. */
@@ -282,8 +298,9 @@ function preload(_: Event, row: TableRow<Row> | null): void {
 
 <template>
   <div
-    class="nuxt-stack-table relative flex min-h-0 flex-1 flex-col"
-    :class="$attrs.class"
+    ref="root"
+    class="nuxt-stack-table relative flex flex-1 flex-col"
+    :class="[hasFloor ? 'min-h-56' : 'min-h-0', $attrs.class]"
   >
     <div
       ref="box"

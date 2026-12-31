@@ -1075,6 +1075,27 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(cell.x + cell.width - boxes[2]!.x - size).toBeGreaterThanOrEqual(7.5)
       expect(cell.height, 'the row is as high as one line of text makes it').toBeLessThanOrEqual(54)
     })
+
+    test('a phone on its side: under something tall two rows are left, if the box around scrolls', async () => {
+      const height = () => scroller().evaluate((element) => element.clientHeight)
+      await open('/edge?box=auto', { width: 844, height: 390 })
+      await row(2).waitFor()
+      await until(async () => (await height()) > 180, true)
+      const outer = page.locator('main')
+      await outer.evaluate((element) => element.scrollTo({ top: 9999 }))
+      for (const id of [1, 2]) {
+        const { y, height: tall } = (await row(id).boundingBox())!
+        expect(y + tall, `row ${id}`).toBeLessThanOrEqual(390)
+      }
+      /* The same box upright takes what is left, as before. */
+      await page.setViewportSize({ width: 390, height: 844 })
+      await until(() => outer.evaluate((element) => element.scrollHeight - element.clientHeight), 0)
+      /* A box that does not scroll would hide the end of the list for good. */
+      await open('/edge?box=hidden', { width: 844, height: 390 })
+      await row(1).waitFor()
+      await page.waitForTimeout(200)
+      expect(await page.locator('main').evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0)
+    })
   })
 
   describe('a tab from the start, own words, columns by width, a spinner', () => {

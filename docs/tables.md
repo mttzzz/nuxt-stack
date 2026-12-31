@@ -100,6 +100,9 @@ It needs `@nuxt/ui` and an `id` on every row. What limits the list by the page r
   table waits on — a late answer or the first one, an outage included: give it to the spinner of a search field beside the table.
 - **Height comes from the page:** the table takes the rest of the column (`flex flex-col min-h-0`) and scrolls by itself; without it, no taller than
   the screen. It keeps its header and a row: with less room (a phone with the keyboard up) the footer goes below the edge.
+- **Under something tall on a phone on its side** (an upload area, a card) the table keeps two rows, and the box around it has to scroll then:
+  `max-lg:landscape:overflow-y-auto` on the column that holds both. The body of a `UDashboardPanel` scrolls already. In a box that does not scroll the
+  table takes what is left, as anywhere else, and the rows may be out of reach.
 - **A column's width** is in `meta`: its own (`width`) for a date, a number, buttons; a share of the rest (`weight`, no narrower than `minWidth`)
   for text. It does not depend on the content, so columns stay put while rows load. Text that does not fit wraps; `150px` is enough for a date with
   time, and give a number that must not break `class: { td: 'whitespace-nowrap' }`. When the columns do not fit, the table scrolls sideways.
