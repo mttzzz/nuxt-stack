@@ -16,7 +16,7 @@ const SLACK_PX = 20
 /* A Home Screen app on an iPhone that has been rotated at least once reports, until restarted, only a strip
    above the keys as covered: 68 px instead of 369 (iOS 27.3). The page has nowhere to get the correct height from,
    so we remember the one from before the rotation. */
-const KEYS_BAR_PX = 100
+export const KEYS_BAR_PX = 100
 
 /* The header and a field. With less (a Safari tab in landscape is 44 px) the frame would hide the field
    under the header: let the phone move the page to it. */

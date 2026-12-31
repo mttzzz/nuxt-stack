@@ -105,6 +105,17 @@ export const HELD: Record<string, HeldDefect> = {
       foot: '<form id="new" style="flex:none;padding:12px 24px"><button type="submit">Создать</button></form>',
     }),
   },
+  '/held-short': {
+    rule: 'пусто над клавиатурой',
+    viewport: VIEWPORT,
+    html: shell(`<label>Название <input style="${FIELD}"></label>`),
+    /* As a device says that takes the keys off twice. */
+    script: () => {
+      const root = document.documentElement
+      document.addEventListener('focusin', () => root.style.setProperty('--height', '25dvh'))
+      document.addEventListener('focusout', () => root.style.removeProperty('--height'))
+    },
+  },
   '/held-zoom': {
     rule: 'страница осталась увеличенной',
     isReal: true,

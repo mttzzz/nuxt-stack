@@ -315,6 +315,68 @@ describe.each(engines)('$name', ({ launch }) => {
     await until(async () => (await heightTold()) === upright.height, heightTold)
   })
 
+  /* The numbers of an iPad Pro 13" and the order of its events, iPadOS 27.3. */
+  describe('an app on an iPad turned while typing takes the keys off twice', () => {
+    const IPAD =
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15'
+    const UPRIGHT = { width: 1032, height: 1344 }
+    const sideways = { top: 0, height: 502 }
+    const overKeys = async () => (await edges(field('сообщение'))).bottom
+    const sure = async (height: number) => {
+      await page.waitForTimeout(600)
+      expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--view-h'))).toBe(`${height}px`)
+      expect(await page.evaluate(() => visualViewport!.height)).toBe(height)
+      expect(await overKeys()).toBeGreaterThan(height - 60)
+      expect(await overKeys()).toBeLessThanOrEqual(height)
+    }
+    async function turnTyping(isInstalled = true): Promise<void> {
+      await open('/shell', { viewport: UPRIGHT, userAgent: IPAD }, isInstalled)
+      await field('сообщение').click()
+      await keyboard({ top: 0, height: 941 })
+      await page.setViewportSize({ width: 1376, height: 1000 })
+      await keyboard(sideways)
+      await page.evaluate(() => dispatchEvent(new Event('orientationchange')))
+    }
+
+    test('the height said first holds, for popovers too, until the keyboard is opened anew', async () => {
+      await turnTyping()
+      await keyboard({ top: 0, height: 268.375 })
+      await sure(502)
+      await keyboard({ top: 0, height: 268.375 })
+      await sure(502)
+
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+      await keyboard(null)
+      await field('сообщение').click()
+      await keyboard({ top: 0, height: 480 })
+      await sure(480)
+    })
+
+    test('turned back at once, and with the keyboard on its way at the first turn', async () => {
+      await turnTyping()
+      await keyboard({ top: 0, height: 268.375 })
+      await page.setViewportSize(UPRIGHT)
+      await keyboard({ top: 0, height: 1285 })
+      await keyboard({ top: 0, height: 941 })
+      await page.evaluate(() => dispatchEvent(new Event('orientationchange')))
+      await keyboard({ top: 0, height: 515.3125 })
+      await sure(941)
+    })
+
+    test('higher keys later on, and a turn before which the keyboard was closed: the number is believed', async () => {
+      await turnTyping()
+      await page.waitForTimeout(1100)
+      await keyboard({ top: 0, height: 440 })
+      await sure(440)
+
+      await open('/shell', { viewport: UPRIGHT, userAgent: IPAD }, true)
+      await page.evaluate(() => dispatchEvent(new Event('orientationchange')))
+      await field('сообщение').click()
+      await keyboard({ top: 0, height: 941 })
+      await sure(941)
+    })
+  })
+
   describe('a small phone turned while typing: 90 px are left', () => {
     const LYING = { width: 667, height: 320 }
     const SEEN = { top: 0, height: 90 }

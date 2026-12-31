@@ -1,7 +1,14 @@
 import { defineNuxtPlugin, useHead } from 'nuxt/app'
 import { type ShallowRef, shallowRef } from 'vue'
 
-import { type KeyboardMemory, NAVBAR, rememberKeyboard, type SeenViewport, visibleAreaOf } from './visible-area.ts'
+import {
+  type KeyboardMemory,
+  KEYS_BAR_PX,
+  NAVBAR,
+  rememberKeyboard,
+  type SeenViewport,
+  visibleAreaOf,
+} from './visible-area.ts'
 
 /* While the person is typing, the shell and the dialogs sit on the visible part of the page: `--view-top` and
    `--view-h` (defaults are in mobile.css). With no field focused we hold nothing, whatever the numbers say:
@@ -12,6 +19,8 @@ const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="
 /* The keyboard takes about this long to slide: we re-read the numbers once more, and until then still treat
    the field just left as active — otherwise the submit button slips out from under the finger. */
 const SETTLE_MS = 400
+/* An iPad says the wrong height half a second after it has turned; the keys themselves may change their height at any later time. */
+const TURN_MS = 1_000
 /* Above a field that is put at the top of what is seen. */
 const FIELD_GAP_PX = 8
 
@@ -117,14 +126,24 @@ export default defineNuxtPlugin(() => {
   /* Of the field just left too: what moved then would slip out from under the finger. */
   let place: ReturnType<typeof placeOf> = 'page'
 
-  /* Reka places a popover and a list by `visualViewport.height` and has no other place to be told it: after a turn, when the phone's number is
-     wrong, they would open under the keys. For as long as it is, the number there is ours. Only a turned app of an iPhone comes here. */
+  /* Reka places a popover and a list by `visualViewport.height` and has no other place to be told it: after a turn, when the device's number is
+     wrong, they would open under the keys or have no room. For as long as it is, the number there is ours. Only a turned app comes here. */
   let toldOthers: number | undefined
-  /** What the phone itself says, whatever `tellOthers` has put over it. */
+  /** What the device itself says, whatever `tellOthers` has put over it. */
   function told(): SeenViewport {
     const height: number =
       toldOthers === undefined ? viewport!.height : Reflect.get(Object.getPrototypeOf(viewport), 'height', viewport)
     return { width: viewport!.width, offsetTop: viewport!.offsetTop, scale: viewport!.scale, height }
+  }
+  /* An app on an iPad that is turned with the keyboard open tells the right height, says that the turn is over (`orientationchange`), and then takes
+     the keys off once more: 515 px for 941 (iPadOS 27.3), until the keyboard is opened anew. A blank strip would stand above the keys. */
+  let turn: { at: number; right: SeenViewport; wrong?: number } | undefined
+  /** The same with that height put right. */
+  function seen(): SeenViewport {
+    const now = told()
+    if (turn === undefined || now.width !== turn.right.width || now.height >= turn.right.height) return now
+    if (performance.now() - turn.at < TURN_MS) turn.wrong ??= now.height
+    return now.height === turn.wrong ? { ...now, height: turn.right.height } : now
   }
   function tellOthers(height: number | undefined): void {
     if (height === toldOthers) return
@@ -136,7 +155,7 @@ export default defineNuxtPlugin(() => {
 
   function read(): void {
     const isTyping = isInField() || performance.now() - leftAt < SETTLE_MS
-    const area = isTyping ? visibleAreaOf(told(), root.clientHeight, isTurned ? keyboards : undefined) : null
+    const area = isTyping ? visibleAreaOf(seen(), root.clientHeight, isTurned ? keyboards : undefined) : null
     if (isInField()) place = placeOf(document.activeElement!)
     if (area) root.dataset['nuxtStackTyping'] = place
     else delete root.dataset['nuxtStackTyping']
@@ -151,7 +170,7 @@ export default defineNuxtPlugin(() => {
       else root.style.removeProperty(name)
     }
     if (!styles && heldBottom !== undefined) root.style.setProperty('--safe-bottom', heldBottom)
-    if (isTurned) tellOthers(area && told().height - area.height > 1 ? area.height : undefined)
+    tellOthers(area && Math.abs(told().height - area.height) > 1 ? area.height : undefined)
   }
   function healStatusBar(): void {
     if (!isPhoneApp || !scale || !COVER.test(scale.value) || !hasLostStatusBar()) return
@@ -230,6 +249,12 @@ export default defineNuxtPlugin(() => {
     matchMedia('(orientation: portrait)').addEventListener('change', () => {
       isTurned = true
       save(() => sessionStorage, TURNED, '1')
+    })
+  }
+  if (isInstalled && isApple && !isPhone) {
+    addEventListener('orientationchange', () => {
+      const right = told()
+      turn = root.clientHeight - right.height > KEYS_BAR_PX ? { at: performance.now(), right } : undefined
     })
   }
   viewport.addEventListener('resize', onChange)

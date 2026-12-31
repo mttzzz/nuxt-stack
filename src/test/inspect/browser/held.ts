@@ -259,6 +259,8 @@ function isStuckBelow(element: Element, bottom: number): boolean {
 
 /** With less than this left by the keyboard, a phone held sideways in a browser, a page can show the field and nothing else. */
 const LEAST_FOR_HEADER = 160
+/** A shell that guesses the height of the keys leaves less than this over them. */
+const MOST_BLANK = 80
 
 export const typing: PageApi['typing'] = (bottom, usualHeader) => {
   const field = document.activeElement
@@ -291,6 +293,14 @@ export const typing: PageApi['typing'] = (bottom, usualHeader) => {
   } else if (isRoomy && pinned && pinned.getBoundingClientRect().top < top - 1) {
     found.push(findingOn('шапка уехала за экран', pinned, `шапка на ${spanOf(pinned)}, ${range}`))
   }
+
+  const shell = opened
+    ? undefined
+    : ancestorsOf(field).findLast(
+        (element) => styleOf(element).position === 'fixed' && element.getBoundingClientRect().width >= innerWidth * 0.9,
+      )
+  if (shell && bottom - shell.getBoundingClientRect().bottom > MOST_BLANK)
+    found.push(findingOn('пусто над клавиатурой', shell, `страница на ${spanOf(shell)}, ${range}`))
 
   const window = opened && (opened.closest('[data-slot="content"]') ?? opened)
   if (window) {

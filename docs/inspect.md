@@ -172,6 +172,7 @@ iOS needs no numbers in the code.
 | `под краем экрана`                                        | words or an icon under the status bar, the notch, a round corner or the bar at the bottom, scrolled to the end               |
 | `поле под клавиатурой`, `кнопка отправки под клавиатурой` | the field being typed in, or the button that sends it, cannot be seen, and no scrolling helps                                |
 | `шапка уехала за экран`, `окно срезано клавиатурой`       | the keyboard has pushed the header away, or covers a part of a window, a panel, a popover or a list                          |
+| `пусто над клавиатурой`                                   | the shell ends well above the keys: it was made as low as a wrong number of the device                                       |
 | `страница осталась увеличенной`                           | the iPhone has zoomed in on a field with small text, and the page stays so                                                   |
 | `раскладка не вернулась`                                  | after the keyboard or a turn there and back something stands elsewhere, or the page is left shifted                          |
 | `фокус в поле без нажатия`                                | the page puts the focus into a field by itself, and opens under a keyboard nobody asked for                                  |
