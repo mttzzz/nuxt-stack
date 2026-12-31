@@ -4,8 +4,8 @@ import { dirname, join } from 'node:path'
 
 import type { Finding } from './browser/api.ts'
 
-/** Who looked: the end of each e2e test or the page crawl. */
-export type Source = 'e2e' | 'inspect'
+/** Who looked: the end of each e2e test, the page crawl, or the crawl on devices with iOS. */
+export type Source = 'e2e' | 'inspect' | 'ios'
 
 /** A finding and where it occurred. */
 export interface Seen extends Finding {

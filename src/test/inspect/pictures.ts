@@ -37,24 +37,44 @@ async function shoot(page: Page, spot: number, file: string): Promise<boolean> {
   }
 }
 
+/** Whoever can show the page: a browser or a device. */
+export interface Camera {
+  /** The route of the page, as the router has it. */
+  route: () => Promise<string>
+  /** `false`: the element is not there. */
+  shoot: (spot: number, file: string) => Promise<boolean>
+}
+
 /** Takes the pictures of the findings on the page and names them in the findings. */
 export type Photograph = (page: Page, findings: Finding[]) => Promise<void>
 
+const cameraOf = (page: Page): Camera => ({
+  route: () => call(page, 'route'),
+  shoot: (spot, file) => shoot(page, spot, file),
+})
+
 /** Pictures go into `directory`, a path from the project root. A known finding has been judged already and gets none. */
 export function photographer(directory: string, known: Known): Photograph {
+  const take = album(directory, known)
+  return (page, findings) => take(cameraOf(page), findings)
+}
+
+/** The same for any camera. */
+export function album(directory: string, known: Known): (camera: Camera, findings: Finding[]) => Promise<void> {
   /* By cause: a hundred rows with one defect are one picture. */
   const taken = new Map<string, Promise<string | undefined>>()
-  return async (page, findings) => {
+  return async (camera, findings) => {
     const shown = findings.filter(({ spot }) => spot !== undefined)
     if (shown.length === 0) return
-    const route = pageOf(await call(page, 'route'))
+    const route = pageOf(await camera.route())
     for (const finding of shown) {
       if (reasonFor(finding, route, known) !== undefined) continue
       const cause = keyOf(finding, route)
       const file = join(directory, `${Bun.hash(cause).toString(36)}.png`)
       const picture =
         taken.get(cause) ??
-        shoot(page, finding.spot!, file)
+        camera
+          .shoot(finding.spot!, file)
           .then((isTaken) => (isTaken ? file : undefined))
           .catch(() => undefined)
       taken.set(cause, picture)

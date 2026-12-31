@@ -1,10 +1,12 @@
 # Page inspection
 
 The robot finds what people notice by eye: text cut off, a button past the edge of the phone, the server refused while the screen says «ничего не найдено».
-It does not need to know the project. It works in two ways, separately:
+It does not need to know the project. It works in three ways, separately:
 
 - **on its own, at the end of every e2e** — measures the page the test stopped on;
 - **`nuxt-stack inspect`** — opens every page of the portal, clicks, types and corrupts server responses.
+- **[`nuxt-stack inspect --ios`](#on-iphones-and-ipads--nuxt-stack-inspect---ios)** — the same pages in the simulator of iOS on a Mac, with a finger and
+  the real keyboard.
 
 ## At the end of every e2e
 
@@ -34,7 +36,7 @@ tests), the path in the JSON and in the console. One per cause, not per place; a
 
 ## Known findings file
 
-`test/known-findings.json` — what was found and decided not to fix. There is one for both ways.
+`test/known-findings.json` — what was found and decided not to fix. There is one for all ways.
 
 ```json
 {
@@ -117,6 +119,65 @@ the first line of the output says.
 - **A self-test before the site inspection.** Deliberate breakages are inserted in turn into two pages of the portal, and each one must be seen. If a rule has gone blind, the walk will not
   start and will name it: otherwise its silence would pass for a clean portal.
 
+## On iPhones and iPads — `nuxt-stack inspect --ios`
+
+Chromium has no on-screen keyboard, no status bar, no notch and no Safari. This walk opens the pages of the same `test/pages.ts` in the simulator
+of iOS on a Mac, for the same roles, measures them by the rules of the walk above, and looks at what only iOS shows.
+
+```sh
+export NUXT_STACK_IOS_MAC=mac                                  # the name ssh knows it by; no password, a key
+export NUXT_STACK_IOS_FOLDER=ios-lab                           # there: `sims`, our set of devices, and WebDriverAgentRunner-Runner.app
+export NUXT_STACK_IOS_XCODE=/Applications/Xcode.app/Contents/Developer
+export NUXT_STACK_IOS_LOCK='flock -w 3600 /tmp/mac.lock'        # optional: a command that runs what follows it while it holds the Mac
+
+bunx nuxt-stack inspect --ios
+bunx nuxt-stack inspect --ios --only /orders
+```
+
+- **On the Mac:** Xcode with a runtime of iOS and the release build `WebDriverAgentRunner-Sim-arm64.zip` of `appium/WebDriverAgent`, unpacked into the folder
+  (`ditto -x -k`). Paths that are not absolute count from the home folder there. A device of a family is taken if `sims` has one of the newest iOS and
+  created otherwise. The walk leaves its devices off, without its app.
+- **Here:** `ssh` in the `PATH` of the process that runs the walk. The stand stays where it is: the walk itself opens the tunnels both ways.
+- **The lock** is held from the start of the devices to their end, not while the stand is being built. If the process is killed, the lock goes with it.
+- **Exit code 2: not checked.** No Mac is named, it does not answer, the lock was not given, the disk is nearly full. It is never green.
+- Findings go the way of the others: the same keys, the same `test/known-findings.json` (`"by": "ios"`), pictures of the whole screen in
+  `.tmp/inspect/pictures/ios/`, the summary in `.tmp/inspect/ios.json`. What a device did not reach is named in `failures`.
+- Writes are refused from the first press, as in the walk above. The pages get no live messages.
+
+### What is looked at, and on what
+
+Every page on every device, in both positions, in Safari and as an app would take hours, and nearly all of it would be the same. So each device goes through all the pages in
+the one way that is the hardest for it:
+
+| Device                                   | How              | Every page                                                      | Why this one                                                                                                                                                                            |
+| ---------------------------------------- | ---------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the smallest iPhone (SE)                 | Safari, upright  | place, keyboard on the first and the last field, lists          | the least room there is: 375 px, and the bars of the browser take a sixth of the height                                                                                                 |
+| a large iPhone with a notch (13 Pro Max) | Safari, sideways | place, keyboard on the last field                               | the lowest window (318 px) with the widest layout, and the notch at the side                                                                                                            |
+| the newest iPhone (Pro)                  | app, upright     | place, keyboard, turned and turned back, windows behind buttons | what people have on the Home Screen; the bar at the bottom and round corners; an app that has been turned reports a wrong keyboard, so every page after the first is seen in that state |
+| iPad mini                                | app, upright     | place, keyboard, lists                                          | 744 px: between the phone's layout and the computer's                                                                                                                                   |
+| iPad Pro 13″                             | app, sideways    | place, windows behind buttons                                   | the computer's layout under a finger                                                                                                                                                    |
+
+Once per device, on the first page that lets it be done: a finger drags the header of an app; the device is turned and turned back with the keyboard open. The
+other roles are opened by whichever device is free, and only looked at: their menus and buttons are what differs. Lists and buttons of the same name are
+opened once per device.
+
+Where a page lies on the screen and where the keyboard begins is measured at the start of each device, on a page of one colour: a new device or a new
+iOS needs no numbers in the code.
+
+### What it finds that Chromium does not
+
+| Rule                                                      | What is wrong                                                                                                                |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `страницу можно сдвинуть`                                 | a page in a fixed shell has somewhere to go: its document is taller than the window, or a finger on the header drags the app |
+| `под краем экрана`                                        | words or an icon under the status bar, the notch, a round corner or the bar at the bottom, scrolled to the end               |
+| `поле под клавиатурой`, `кнопка отправки под клавиатурой` | the field being typed in, or the button that sends it, cannot be seen, and no scrolling helps                                |
+| `шапка уехала за экран`, `окно срезано клавиатурой`       | the keyboard has pushed the header away, or covers a part of a window, a panel, a popover or a list                          |
+| `страница осталась увеличенной`                           | the iPhone has zoomed in on a field with small text, and the page stays so                                                   |
+| `раскладка не вернулась`                                  | after the keyboard or a turn there and back something stands elsewhere, or the page is left shifted                          |
+| `фокус в поле без нажатия`                                | the page puts the focus into a field by itself, and opens under a keyboard nobody asked for                                  |
+
+A simulator is not a phone: sleep and waking up, Face ID, autofill of codes and a slow processor are not here.
+
 ## What it sees
 
 Both at the end of e2e and in the walk:
@@ -146,7 +207,7 @@ A plausible but wrong number, a third-party service's silence, and input that th
 
 ## Summary for a program
 
-`.tmp/inspect/pages.json` (crawl) and `.tmp/inspect/e2e.json` (tests):
+`.tmp/inspect/pages.json` (crawl), `.tmp/inspect/ios.json` (crawl on devices) and `.tmp/inspect/e2e.json` (tests):
 
 ```jsonc
 {

@@ -17,12 +17,12 @@ const FIELDS =
   'textarea:not([readonly]),input:not([type="hidden"],[type="checkbox"],[type="radio"],[type="file"],[type="search"],[readonly])'
 const OPTION = '[role="option"]:not([aria-disabled="true"],[data-disabled])'
 export const DIALOG = ':is([role="dialog"],[role="alertdialog"])'
-const SEND =
+export const SEND =
   '^(?:сохран|созда|добав|отправ|примен|подтверд|войти|получить|приглас|обнов|запис|удал|заверш|закры|провер' +
   '|save|create|add|send|submit|apply|confirm|sign in|log in|get|invite|update|delete|remove|finish|complete|close|check' +
   '|guard|crear|agreg|añad|envi|aplic|confirm|inici|entr|obten|invit|actualiz|elimin|borr|termin|finaliz|cerr|verific)'
 /* Dialogs are also opened with words like these. */
-const OPENS =
+export const OPENS =
   /удал|заверш|закры|добав|созда|приглас|delet|remov|finish|complet|clos|\badd|creat|invit|crear|elimin|borr|termin|finaliz|cerr|agreg|añad/iu
 
 function valueFor({ role, type, inputMode, name }: Spot): string {
@@ -180,7 +180,7 @@ export async function formOffline(window: InspectWindow): Promise<Finding[] | un
 }
 
 /* Lists and menus are opened by their own step; the button that opens a dialog (`UModal`) has `aria-haspopup="dialog"`. */
-const BUTTONS =
+export const BUTTONS =
   'button:not([aria-haspopup]:not([aria-haspopup="dialog"]),[role="combobox"],[role="tab"],[role="switch"],[role="checkbox"],[type="reset"])'
 
 /** Inspects the open dialog: space, words, colors in both themes, numbers, dates; then submits its form. */

@@ -62,6 +62,8 @@ export const spot: PageApi['spot'] = (selector, index) => {
   } satisfies Spot
 }
 
+export const poke: PageApi['poke'] = (selector, index) => usable(selector)[index]?.click()
+
 export const names: PageApi['names'] = (selector) =>
   usable(selector).map((element) => ({
     name: nameOf(element),
@@ -304,6 +306,18 @@ export const frame: PageApi['frame'] = (number) => {
 export const unframe: PageApi['unframe'] = () => {
   unframing?.()
   unframing = undefined
+}
+
+export const boxOf: PageApi['boxOf'] = (number) => {
+  const element = elementAt(number)
+  if (!element || !isShown(element)) return undefined
+  const isTyping = visualViewport!.height * visualViewport!.scale < document.documentElement.clientHeight - 40
+  let { left, top, right, bottom } = element.getBoundingClientRect()
+  if (!isTyping && (top < 0 || bottom > innerHeight || left < 0 || right > innerWidth)) {
+    element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+    ;({ left, top, right, bottom } = element.getBoundingClientRect())
+  }
+  return { left, top, right, bottom }
 }
 
 export const leave: PageApi['leave'] = () => {

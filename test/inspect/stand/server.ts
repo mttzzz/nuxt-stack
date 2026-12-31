@@ -1,6 +1,7 @@
 /* TEST STAND WITH DELIBERATE DEFECTS: a single server without Nuxt. The pages are given a stand-in router:
    the inspection learns the addresses from it. */
 import { ACTED, ACTED_CORRECT, LATE_WRITES } from './act.ts'
+import { HELD, HELD_CORRECT } from './held.ts'
 import { installKit } from './kit.ts'
 import { CORRECT, DEFECTS, PHONE_ONLY } from './look.ts'
 import { PHONE_PASS } from './phone.ts'
@@ -8,6 +9,7 @@ import { PORTAL } from './portal.ts'
 
 export interface StandPage {
   html: string
+  viewport?: string
   script?: () => unknown
 }
 
@@ -20,6 +22,8 @@ const PAGES: Record<string, StandPage> = {
   ...LATE_WRITES,
   ...PORTAL,
   ...PHONE_PASS,
+  ...HELD,
+  ...HELD_CORRECT,
 }
 
 const STYLE = `
@@ -29,10 +33,13 @@ const STYLE = `
   td, th { padding: 8px }
   .animate-spin { display: inline-block; width: 16px; height: 16px; border: 2px solid }`
 
-const documentOf = ({ html, script }: StandPage, routes: readonly string[]): string => `<!doctype html>
+const documentOf = (
+  { html, script, viewport = 'width=device-width' }: StandPage,
+  routes: readonly string[],
+): string => `<!doctype html>
 <html lang="ru" class="light">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="icon" href="data:,"><title>Стенд</title>
+  <meta charset="utf-8"><meta name="viewport" content="${viewport}"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="icon" href="data:,"><title>Стенд</title>
   <style>${STYLE}</style>
   <script>(${installKit.toString()})(${JSON.stringify(routes)})</script>
 </head>

@@ -33,7 +33,8 @@ const COMMANDS: Record<string, { usage: string; run: (args: string[]) => Promise
     run: async ([file]) => (await loadStack(file)).down(),
   },
   inspect: {
-    usage: '[--quick] [--only <страница>] [--update] — осмотреть страницы портала на стенде',
+    usage:
+      '[--ios] [--quick] [--only <страница>] [--update] — осмотреть страницы портала на стенде; с --ios — в симуляторе iOS на Mac',
     run: async (args) => (await import('./inspect.ts')).main(args),
   },
   'split-output': {

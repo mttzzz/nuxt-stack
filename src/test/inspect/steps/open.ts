@@ -11,11 +11,11 @@ const MAX_POPUPS = 12
 const MAX_TABS = 8
 const MAX_FIELDS = 5
 
-const FIELDS = 'textarea,input:not([type="checkbox"],[type="radio"],[type="file"],[type="hidden"])'
+export const FIELDS = 'textarea,input:not([type="checkbox"],[type="radio"],[type="file"],[type="hidden"])'
 export const IN_POPUP = ':is([role="listbox"],[role="menu"],[role="dialog"],[role="alertdialog"])'
 
 /* The focused field must stay above the phone keyboard. */
-async function underKeyboard(window: InspectWindow, field: Spot): Promise<Finding[]> {
+export async function underKeyboard(window: InspectWindow, field: Spot): Promise<Finding[]> {
   const { width, height } = window.page.viewportSize()!
   const visible = Math.round(height * (width > height ? 0.42 : 0.5))
   await window.click(field)
@@ -46,22 +46,50 @@ export async function keyboard(window: InspectWindow): Promise<Finding[] | undef
   return found
 }
 
-const TRIGGERS = '[aria-haspopup]:not([aria-haspopup="false"]),[role="combobox"]'
+/** What opening and closing takes: a page in Chromium and one on a phone both have it. */
+export type Hands = Pick<InspectWindow, 'call' | 'click' | 'press' | 'path' | 'size' | 'axe'>
+
+export const TRIGGERS = '[aria-haspopup]:not([aria-haspopup="false"]),[role="combobox"]'
+
+/** What `trigger` has opened does not fit into the window. */
+export async function outOfWindow(window: Hands, trigger: Spot): Promise<Finding[]> {
+  const found: Finding[] = []
+  const { width, height } = await window.size()
+  for (const { left, top, right, bottom } of await window.call('popups')) {
+    if (left < -1 || right > width + 1) {
+      found.push(at('список за краем', trigger, `${Math.round(left)}…${Math.round(right)} при ширине ${width}`))
+    }
+    if (top < -1 || bottom > height + 1) {
+      found.push(
+        at('список выше или ниже окна', trigger, `${Math.round(top)}…${Math.round(bottom)} при высоте ${height}`),
+      )
+    }
+  }
+  return found
+}
 
 /** Opens every list, menu and dialog from its button: do they fit, do they have a name, does Escape close. */
 export async function popups(
-  window: InspectWindow,
-  { hasKeyboard }: { hasKeyboard: boolean },
+  window: Hands,
+  {
+    raise,
+    tried = new Set(),
+  }: {
+    /** What typing into a field of what has opened shows. */
+    raise?: (field: Spot) => Promise<Finding[]>
+    /** Names of the buttons pressed already. */
+    tried?: Set<string>
+  } = {},
 ): Promise<Finding[] | undefined> {
   const found: Finding[] = []
   const idOf = ({ rule, kind }: Finding): string => `${rule} | ${kind}`
   const usual = new Set((await window.call('measure', 'layout')).map(idOf))
-  const tried = new Set<string>()
+  const most = tried.size + MAX_POPUPS
   const start = window.path()
   const { length: total } = await window.call('names', TRIGGERS)
   if (total === 0) return undefined
 
-  for (let index = 0; index < total && tried.size < MAX_POPUPS; index += 1) {
+  for (let index = 0; index < total && tried.size < most; index += 1) {
     const trigger = await window.call('spot', TRIGGERS, index)
     /* Every table row has its own menu, and they are all identical. */
     if (!trigger || tried.has(trigger.name)) continue
@@ -79,23 +107,13 @@ export async function popups(
 
     await delay(100)
     await window.call('finishAnimations')
-    const { width, height } = window.page.viewportSize()!
-    for (const { left, top, right, bottom } of await window.call('popups')) {
-      if (left < -1 || right > width + 1) {
-        found.push(at('список за краем', trigger, `${Math.round(left)}…${Math.round(right)} при ширине ${width}`))
-      }
-      if (top < -1 || bottom > height + 1) {
-        found.push(
-          at('список выше или ниже окна', trigger, `${Math.round(top)}…${Math.round(bottom)} при высоте ${height}`),
-        )
-      }
-    }
+    found.push(...(await outOfWindow(window, trigger)))
     const inside = [...(await window.call('measure', 'layout')), ...(await window.axe(IN_POPUP))]
     for (const finding of inside.filter((one) => !usual.has(idOf(one)))) {
       found.push({ ...finding, where: `${trigger.name} → ${finding.where}` })
     }
-    const field = hasKeyboard ? await window.call('spot', `${IN_POPUP} :is(${FIELDS})`, 0) : undefined
-    if (field) found.push(...(await underKeyboard(window, field)))
+    const field = raise ? await window.call('spot', `${IN_POPUP} :is(${FIELDS})`, 0) : undefined
+    if (field) found.push(...(await raise!(field)))
 
     await window.press('Escape')
     if (await until(async () => (await countOpen()) <= before, 1_000)) continue

@@ -58,6 +58,26 @@ export interface Edges {
   bottom: number
 }
 
+/** What a page on a device says of the device. In boxes the visible part begins at `view.top`, not at zero, when the keyboard has moved it. */
+export interface HeldScreen {
+  width: number
+  /** Of the window the page is laid out in: the keyboard does not change it. */
+  height: number
+  documentHeight: number
+  scrollY: number
+  view: { top: number; height: number; scale: number }
+  /** What the system has over the page at each edge. */
+  areas: Edges
+  /** The page stands in a fixed shell, with scroll areas of its own. */
+  isShell: boolean
+}
+
+/** One of the large parts of a page and where it stands. */
+export interface Landmark {
+  kind: string
+  box: [left: number, top: number, width: number, height: number]
+}
+
 export interface PageApi {
   /**
    * `test`: the page as the test left it, notifications and loading on it are legitimate; `open`: an opened and ready page;
@@ -126,6 +146,8 @@ export interface PageApi {
   /** Shows the element of a finding and outlines it; its box in the window, or `undefined` if it is gone. */
   frame: (spot: number) => Edges | undefined
   unframe: () => void
+  /** Where the element of a finding is in the window now, scrolled into it unless a keyboard is open. */
+  boxOf: (spot: number) => Edges | undefined
   /** Addresses of failed reads that the project has marked as silent about their failure. */
   silentReads: () => string[]
   /** Where the project has live messages: reads on the screen that name neither their tables nor a reason not to be live. */
@@ -137,6 +159,25 @@ export interface PageApi {
   liveReads: () => LiveRead[]
   /** Reads one of them again, by its `hash`; `false`: another query has read at the same moment, whose requests cannot be told apart. */
   rereadAlone: (hash: string) => Promise<boolean>
+
+  held: () => HeldScreen
+  /** Where a finger can take the page by its header; `undefined`: no header is pinned. */
+  grip: () => { x: number; y: number } | undefined
+  /** How far the page or its shell stands from its place now. */
+  moved: () => number
+  /** A page that stands in a shell and yet has somewhere to go. */
+  unstill: () => Finding[]
+  /** What lies under the status bar, the notch, a round corner or the bar at the bottom. `above`: from the top of the screen to the page. */
+  underEdges: (place: { above: number; screen: { width: number; height: number }; radius: number }) => Finding[]
+  /** The page has put the focus into a field by itself: on a phone the keyboard covers half of what was opened. */
+  uninvited: () => Finding[]
+  landmarks: () => Landmark[]
+  /** The header that stays at the top: how it is called. */
+  header: () => string | undefined
+  /** With the keyboard open: the focused field, its window, the button that sends it, the header. `bottom`: where the keyboard begins. */
+  typing: (bottom: number, header: string | undefined) => Finding[]
+  /** Presses the element from a script, where a finger would take a second. */
+  poke: (selector: string, index: number) => void
 
   /** Rules that have a deliberate breakage. */
   plants: () => string[]

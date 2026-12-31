@@ -59,6 +59,34 @@ export interface InspectOptions {
 const isRefusal = (answer: unknown): answer is APIResponse =>
   typeof answer === 'object' && answer !== null && 'ok' in answer && typeof answer.ok === 'function' && !answer.ok()
 
+/**
+ * One sign-in per role: each one tells the server of a new device, and the open pages read their sessions again. One at a time: a
+ * project may keep the code of an address in one row, and two sign-ins at once take it from each other. A refusal is an answer like any
+ * other, and without a look at it the pages would be inspected as a guest.
+ */
+export function sessionsBy<Who>(
+  browser: Browser,
+  origin: string,
+  signIn: PagesOptions<Who>['signIn'],
+): (who: Who) => Promise<Session> {
+  const sessions = new Map<Who, Promise<Session>>()
+  let turn: Promise<unknown> = Promise.resolve()
+  return (who) => {
+    let session = sessions.get(who)
+    if (session === undefined) {
+      session = turn.then(() =>
+        sessionOf(browser, origin, async (context) => {
+          const answer: unknown = await signIn!(context, who)
+          if (isRefusal(answer)) throw new Error(`вход не удался: ${answer.status()} ${answer.url()}`)
+        }),
+      )
+      turn = session.catch(() => {})
+      sessions.set(who, session)
+    }
+    return session
+  }
+}
+
 export async function walk<Who>(
   browser: Browser,
   { stack, signIn, roles = {}, params = {}, ignore = [], theme }: PagesOptions<Who>,
@@ -80,25 +108,7 @@ export async function walk<Who>(
   rmSync(pictures, { recursive: true, force: true })
   const known = readKnown() ?? {}
 
-  /* One sign-in per role: each one tells the server of a new device, and the open pages read their sessions again. One at a time: a
-     project may keep the code of an address in one row, and two sign-ins at once take it from each other. A refusal is an answer like any
-     other, and without a look at it the pages would be inspected as a guest. */
-  const sessions = new Map<Who, Promise<Session>>()
-  let turn: Promise<unknown> = Promise.resolve()
-  function sessionFor(who: Who): Promise<Session> {
-    let session = sessions.get(who)
-    if (session === undefined) {
-      session = turn.then(() =>
-        sessionOf(browser, origin, async (context) => {
-          const answer: unknown = await signIn!(context, who)
-          if (isRefusal(answer)) throw new Error(`вход не удался: ${answer.status()} ${answer.url()}`)
-        }),
-      )
-      turn = session.catch(() => {})
-      sessions.set(who, session)
-    }
-    return session
-  }
+  const sessionFor = sessionsBy(browser, origin, signIn)
 
   const windowOf = async (
     kind: WindowKind,
