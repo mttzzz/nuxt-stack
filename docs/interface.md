@@ -139,6 +139,8 @@ async function returnToSelf() {
   said in a notice; a press lost with the connection is repeated before that. Remove a button of your own that ends the visit, and a strip that says whose eyes these are.
 - **Without a page of the person's own** leave `to` out and give `exit`, of the same kind as `back`: «Выйти» stands beside the name. With `to` it is not shown.
 - **`bar`** is for a header: the picture alone, 40 px, the name and the e-mail in a tooltip. A portal with a top bar on phones puts the line into both places.
+- **`#end`** is a place at the right end of the line, beside the link: a balance, a press of its own. The words give way to it. It is not drawn while collapsed or in a header; on a visit it is.
+- A test finds the link by the name and the e-mail together: `getByRole('link', { name: 'Anna Kim' })` without `exact`.
 - The address `to` leads to is marked as an entry of the menu is.
 
 ## Pitfalls

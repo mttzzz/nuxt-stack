@@ -28,5 +28,9 @@ declare const SidebarPerson: new () => {
   } & VNodeProps &
     AllowedComponentProps &
     ComponentCustomProps
+  $slots: {
+    /** At the right end of the line, beside the link: a balance, say. Not while collapsed or in a header. */
+    end?: () => unknown
+  }
 }
 export default SidebarPerson

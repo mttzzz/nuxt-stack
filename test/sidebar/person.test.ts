@@ -141,21 +141,60 @@ describe.each(engines)('$name', ({ launch }) => {
   test('without a page of its own «Выйти» stands beside the name, and the name is no button', async () => {
     await open(own())
     expect(await sidebar().getByRole('link').count()).toBe(0)
-    const exit = sidebar().getByRole('button', { name: 'Выйти' })
-    expect((await rect(exit)).left).toBeGreaterThanOrEqual((await rect(sidebar().getByText('Анна Ким'))).right)
+    const exit = () => sidebar().getByRole('button', { name: 'Выйти' })
+    expect((await rect(exit())).left).toBeGreaterThanOrEqual((await rect(sidebar().getByText('Анна Ким'))).right)
     expect(
       await sidebar()
         .getByText('Анна Ким')
         .evaluate((element) => element.closest('button')),
     ).toBeNull()
-    await exit.hover()
+    await exit().hover()
     await page.getByRole('tooltip', { name: 'Выйти' }).waitFor()
-    await exit.click()
+    await exit().click()
     await until(asked, 'exit')
+    await context.close()
 
+    await open(own({ ...ANNA, name: LONG }))
+    await sidebar().getByText(LONG).hover()
+    await page.getByRole('tooltip', { name: LONG }).waitFor()
+    await exit().click()
+    await until(asked, 'exit')
+    await context.close()
+
+    await open(own())
     await collapse()
-    expect(await middle(exit)).toBeCloseTo(await middle(sidebar().getByTestId('line')), 0)
+    expect(await middle(exit())).toBeCloseTo(await middle(sidebar().getByTestId('line')), 0)
     expect(await sidebar().getByRole('img', { name: 'Анна Ким' }).count()).toBe(1)
+  })
+
+  test('what the portal puts at the end of the line is a press of its own; the words give way to it', async () => {
+    const money = () => sidebar().getByTestId('money')
+    await open(own({ ...ANNA, name: 'Ким' }), { page: '', end: '' })
+    const { width } = await rect(money())
+    await context.close()
+
+    await open(own({ ...ANNA, name: LONG }), { page: '', end: '' })
+    const link = sidebar().getByRole('link', { name: LONG })
+    expect((await rect(money())).width).toBe(width)
+    expect((await rect(link)).right).toBeLessThanOrEqual((await rect(money())).left)
+    expect((await rect(money())).right).toBeLessThanOrEqual((await rect(sidebar())).right)
+    await link.hover()
+    await page.getByRole('tooltip', { name: LONG }).waitFor()
+    await money().click()
+    await until(asked, 'money')
+    expect(new URL(page.url()).pathname).toBe('/person')
+    await collapse()
+    expect(await money().count()).toBe(0)
+    await context.close()
+
+    /* Whoever looks with somebody's eyes looks at his money too: in the row of the name, the way back under both. */
+    await open(VISIT, { page: '', end: '' })
+    const back = await rect(sidebar().getByRole('button', { name: 'Вернуться к себе' }))
+    const name = await rect(sidebar().getByRole('link', { name: 'Анна Ким' }))
+    const sum = await rect(money())
+    expect(sum.width).toBe(width)
+    expect([sum.left >= name.right, back.top >= sum.bottom, back.top >= name.bottom]).toEqual([true, true, true])
+    expect((sum.top + sum.bottom) / 2).toBeCloseTo((name.top + name.bottom) / 2, 0)
   })
 
   test('an «enter as» visit: whose eyes these are and the way back, whatever the shape, and nobody signs the person out', async () => {

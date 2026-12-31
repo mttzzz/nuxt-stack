@@ -72,7 +72,20 @@ const isOpen = ref(false)
         <SidebarPerson
           :collapsed="collapsed"
           v-bind="person"
-        />
+        >
+          <template
+            v-if="'end' in query"
+            #end
+          >
+            <UButton
+              label="1 234,56"
+              color="neutral"
+              variant="ghost"
+              data-testid="money"
+              @click="asked.push('money')"
+            />
+          </template>
+        </SidebarPerson>
       </template>
     </UDashboardSidebar>
     <UDashboardPanel>

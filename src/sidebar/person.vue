@@ -3,7 +3,7 @@
    whose eyes these are, and leads back. */
 
 import { useToast } from '@nuxt/ui/composables/useToast'
-import { computed, shallowRef } from 'vue'
+import { computed, shallowRef, useTemplateRef } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 
 import { UButton, UTooltip } from '#components'
@@ -66,7 +66,8 @@ async function leave(): Promise<void> {
   }
 }
 
-/* A long name or address is cut: then a tooltip has both whole. */
+/* A long name or address is cut: then a tooltip has both whole, beyond the end of the line: what stands beside the link must not lie under it. */
+const root = useTemplateRef<HTMLElement>('root')
 const isCut = shallowRef(false)
 function measure({ currentTarget }: Event): void {
   if (!(currentTarget instanceof Element)) return
@@ -80,6 +81,7 @@ const tip = computed(() => [isIcon.value ? alone.value : name.value, email.value
 <template>
   <div
     v-if="name"
+    ref="root"
     class="flex min-w-0"
     :class="[
       bar ? 'flex-none items-center' : 'w-full',
@@ -98,50 +100,64 @@ const tip = computed(() => [isIcon.value ? alone.value : name.value, email.value
     >
       {{ say.visitAs }}
     </p>
-    <UTooltip
-      :text="tip"
-      :disabled="!(isIcon || isCut)"
-      :content="{ side }"
+    <div
+      class="flex min-w-0 items-center"
+      :class="!isIcon && 'flex-1'"
     >
-      <!-- 32 px in a column of 20 px icons: six pixels less before it, so that all of them have one middle. -->
-      <UButton
-        :to="to"
-        :as="to === undefined ? 'div' : undefined"
-        color="neutral"
-        :variant="to === undefined ? 'link' : 'ghost'"
-        size="md"
-        active-class="bg-elevated text-highlighted"
-        class="min-w-0"
-        :class="[
-          isIcon ? (bar ? 'rounded-full p-1.5' : 'p-1') : 'flex-1 justify-start gap-2 py-1 ps-1 pe-2.5',
-          to === undefined && 'cursor-default text-default hover:text-default',
-        ]"
-        :aria-label="isIcon && to !== undefined ? said : undefined"
-        data-person
-        @pointerenter="measure"
-        @focus="measure"
+      <UTooltip
+        :text="tip"
+        :reference="isIcon ? undefined : (root ?? undefined)"
+        :disabled="!(isIcon || isCut)"
+        :content="{ side }"
       >
-        <PersonAvatar
-          :name="name"
-          :image="image"
-          :size="isIcon ? 'sm' : 'md'"
-          :alt="isIcon && to === undefined ? alone : undefined"
-          class="shrink-0"
-        />
-        <span
-          v-if="!isIcon"
-          class="flex min-w-0 flex-col text-start"
-          data-person-words
+        <!-- 32 px in a column of 20 px icons: six pixels less before it, so that all of them have one middle. -->
+        <UButton
+          :to="to"
+          :as="to === undefined ? 'div' : undefined"
+          color="neutral"
+          :variant="to === undefined ? 'link' : 'ghost'"
+          size="md"
+          active-class="bg-elevated text-highlighted"
+          class="min-w-0"
+          :class="[
+            isIcon ? (bar ? 'rounded-full p-1.5' : 'p-1') : 'flex-1 justify-start gap-2 py-1 ps-1 pe-2.5',
+            to === undefined && 'cursor-default text-default hover:text-default',
+          ]"
+          :aria-label="isIcon && to !== undefined ? said : undefined"
+          data-person
+          @pointerenter="measure"
+          @focus="measure"
         >
-          <span class="truncate">{{ name }}</span>
+          <PersonAvatar
+            :name="name"
+            :image="image"
+            :size="isIcon ? 'sm' : 'md'"
+            :alt="isIcon && to === undefined ? alone : undefined"
+            class="shrink-0"
+          />
           <span
-            v-if="email"
-            class="truncate text-xs font-normal text-muted"
-            >{{ email }}</span
+            v-if="!isIcon"
+            class="flex min-w-0 flex-col text-start"
+            data-person-words
           >
-        </span>
-      </UButton>
-    </UTooltip>
+            <span class="truncate">{{ name }}</span>
+            <span
+              v-if="email"
+              class="truncate text-xs font-normal text-muted"
+              >{{ email }}</span
+            >
+          </span>
+        </UButton>
+      </UTooltip>
+      <!-- Beside the link, not in it: what stands here may be a press of its own. The words give way, not this. -->
+      <div
+        v-if="$slots.end && !isIcon"
+        class="flex flex-none items-center"
+        data-person-end
+      >
+        <slot name="end" />
+      </div>
+    </div>
     <UTooltip
       v-if="way"
       :text="way.words"
