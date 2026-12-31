@@ -1539,6 +1539,10 @@ describe.each(engines)('$name', ({ name, launch }) => {
     const menu = page.getByRole('dialog').first()
     await line('news', menu).locator('[data-voice-dot]').waitFor()
     await still()
+    /* As high as a finger needs, and one does not lie over the other. */
+    const [news, say] = [await box(line('news', menu)), await box(line('say', menu))]
+    expect([news.height, say.height]).toEqual([40, 40])
+    expect(say.top).toBeGreaterThanOrEqual(news.bottom)
     await line('news', menu).click()
     await card()
       .getByRole('link', { name: /Все обновления/u })

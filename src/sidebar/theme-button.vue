@@ -32,6 +32,7 @@ const words = computed(() => (isDark.value ? say.light : say.dark))
       color="neutral"
       variant="ghost"
       square
+      class="justify-center pointer-coarse:min-h-(--press) pointer-coarse:min-w-(--press)"
       v-bind="$attrs"
       :icon="isDark ? SunIcon : MoonIcon"
       :aria-label="words"

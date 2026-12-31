@@ -33,13 +33,14 @@ import { usePlace } from './place.ts'
 defineOptions({ inheritAttrs: false })
 
 /* What each prop means is in data-table.d.vue.ts. */
-const { list, columns, caption, empty, to, onOpen } = defineProps<{
+const { list, columns, caption, empty, to, onOpen, columnPinning } = defineProps<{
   list: List<Row>
   columns: DataTableColumn<Row>[]
   caption?: string
   empty?: string
   to?: (row: Row) => NonNullable<Parameters<typeof navigateTo>[0]>
   onOpen?: (row: Row) => void
+  columnPinning?: { left?: string[]; right?: string[] }
 }>()
 const selected = defineModel<Row[]>('selected')
 
@@ -48,6 +49,7 @@ const failureText = list.failureText ?? createFailureText()
 const formatCount = (count: number) => count.toLocaleString(say.language)
 
 const { rows, status, stale, isLate, refusal, hasMore, totalItems, pendingHeadCount } = list
+const root = useTemplateRef('root')
 const table = useTemplateRef<{ $el: HTMLElement }>('table')
 const scroller = () => table.value?.$el
 useListScroll(scroller, list)
@@ -56,6 +58,7 @@ const isReturning = usePlace(scroller, list)
 const isDeep = ref(false)
 function onScroll(): void {
   isDeep.value = (scroller()?.scrollTop ?? 0) > 400
+  tellEdges()
 }
 
 /* A repeat cannot change these answers: no button, and no «try again» in the words. */
@@ -126,26 +129,89 @@ function tellOverflow(element: HTMLElement): void {
   )
 }
 
+/* Which edges of the table hide columns. Attributes, not state: a render of all the rows has no place in a scroll frame. */
+const box = useTemplateRef('box')
+/* How much wider than their place the columns are, px. Kept, so that a scroll frame reads the position alone. */
+let excess = 0
+function tellEdges(): void {
+  const left = scroller()?.scrollLeft ?? 0
+  box.value?.toggleAttribute('data-more-left', left > 1)
+  box.value?.toggleAttribute('data-more-right', left < excess - 1)
+}
+/* The keyboard brings a control into view up to the very edge, which is under the shade, or under the pinned column. Not `scroll-padding`: with
+   it the browsers drag the table along when a button of the pinned column itself takes the focus. */
+const SHADE = 16
+function onFocusIn({ target }: FocusEvent): void {
+  const element = scroller()
+  const cell = (target as Element).closest<HTMLElement>('th, td')
+  if (!element || !cell || cell.dataset.pinned === 'right' || !(target as Element).matches(':focus-visible')) return
+  const item = (target as Element).getBoundingClientRect()
+  const { left } = element.getBoundingClientRect()
+  const right =
+    element.querySelector('th[data-pinned=right]')?.getBoundingClientRect().left ?? left + element.clientWidth
+  /* Rounded outwards: a scroll offset is whole in Safari. */
+  element.scrollLeft +=
+    Math.max(0, Math.ceil(item.right - right + SHADE)) || Math.min(0, Math.floor(item.left - left - SHADE))
+}
+
+/* A phone on its side: the floor keeps two rows in sight under something tall. It needs a box around that scrolls: in any other the last rows
+   would be past its edge for good. Not in the observer below: a height changed there resizes the table again in the same frame. */
+const lowScreen = matchMedia('(max-height: 30rem) and (orientation: landscape)')
+const hasFloor = ref(false)
+function tellFloor(): void {
+  let outer = root.value?.parentElement
+  while (outer && getComputedStyle(outer).overflowY === 'visible') outer = outer.parentElement
+  hasFloor.value = lowScreen.matches && (!outer || ['auto', 'scroll'].includes(getComputedStyle(outer).overflowY))
+}
+onMounted(() => {
+  tellFloor()
+  lowScreen.addEventListener('change', tellFloor)
+})
+onBeforeUnmount(() => lowScreen.removeEventListener('change', tellFloor))
+
 /* The table's width in rem, for `from`. Until it is measured — never, in a component test without layout — every column is shown. The
    observer reports before the first paint, so a column that does not fit never flashes. */
 const width = ref(Number.POSITIVE_INFINITY)
+/* The width of the last column in rem while the columns are wider than the table, 0 while they fit. */
+const lastWidth = ref(0)
 let resizes: ResizeObserver | undefined
 onMounted(() => {
   const element = scroller()
   if (!element) return
   const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
+  const head = element.querySelector('thead')
   resizes = new ResizeObserver(() => {
     width.value = element.clientWidth / rem
+    const gutter = element.offsetWidth - element.clientWidth
+    const isWide = element.scrollWidth - element.clientWidth > 1
+    /* Chromium scrolls into the gutter of a bar the package has hidden: the end comes that much earlier. */
+    excess = isWide ? element.scrollWidth - element.offsetWidth : 0
+    lastWidth.value = isWide ? (head?.querySelector<HTMLElement>('th:last-child')?.offsetWidth ?? 0) / rem : 0
+    tellEdges()
+    /* A bar that takes room stands right of the columns, and the shade before it. */
+    box.value?.style.setProperty('--gutter', `${gutter}px`)
     /* Columns that do not fit `from` leave on the next render: measured after it. */
     if (process.env.NODE_ENV !== 'production') void nextTick(() => tellOverflow(element))
   })
   resizes.observe(element)
+  /* As wide as the columns: they change without the table changing its place. */
+  if (head) resizes.observe(head)
 })
 onBeforeUnmount(() => resizes?.disconnect())
 
 const shownColumns = computed(() => {
   const kept = fitting(columns, () => width.value)
   return sized(isSelectable.value ? [selectColumn, ...kept] : kept)
+})
+
+/* The buttons of a row stay in view while the other columns scroll. Only while they scroll: a table that fits is left alone. A column that
+   takes more of the table than this would leave too little for the rest, so it scrolls away with them. */
+const PINNED_SHARE = 0.4
+const pinning = computed(() => {
+  if (columnPinning) return columnPinning
+  const isPinned =
+    lastWidth.value > 0 && lastWidth.value <= width.value * PINNED_SHARE && shownColumns.value.at(-1)?.id === 'actions'
+  return isPinned ? { right: ['actions'] } : {}
 })
 
 /* Rows are of the project's height: those not drawn yet count as the average of the drawn ones, or the end of the list is not where the
@@ -232,98 +298,107 @@ function preload(_: Event, row: TableRow<Row> | null): void {
 
 <template>
   <div
-    class="relative flex min-h-0 flex-1 flex-col"
-    :class="$attrs.class"
+    ref="root"
+    class="nuxt-stack-table relative flex flex-1 flex-col"
+    :class="[hasFloor ? 'min-h-56' : 'min-h-0', $attrs.class]"
   >
-    <UTable
-      ref="table"
-      v-bind="{ ...$attrs, class: undefined }"
-      v-model:row-selection="rowSelection"
-      class="@container max-h-dvh min-h-24 flex-1 [overflow-anchor:none] [scrollbar-gutter:stable]"
-      :ui="{
-        base: 'w-full table-fixed',
-        tbody: ['transition-opacity', isPale && 'opacity-50'],
-        tr: isClickable && 'data-[selectable=true]:cursor-pointer',
-        /* Long words are cut in the columns' cells only: inherited by the expanded row, it would break a chart's labels letter by letter. */
-        td: 'whitespace-normal [tr[data-index]>&]:wrap-anywhere',
-      }"
-      tabindex="0"
-      role="region"
-      :aria-label="caption"
-      :caption="caption"
-      :data="rows"
-      :columns="shownColumns"
-      :get-row-id="(row: Row) => String(row.id)"
-      :loading="isLoading"
-      :watch-options="{ deep: false }"
-      :virtualize="virtualize"
-      sticky
-      :on-select="isClickable ? onSelect : undefined"
-      :on-hover="to ? preload : undefined"
-      @scroll.passive="onScroll"
-      @keydown.home.exact="onHomeOrEnd"
-      @keydown.end.exact="onHomeOrEnd"
-      @mousedown="onMouse"
-      @auxclick="onMouse"
+    <div
+      ref="box"
+      class="nuxt-stack-table-box"
+      :class="{ pinned: pinning.right?.length }"
     >
-      <template
-        v-for="name in Object.keys($slots).filter((slot) => !OWN_SLOTS.includes(slot))"
-        #[name]="scope"
+      <UTable
+        ref="table"
+        v-bind="{ ...$attrs, class: undefined }"
+        v-model:row-selection="rowSelection"
+        class="@container max-h-dvh min-h-24 flex-1 [overflow-anchor:none] [scrollbar-gutter:stable]"
+        :ui="{
+          base: 'w-full table-fixed',
+          tbody: ['transition-opacity', isPale && 'opacity-50'],
+          tr: isClickable && 'data-[selectable=true]:cursor-pointer',
+          /* Long words are cut in the columns' cells only: inherited by the expanded row, it would break a chart's labels letter by letter. */
+          td: 'whitespace-normal [tr[data-index]>&]:wrap-anywhere',
+        }"
+        tabindex="0"
+        role="region"
+        :aria-label="caption"
+        :caption="caption"
+        :data="rows"
+        :columns="shownColumns"
+        :get-row-id="(row: Row) => String(row.id)"
+        :loading="isLoading"
+        :watch-options="{ deep: false }"
+        :virtualize="virtualize"
+        sticky
+        :column-pinning="pinning"
+        :on-select="isClickable ? onSelect : undefined"
+        :on-hover="to ? preload : undefined"
+        @scroll.passive="onScroll"
+        @focusin="onFocusIn"
+        @keydown.home.exact="onHomeOrEnd"
+        @keydown.end.exact="onHomeOrEnd"
+        @mousedown="onMouse"
+        @auxclick="onMouse"
       >
-        <slot
-          :name="name"
-          v-bind="scope"
-        />
-      </template>
-
-      <!-- The previous answer was empty and the next one is late: `UTable` asks for `loading` already, but the same has to be said. -->
-      <template
-        v-for="slot in ['empty', 'loading']"
-        #[slot]
-      >
-        <UEmpty
-          v-if="refusal"
-          role="alert"
-          variant="naked"
-          size="sm"
-          :icon="icons.warning"
-          :title="say.failed"
-          :description="reason"
-          :actions="
-            finalAnswer
-              ? []
-              : [{ label: say.again, color: 'neutral', variant: 'outline', onClick: () => void list.retry() }]
-          "
-        />
-        <!-- A stubbed `UTable` may ask for the empty words during an outage: they speak about answers only. -->
-        <template v-else-if="stale || (slot === 'empty' && status !== 'error')">
+        <template
+          v-for="name in Object.keys($slots).filter((slot) => !OWN_SLOTS.includes(slot))"
+          #[name]="scope"
+        >
           <slot
-            v-if="isNarrowed"
-            name="nothing-found"
-            :reset="widen"
-          >
-            <UEmpty
-              variant="naked"
-              size="sm"
-              :icon="icons.search"
-              :title="say.nothingFound"
-              :actions="[{ label: say.clearSearch, color: 'neutral', variant: 'outline', onClick: widen }]"
-            />
-          </slot>
-          <slot
-            v-else
-            name="empty"
-          >
-            <UEmpty
-              variant="naked"
-              size="sm"
-              :icon="EmptyListIcon"
-              :title="empty ?? say.empty"
-            />
-          </slot>
+            :name="name"
+            v-bind="scope"
+          />
         </template>
-      </template>
-    </UTable>
+
+        <!-- The previous answer was empty and the next one is late: `UTable` asks for `loading` already, but the same has to be said. -->
+        <template
+          v-for="slot in ['empty', 'loading']"
+          #[slot]
+        >
+          <UEmpty
+            v-if="refusal"
+            role="alert"
+            variant="naked"
+            size="sm"
+            :icon="icons.warning"
+            :title="say.failed"
+            :description="reason"
+            :actions="
+              finalAnswer
+                ? []
+                : [{ label: say.again, color: 'neutral', variant: 'outline', onClick: () => void list.retry() }]
+            "
+          />
+          <!-- A stubbed `UTable` may ask for the empty words during an outage: they speak about answers only. -->
+          <template v-else-if="stale || (slot === 'empty' && status !== 'error')">
+            <slot
+              v-if="isNarrowed"
+              name="nothing-found"
+              :reset="widen"
+            >
+              <UEmpty
+                variant="naked"
+                size="sm"
+                :icon="icons.search"
+                :title="say.nothingFound"
+                :actions="[{ label: say.clearSearch, color: 'neutral', variant: 'outline', onClick: widen }]"
+              />
+            </slot>
+            <slot
+              v-else
+              name="empty"
+            >
+              <UEmpty
+                variant="naked"
+                size="sm"
+                :icon="EmptyListIcon"
+                :title="empty ?? say.empty"
+              />
+            </slot>
+          </template>
+        </template>
+      </UTable>
+    </div>
 
     <div
       class="text-muted flex items-center justify-center gap-x-4 text-xs"
@@ -401,3 +476,90 @@ function preload(_: Event, row: TableRow<Row> | null): void {
     </div>
   </div>
 </template>
+
+<style scoped>
+.nuxt-stack-table {
+  --row-button: 2rem;
+}
+
+.nuxt-stack-table-box {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 6rem;
+  max-height: 100dvh;
+  isolation: isolate;
+}
+
+/* THE EDGE THAT HIDES COLUMNS: between two columns nothing is cut, and the table looks whole. The colour is that of a line, so a dark page
+   has it too. Left of a pinned column the shade belongs to its cells: an expanded row and the room under the last row have no such column. */
+.nuxt-stack-table-box::before,
+.nuxt-stack-table-box::after,
+.nuxt-stack-table-box :deep(:not([data-pinned='right']) + [data-pinned='right']::after) {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  inset-block: 0;
+  width: 16px;
+  background: linear-gradient(to left, var(--ui-border-accented), transparent);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.nuxt-stack-table-box::before {
+  left: 0;
+  rotate: 180deg;
+}
+
+.nuxt-stack-table-box::after {
+  right: var(--gutter, 0px);
+}
+
+.nuxt-stack-table-box :deep(:not([data-pinned='right']) + [data-pinned='right']::after) {
+  right: 100%;
+}
+
+.nuxt-stack-table-box[data-more-left]::before,
+.nuxt-stack-table-box[data-more-right]:not(.pinned)::after,
+.nuxt-stack-table-box[data-more-right] :deep([data-pinned='right']::after) {
+  opacity: 0.7;
+}
+
+/* A pinned cell hides what passes under it and has the colour of its row on top: hovered, chosen or the project's own. */
+.nuxt-stack-table-box :deep([data-pinned='right']) {
+  background-color: inherit;
+  background-image: linear-gradient(var(--ui-bg), var(--ui-bg));
+}
+
+.nuxt-stack-table-box :deep(td[data-pinned='right'])::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background-color: inherit;
+}
+
+/* `actionsColumn`. The height of the row stays that of its text. */
+.nuxt-stack-table-box :deep(.nuxt-stack-row-buttons) {
+  padding: 0.375rem 0.5rem;
+  text-align: end;
+}
+
+.nuxt-stack-table-box :deep(.nuxt-stack-row-buttons > :is(a, button) + :is(a, button)) {
+  margin-inline-start: 0.25rem;
+}
+
+@media (pointer: coarse) {
+  .nuxt-stack-table {
+    --row-button: 2.5rem;
+  }
+
+  .nuxt-stack-table-box :deep(.nuxt-stack-row-buttons :is(a, button)[data-slot='base']) {
+    justify-content: center;
+    min-width: var(--row-button);
+    min-height: var(--row-button);
+  }
+}
+</style>

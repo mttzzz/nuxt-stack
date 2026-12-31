@@ -1,6 +1,7 @@
 /* On-screen tables and filters: rows over the `/lists` protocol, the selection in the address, filters, search in a select
    and scrolling, each separately. No components, session, socket or vue-query. Date presets are in `/tables/date-presets`. */
 
+export { actionsColumn } from './actions-column.ts'
 export { type ListAddress, type ListAddressOptions, type ListSort, type RouterLike, useListAddress } from './address.ts'
 export { clearListCache } from './cache.ts'
 export {

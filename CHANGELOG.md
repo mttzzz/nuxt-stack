@@ -1,5 +1,30 @@
 # Changes
 
+## 3.36.0
+
+Роботу: можно
+
+- **A phone on its side has room for the work.** The header of a page is 44 px high there instead of 64, and it goes away while something is typed on the page; it is back with the keyboard gone. Windows have a lower head and foot, and the line under their title gives its place to the field. The menu scrolls whole, its foot at the end. A tablet is not touched. Tailwind has the variant `short:` for such a screen: remove a `@custom-variant short` of your own.
+- **A wide window no longer goes under the camera of a turned phone**, whatever its `max-w-*`.
+- **A finger presses 40 px:** entries of menus and lists are as high as that; buttons of headers and toolbars, tabs, crosses and the button of the menu look as before and take a press around them. With a mouse, on a laptop with a touch screen too, nothing changes. A `py-*` of your own wins, `[--press:0px]` on a container takes it back.
+- **Filter bar under a finger:** «Добавить фильтр» and «Сбросить все фильтры» stand in a row, 40 px each, the cross is there only with something to reset, and the chips are swiped, without arrows. A browser test on a touch screen that looks for the disabled cross has to change.
+- **A table wider than its place says so.** A soft shade stands at the edge that hides columns, on the right and, after a scroll, on the left. A table that fits is the same to the pixel.
+- **The buttons of a row no longer hide past the edge.** In `DataTable` a last column with `id: 'actions'` stays at the right while the others scroll sideways, on phones, tablets and in a narrow window. Where it takes more than 40 % of the table it scrolls with the others, as before. `:column-pinning="{}"` switches it off, `{ right: ['total'] }` pins another column. A test of the project that clicks something near the right edge of a narrow table may have to scroll first: the pinned column lies over it.
+- `/tables`: **`actionsColumn(2)`**, the column for two icon buttons: 32 px each under a mouse, 40 px under a finger, with a gap between them. Take it instead of `{ id: 'actions', header: '', meta: { width: … } }` and put the buttons into the cell without a `<div>` around them (`docs/tables.md`).
+- **A row of tabs that goes on past its edge fades there.** The chosen tab is brought clear of the fade, in Chrome too when it is chosen later.
+- On a phone on its side a table under something tall (an upload area) keeps two rows, if the box around it scrolls. If yours does not, give it `max-lg:landscape:overflow-y-auto`.
+- **A large tablet held upright (from 1024 px, a finger) begins with the side menu as icons.** Who opens it keeps it open, and a menu collapsed on a computer stays as it was.
+
+## 3.35.1
+
+Роботу: можно
+
+- **`/sidebar/person` with something in `#end` is one plate under the mouse** and on the page it leads to: the ground of the link ended where the slot began, two plates of different height side by side. What stands in the slot lights by itself; it needs no margin, the line keeps 4 px at its end. On a visit the plate is amber and stays inside the ring of the block, collapsed too.
+- `/sidebar/person` says `aria-current="page"` on the page it leads to: the mark was one for the eye alone. The recipe in `docs/interface.md` no longer gives the footer `p-2`: beside a body with Nuxt UI's own padding the picture stood 8 px left of the icons. If you took it from there, give the footer the padding of your body.
+- **An «enter as» visit always has a way out.** When the administrator had signed out on another device meanwhile, Better Auth answered the way back with a 500 for ever. With `portal()` such a visit now ends with a 401, and `/sidebar/person` reads the session again, so that `ended` of `watchSession` leads to the sign-in page. A workaround of your own may go. Without `portal()`: `endLostVisit` in `hooks.before` (`docs/sign-in.md`).
+- `/sidebar/person`: an e-mail that is the name in other letters («Anna@…» and «anna@…») is no longer said twice.
+- `authCall` of `/sign-in` no longer brings the state of the sign-in form into the file that calls it, about 1 KB of a first screen.
+
 ## 3.35.0
 
 Роботу: можно

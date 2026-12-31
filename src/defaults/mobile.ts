@@ -25,6 +25,9 @@ const THEME: Theme = {
     variants: {
       fullscreen: {
         true: { content: `${VISIBLE} pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left)`, close: CLOSE },
+        /* In the width, not in `max-width`: that one is the project's, and a wide window would go under the notch with it. The window stands
+           in the middle, so both sides give as much as the wider area takes. */
+        false: { content: 'w-[calc(100vw-2*max(1rem,var(--safe-left),var(--safe-right)))]' },
       },
     },
     /* Default margins, but no more than a tenth of the height: a phone held sideways with the keyboard up

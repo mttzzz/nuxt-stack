@@ -69,7 +69,8 @@ What a project does not need to write in `nuxt.config.ts`: the module sets it it
 - **No address bubble over the portal:** the browser writes the address of the link under the mouse over the lower corner, where the menu is. While the mouse rests on a link
   of the portal itself, the link has no `href`; a press and any key bring it back first, so a new tab, the context menu, dragging and Enter are as always. A link to another
   site keeps its bubble. In a browser test read `href` before the mouse comes, or find the link by its role and name.
-- **Phone:** the Nuxt UI shell, modals and notifications do not go under the keyboard or the notch, [details](interface.md#phone-and-tablet).
+- **Phone:** the Nuxt UI shell, modals and notifications do not go under the keyboard or the notch; held sideways it has lower headers and
+  windows, and a finger gets 40 px to press, [details](interface.md#phone-and-tablet).
 - **Mouse wheel** does not change the number in a focused field, `UInputNumber` and `<input type="number">`: the page scrolls.
 - **Home, End, PageUp and PageDown in `UInputNumber`** move the caret instead of setting `min`, `max` and ±10.
 - **The dot in `UInputNumber`** works in place of the comma. In an integer field both reject the fractional part, and the field appends the digits that follow: `2.5` becomes 25. If a fraction is possible there, allow it in `format-options`.

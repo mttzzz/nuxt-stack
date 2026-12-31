@@ -3,7 +3,7 @@
    whose eyes these are, and leads back. */
 
 import { useToast } from '@nuxt/ui/composables/useToast'
-import { computed, shallowRef, useTemplateRef } from 'vue'
+import { computed, shallowRef, useSlots, useTemplateRef } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 
 import { UButton, UTooltip } from '#components'
@@ -38,7 +38,12 @@ const email = computed(() => {
 const image = computed(() => (own.image === undefined ? textOf(user.value?.image) || null : own.image))
 const isVisit = computed(isVisiting)
 
+const slots = useSlots()
 const isIcon = computed(() => collapsed || bar)
+const hasEnd = computed(() => slots.end !== undefined && !isIcon.value)
+/* The ground under the mouse and on the page itself is then that of the row, not of the link. The link ends where `#end` begins: two plates of
+   different height would stand side by side. On a visit it would lie over the ring of the block, grey on amber. */
+const isPlate = computed(() => to !== undefined && !isIcon.value && (hasEnd.value || isVisit.value))
 const side = computed(() => (bar ? 'bottom' : 'right'))
 const said = computed(() => (isVisit.value ? `${say.visitAs} ${name.value}` : say.profileOf(name.value)))
 /* Without a page there is nothing to press: the picture says the name itself. */
@@ -104,7 +109,15 @@ const tip = computed(() => [isIcon.value ? alone.value : name.value, email.value
     </p>
     <div
       class="flex min-w-0 items-center"
-      :class="!isIcon && 'flex-1'"
+      :class="[
+        !isIcon && 'flex-1',
+        isPlate && 'rounded-md transition-colors',
+        isPlate &&
+          (isVisit
+            ? 'mx-0.5 has-[[data-person]:active]:bg-warning/15 has-[[data-person][aria-current=page]]:bg-warning/15 [@media(hover:hover)]:has-[[data-person]:hover]:bg-warning/15'
+            : 'has-[[data-person]:active]:bg-elevated has-[[data-person][aria-current=page]]:bg-elevated [@media(hover:hover)]:has-[[data-person]:hover]:bg-elevated'),
+      ]"
+      data-person-row
     >
       <UTooltip
         :text="tip"
@@ -120,11 +133,21 @@ const tip = computed(() => [isIcon.value ? alone.value : name.value, email.value
           :variant="to === undefined ? 'link' : 'ghost'"
           size="md"
           exact
-          active-class="bg-elevated text-highlighted"
-          class="min-w-0"
+          :active-class="isPlate ? 'text-highlighted' : 'bg-elevated text-highlighted'"
+          class="min-w-0 pointer-coarse:min-h-(--press)"
           :class="[
-            isIcon ? (bar ? 'rounded-full p-1.5' : 'p-1') : 'flex-1 justify-start gap-2 py-1 ps-1 pe-2.5',
+            isIcon && 'justify-center pointer-coarse:min-w-(--press)',
+            isIcon
+              ? bar
+                ? 'rounded-full p-1.5'
+                : isVisit
+                  ? 'p-px'
+                  : 'p-1'
+              : 'flex-1 justify-start gap-2 py-1 ps-1 pe-2.5',
             to === undefined && 'cursor-default text-default hover:text-default',
+            isPlate && 'hover:bg-transparent active:bg-transparent',
+            isPlate && isVisit && 'ps-0.5',
+            isIcon && isVisit && 'hover:bg-warning/15 active:bg-warning/15',
           ]"
           :aria-label="isIcon && to !== undefined ? said : undefined"
           data-person
@@ -154,9 +177,8 @@ const tip = computed(() => [isIcon.value ? alone.value : name.value, email.value
       </UTooltip>
       <!-- Beside the link, not in it: what stands here may be a press of its own. The words give way, not this. -->
       <div
-        v-if="$slots.end && !isIcon"
-        class="flex flex-none items-center"
-        :class="isVisit && 'me-1.5'"
+        v-if="hasEnd"
+        class="me-1 flex flex-none items-center"
         data-person-end
       >
         <slot name="end" />
@@ -176,7 +198,7 @@ const tip = computed(() => [isIcon.value ? alone.value : name.value, email.value
         :variant="isIcon || !isVisit ? 'ghost' : 'outline'"
         size="sm"
         :square="isIcon || !isVisit"
-        class="shrink-0 justify-center"
+        class="shrink-0 justify-center pointer-coarse:min-h-(--press) pointer-coarse:min-w-(--press)"
         :class="[isVisit && !isIcon && 'mx-1.5 mt-0.5 mb-1.5', bar && 'min-h-10 min-w-10']"
         loading-auto
         data-person-leave

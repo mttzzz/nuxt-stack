@@ -10,7 +10,7 @@ sortable header on Nuxt UI, a search in a form select and date presets. The pack
 
 ```vue
 <script setup lang="ts">
-import { type FilterDefinition, useList } from '@mttzzz/nuxt-stack/tables'
+import { actionsColumn, type FilterDefinition, useList } from '@mttzzz/nuxt-stack/tables'
 import DataTable, { type DataTableColumn } from '@mttzzz/nuxt-stack/tables/data-table'
 import FilterBar from '@mttzzz/nuxt-stack/tables/filter-bar'
 import { createSortableHeader } from '@mttzzz/nuxt-stack/tables/sortable-header'
@@ -34,6 +34,7 @@ const columns: DataTableColumn<OrderRow>[] = [
   { accessorKey: 'createdAt', header: createSortableHeader(list, 'createdAt', 'Дата'), meta: { width: '150px' } },
   { id: 'client', header: 'Клиент', meta: { weight: 2, minWidth: '180px' } },
   { accessorKey: 'amount', header: createSortableHeader(list, 'amount', 'Сумма') },
+  actionsColumn(1), // the buttons of a row: how many
 ]
 const selected = ref<OrderRow[]>([])
 
@@ -59,6 +60,15 @@ watch(list.search, (value) => (typed.value = value))
     empty="Заказов пока нет"
   >
     <template #client-cell="{ row }">{{ row.original.client }}</template>
+    <template #actions-cell="{ row }">
+      <UButton
+        icon="i-lucide-trash"
+        color="neutral"
+        variant="ghost"
+        aria-label="Удалить"
+        @click="remove(row.original)"
+      />
+    </template>
     <template #selected="{ rows }">на {{ sum(rows) }}</template>
   </DataTable>
 </template>
@@ -90,15 +100,24 @@ It needs `@nuxt/ui` and an `id` on every row. What limits the list by the page r
   table waits on — a late answer or the first one, an outage included: give it to the spinner of a search field beside the table.
 - **Height comes from the page:** the table takes the rest of the column (`flex flex-col min-h-0`) and scrolls by itself; without it, no taller than
   the screen. It keeps its header and a row: with less room (a phone with the keyboard up) the footer goes below the edge.
+- **Under something tall on a phone on its side** (an upload area, a card) the table keeps two rows, and the box around it has to scroll then:
+  `max-lg:landscape:overflow-y-auto` on the column that holds both. The body of a `UDashboardPanel` scrolls already. In a box that does not scroll the
+  table takes what is left, as anywhere else, and the rows may be out of reach.
 - **A column's width** is in `meta`: its own (`width`) for a date, a number, buttons; a share of the rest (`weight`, no narrower than `minWidth`)
   for text. It does not depend on the content, so columns stay put while rows load. Text that does not fit wraps; `150px` is enough for a date with
   time, and give a number that must not break `class: { td: 'whitespace-nowrap' }`. When the columns do not fit, the table scrolls sideways.
 - **The minimums add up:** `width` and `minWidth` of all columns (`11rem` where neither is set) must come to less than the table is wide — about
-  920 px on a 1280 px laptop with a sidebar — or the last columns are past the edge with no sign of it; in development the console says so. Moving a
+  920 px on a 1280 px laptop with a sidebar — or the last columns are past the edge; in development the console says so. Moving a
   list from a table that sized columns by their content: open the old one at 390 px, read the widths the browser gave, and take them as `width` or
   `minWidth`.
 - **Words stay whole** while they fit the column: `minWidth` is `11rem` by default, room for a word of about 17 letters. A longer word, an e-mail or a
   number is broken inside its own column and never runs under the next one; give such a column a larger `minWidth` to keep it on one line.
+- **Columns past the edge** are told by a soft shade at that edge, until the end is reached.
+- **The buttons of a row** stay in view: a last column with `id: 'actions'` is pinned to the right while the table scrolls sideways, on the ground of
+  its row. Beyond 40 % of the table's width (four buttons on a phone) it is not pinned and scrolls with the others: put such actions into one menu.
+  `:column-pinning="{ right: ['total'] }"` pins what you choose instead, `{}` nothing.
+- **`actionsColumn(2)`** is that column for two icon buttons: 32 px each under a mouse, 40 px under a finger, with a gap between them, and a row no
+  higher for it. The buttons stand in `#actions-cell` themselves, without a `<div>` around them. With a width of your own the buttons keep their own size.
 - **A column for wider screens:** `meta: { from: 'sm' }` (`md`, `lg`, `xl`, `2xl`) shows it once the table is that wide — Tailwind's breakpoints,
   measured on the table, so a panel on a laptop counts as narrow. The rest take its room.
   To show the value elsewhere in a narrow table, repeat it in the first cell with `@min-[40rem]:hidden` (`48rem` for `md`): Tailwind's own `@sm` and
@@ -240,6 +259,8 @@ with arrows when they do not fit. The editor follows the definition's `type`: ic
   time zone are sent, or in that of `zone="America/Detroit"`, where all go by the clock of one place: the calendar opens on its day and marks it as today. There must be no token in `defaultValue` either.
 - **`:can-add="false"`** — without the «Добавить фильтр» button and the «Запоминать фильтры» switch: your own window adds the filters, and the chips under it
   change and remove them.
+- **Under a finger** the two buttons stand in a row, 40 px each, and «Сбросить все фильтры» is there only with something to reset; the chips are swiped, without arrows. A test on a touch
+  screen looks for it after a filter is chosen.
 - In a panel's `UDashboardToolbar`, `:ui="{ left: 'min-w-0 flex-1' }"` is needed: without it the bar stretches the line, the chips do not scroll, and the neighbouring
   buttons go off the edge of a phone.
 - **The chip label is in Russian:** `01.12.2026`, `1 000 BYN`; with `@nuxtjs/i18n`, in [the language of the page](languages.md). A number without `numberLabel` stands as is: it may be an identifying number. With `numberLabel: 'BYN'` and

@@ -606,6 +606,55 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       for (const id of ['pill', 'link']) expect(await scrolls(id, '[role=tablist]'), id).toBe(true)
     })
 
+    test('a row of tabs fades at the edge that hides some, and only there; the chosen tab stands clear of the fade', async () => {
+      const row = (testid: string) => page.getByTestId(testid).locator('[role=tablist]')
+      /** The fades as they are painted: the stops of the mask, px from either edge. */
+      const fades = (testid: string) =>
+        row(testid).evaluate((list) => {
+          const { maskImage } = getComputedStyle(list)
+          const stops = /rgb\(0, 0, 0\) (?<start>\d+)px, rgb\(0, 0, 0\) (?:100%|calc\(100% - (?<end>\d+)px\))/u.exec(
+            maskImage,
+          )
+          return [Number(stops?.groups?.start ?? 0), Number(stops?.groups?.end ?? 0)]
+        })
+      const slide = (left: number) => row('border-b').evaluate((list, x) => void (list.scrollLeft = x), left)
+      await openPhone()
+      await until(() => fades('border-b'), [0, 32])
+      await slide(100)
+      await until(() => fades('border-b'), [32, 32])
+      await slide(10_000)
+      await until(() => fades('border-b'), [32, 0])
+      /* From the keyboard, through every tab: the chosen one is never left in the fade. */
+      await row('border-b').getByRole('tab').first().focus()
+      for (let step = 1; step < (await row('border-b').getByRole('tab').count()); step += 1) {
+        await page.keyboard.press('ArrowRight')
+        const isClear = async () => {
+          const [start = 0, end = 0] = await fades('border-b')
+          return row('border-b').evaluate(
+            (list, faded) => {
+              const inside = list.getBoundingClientRect()
+              const active = list.querySelector(':scope > [data-state=active]')!.getBoundingClientRect()
+              return active.left - inside.left >= faded.start && inside.right - active.right >= faded.end
+            },
+            { start, end },
+          )
+        }
+        await until(isClear, true)
+      }
+      await page.keyboard.press('Home')
+      await until(() => fades('border-b'), [0, 32])
+      /* Turned to where all fit, the row keeps nothing of the fade. */
+      await page.setViewportSize({ width: 1280, height: 844 })
+      await until(() => fades('border-b'), [0, 0])
+      /* The labels grow, and a tab goes, with the place unchanged. */
+      await page.addStyleTag({ content: '[role=tab] { letter-spacing: 8px }' })
+      await until(() => fades('border-b'), [0, 32])
+      await row('border-b').evaluate((list) => {
+        for (const tab of [...list.querySelectorAll('[role=tab]')].slice(2)) tab.remove()
+      })
+      await until(() => fades('border-b'), [0, 0])
+    })
+
     test.each([
       ['the active tab is in view again', false],
       ['a list the person has moved stays', true],

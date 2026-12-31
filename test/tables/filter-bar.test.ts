@@ -816,7 +816,10 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
     test('телефон 390 px: страница не ездит вбок, чипы листаются, окна не шире экрана', async () => {
       await open(EVERY, { width: 390, height: 844, hasTouch: true })
-      await until(() => right().isVisible(), true)
+      await until(fades, ['fade-end'])
+      /* A finger swipes, and the row needs the room of the arrows: beside a search it is as wide as one chip. */
+      expect(await arrows()).toEqual([false, false])
+      expect((await strip().boundingBox())!.width).toBeGreaterThan(130)
       const pageWidth = () => page.evaluate(() => document.documentElement.scrollWidth)
       const isOnScreen = async (locator: Locator) => {
         const box = (await locator.boundingBox())!
@@ -860,6 +863,36 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await months.count()).toBe(1)
       await until(() => isOnScreen(dialog()), true)
       expect(await pageWidth()).toBe(390)
+    })
+  })
+
+  describe('the tools and the chips under a finger', () => {
+    const boxOf = async (locator: Locator) => (await locator.boundingBox())!
+    const remove = (label: string) => chip(label).locator('button').last()
+
+    test('«add» and «reset» stand in a row, 40 px each; the cross is there only with something to reset', async () => {
+      await open('/?status=1&paid=true', { width: 390, height: 844, hasTouch: true })
+      const [plus, cross] = [await boxOf(addButton()), await boxOf(resetButton())]
+      for (const { width, height } of [plus, cross, await boxOf(remove('Статус'))])
+        expect([width, height]).toEqual([40, 40])
+      expect((await boxOf(main('Статус'))).height).toBe(40)
+      expect(cross.y).toBe(plus.y)
+      expect(cross.x).toBeGreaterThanOrEqual(plus.x + plus.width)
+      await resetButton().tap()
+      await until(query, {})
+      expect(await resetButton().isVisible()).toBe(false)
+      await focused(addButton())
+    })
+
+    test('with a mouse they stay two halves of a square, the cross always there', async () => {
+      await open('/?status=1')
+      const [plus, cross] = [await boxOf(addButton()), await boxOf(resetButton())]
+      expect(cross.x).toBe(plus.x)
+      expect(cross.y).toBeGreaterThanOrEqual(plus.y + plus.height)
+      expect((await boxOf(remove('Статус'))).width).toBe(24)
+      await resetButton().click()
+      await until(() => chips().count(), 0)
+      expect(await resetButton().isVisible()).toBe(true)
     })
   })
 

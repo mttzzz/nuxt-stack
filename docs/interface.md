@@ -68,6 +68,8 @@ import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
 </template>
 ```
 
+- **A large tablet held upright begins with the menu collapsed:** beside the full one the page has less room than on a small tablet, where the menu is a drawer. Whoever opens it finds
+  it open the next time; on its side the tablet has the words.
 - **The logo** goes into the slot, and only while the sidebar is open: `v-if="!collapsed"`, as above. The slot is drawn collapsed too, for a button people need there (a search);
   it goes under the theme and is cut to 4rem. Open, the logo has about 90 pixels at Nuxt UI's default width on a 1280 pixel window: draw it small, or give the sidebar a larger `default-size`.
 - **Collapsed**, the button that opens the sidebar keeps its height and the theme goes under it. No `ui.header` of your own is needed: remove the one that
@@ -139,8 +141,10 @@ async function returnToSelf() {
   said in a notice; a press lost with the connection is repeated before that. Where the session has ended by itself there is no notice: the session is read again, and
   `ended` of your `watchSession` leads to the sign-in page. Remove a button of your own that ends the visit, and a strip that says whose eyes these are.
 - **Without a page of the person's own** leave `to` out and give `exit`, of the same kind as `back`: «Выйти» stands beside the name. With `to` it is not shown.
+  Where the right to that page can be taken away, give both: `:to="can('viewProfile') ? '/profile' : undefined"` and `:exit`, or such a person cannot sign out.
 - **`bar`** is for a header: the picture alone, 40 px, the name and the e-mail in a tooltip. A portal with a top bar on phones puts the line into both places.
-- **`#end`** is a place at the right end of the line, beside the link: a balance, a press of its own. The words give way to it. It is not drawn while collapsed or in a header; on a visit it is.
+- **`#end`** is a place at the right end of the line, beside the link: a balance, a press of its own. The words give way to it. Under the mouse and on its own
+  page the line is one plate with it; what you put there lights by itself, so take a `ghost` button and no margin. It is not drawn while collapsed or in a header; on a visit it is.
 - A test finds the link by the name and the e-mail together: `getByRole('link', { name: 'Anna Kim' })` without `exact`.
 - **The footer has the padding of the body above it**, or the picture stands beside the line of the icons: of itself both have the same. Where you gave the body `p-2`, give the footer `p-2` too.
 - The page `to` leads to is marked as an entry of the menu is, for a screen reader too.
@@ -263,6 +267,7 @@ The factory theme does this for every project on Nuxt UI; a project's `app.confi
   helps long words there (it needs `lang` on the page). `ui.dashboardNavbar.slots.title: 'max-sm:line-clamp-2'` sets another number of lines.
 - **Horizontal `UTabs` and `UStepper` that do not fit scroll sideways** at any width of the window, a laptop beside an open side menu included: labels
   whole, and the active one in view when the page opens, Safari included.
+  The edge that hides tabs fades.
 - **Soft and subtle warning alerts** keep a yellow icon on a light page; their words are the dark amber of the status colours.
 
 In a Nuxt UI project the package itself keeps the shell (`UDashboardGroup`), modals, side panels and toasts within the visible part of the screen: the on-screen
@@ -291,14 +296,19 @@ keyboard does not cover the field, the header does not slide past the edge, noth
   before `ResizeObserver` fires: while the sizes differ from the ones the observer saw, do not count it as leaving the bottom.
 - **A phone in landscape is wider than 768 px**, so `max-width: 767px` gives it the desktop layout, while about 160 px remain with the keyboard up. Choose a full-screen window
   by `(max-width: 767px), (pointer: coarse) and (max-height: 500px)`.
+- **`short:` is a phone held sideways**, a Tailwind variant of the package: `(max-height: 30rem) and (orientation: landscape)`. A tablet on its
+  side is higher, and the keyboard of an upright phone does not turn it on. Remove a `@custom-variant short` of your own. There by themselves:
+  - `--ui-header-height` is 2.75rem at most: the header of a page, of the menu and of a window. Set it on an element inside `body` for another.
+  - The head, the foot and the body of a window have less padding (`--window-bar-y`, `--window-body-y`). A `p-*` or `py-*` of your own wins as before.
+  - While something is typed on the page, `UDashboardNavbar` is not drawn and comes back with the keyboard gone. It stays while the field is in the
+    navbar itself, in a window or in a popover. `:ui="{ root: 'short:in-data-[nuxt-stack-typing=page]:flex' }"` keeps it. In a window the
+    description goes the same way, so what must be read while typing belongs into the body.
+  - The menu in the drawer scrolls whole, its footer at the end; only its header stays.
+- **A window is never under the notch**, whatever `max-w-*` you gave it: the package sets its width. A `w-*` of your own must leave
+  `max(1rem, var(--safe-left), var(--safe-right))` on both sides.
 - **A phone held sideways leaves the body of a panel a few lines** under a navbar and two toolbars. The package does not move them: as a default
   it would put what stands at the foot of a body below the screen (the field of a chat, the line under `DataTable`), and the `#footer` of a
   panel too. A panel whose body is one list with nothing under it may let its header scroll away:
-
-  ```css
-  /* app/assets/css/main.css. Landscape only: the keyboard of an upright phone must not turn it on, or the field being typed in moves. */
-  @custom-variant short (@media (max-height: 30rem) and (orientation: landscape));
-  ```
 
   ```vue
   <UDashboardPanel :ui="{ root: 'short:overflow-y-auto', body: 'p-0 sm:p-0 overflow-hidden short:relative short:flex-none short:h-full' }">
@@ -307,6 +317,13 @@ keyboard does not cover the field, the header does not slide past the edge, noth
   A swipe over the list scrolls the list first: the header leaves at the end of it, or when the swipe starts on a toolbar. Without `relative`
   words for a screen reader deep in the list make the panel longer. In `app.config.ts` only if every panel of the portal is such.
 
+- **A finger presses 40 px.** Where it is the first pointer (`pointer: coarse`; a laptop with a touch screen has a mouse there and does not change),
+  the entries of menus and of lists (`UNavigationMenu`, `USelect`, `USelectMenu`, `UInputMenu`, `UListbox`, `UDropdownMenu`, `UContextMenu`,
+  `UCommandPalette`) are as high as that. `UButton`s in `UDashboardNavbar`, `UDashboardToolbar` and the foot of a window, tabs, the cross of a window
+  and the button of the menu look as before and take a press around them. In a toolbar and a foot a button gains 4 px up and down at most, so leave
+  8 px between two rows of them; other buttons of a page are yours: `pointer-coarse:min-h-10`.
+  - A `py-*` of your own in `:ui` wins. `[--press:0px]` on a container gives the sizes of a mouse back.
+  - A list with `virtualize` keeps its rows: their heights are assigned.
 - **Lists and panels on Reka** (`UPopover`, `USelectMenu`) measure space by `visualViewport`, and a rotated iPhone reports there as covered only the
   one strip above the keys: `--reka-*-available-height` is larger than the real one. A field inside such a panel is more reliable in a modal.
 - A popover with a search on a phone held sideways gets a list of a few pixels, or hides its own field under the keyboard. Below 500 px of height give it

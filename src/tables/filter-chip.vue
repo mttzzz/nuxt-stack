@@ -188,6 +188,15 @@ onMounted(() => {
   text-align: left;
 }
 
+/* «Remove» is beside the value: a finger needs the width for both. */
+@media (pointer: coarse) {
+  .chip :deep(button) {
+    min-width: var(--press);
+    min-height: var(--press);
+    justify-content: center;
+  }
+}
+
 .text {
   display: flex;
   flex-direction: column;

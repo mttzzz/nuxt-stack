@@ -1,6 +1,9 @@
 /* THE VISIBLE PART OF THE PAGE WHILE THE ON-SCREEN KEYBOARD IS OPEN. The phone puts it over the page and shifts the page up until the field
    is in view: the header goes off the edge. The height of the page itself does not change, only `visualViewport` knows about the shift. */
 
+/** The mark of `UDashboardNavbar`, which has nothing else to be told by. */
+export const NAVBAR = 'nuxt-stack-navbar'
+
 export interface VisibleArea {
   /** Where the visible part starts, px from the top of the page. */
   top: number
