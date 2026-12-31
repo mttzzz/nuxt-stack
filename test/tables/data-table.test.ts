@@ -14,6 +14,7 @@ setDefaultTimeout(60_000)
 type Order = { id: number; number: string; amount: number; client: string }
 /* A global of the page: only code inside `page.evaluate` uses it. */
 declare const list: List<Order>
+declare const buttons: { value: number }
 
 interface Stand {
   dir: string
@@ -86,12 +87,13 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
   async function open(
     path = '/',
-    { width = 1280, height = 800, hasTouch = false, stand = own, clock = false } = {},
+    { width = 1280, height = 800, hasTouch = false, isMobile = false, stand = own, clock = false } = {},
   ): Promise<void> {
     await context?.close()
     context = await browser.newContext({
       viewport: { width, height },
       hasTouch,
+      isMobile,
       /* Each opening gets its own orders: the ones it adds or deletes are not seen by the others. */
       extraHTTPHeaders: { 'x-book': crypto.randomUUID() },
     })
@@ -932,6 +934,146 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       /* Chromium looks at the build with Vue's warnings, WebKit at the production one. */
       expect(noise).toEqual(engine === 'chromium' ? [expect.stringContaining('past the edge')] : [])
       noise.length = 0
+    })
+  })
+
+  describe('the edges of a table wider than its place', () => {
+    /** Which edges are shaded: the right one by the box or, with a pinned column, by its cells. */
+    const shades = () =>
+      scroller().evaluate((element) => {
+        const box = element.parentElement!
+        const opacity = (part: Element | null, pseudo: string) =>
+          part === null ? 0 : Number(getComputedStyle(part, pseudo).opacity)
+        return {
+          left: opacity(box, '::before') > 0.5,
+          right: opacity(box, '::after') > 0.5,
+          column: ['th', 'td'].map((cell) => opacity(box.querySelector(`${cell}[data-pinned=right]`), '::after') > 0.5),
+        }
+      })
+    const NONE = { left: false, right: false, column: [false, false] }
+    const slide = (left: number) => scroller().evaluate((element, x) => element.scrollTo({ left: x }), left)
+    const slid = () => scroller().evaluate((element) => Math.round(element.scrollLeft))
+    const pinned = () => page.locator('tr[data-index="0"] > td[data-pinned=right]').count()
+    const act = (id: number, number = 1) => button(`Кнопка ${number} ${numberOf(id)}`)
+    /** The colour of the page at a point. */
+    const colorAt = async (x: number, y: number) =>
+      (await page.screenshot({ clip: { x, y, width: 1, height: 1 } })).toString('base64')
+
+    test('the shade stands where columns are hidden, and left of the buttons of the row, which stay', async () => {
+      await open('/edge', { width: 390, height: 700 })
+      await row(1).waitFor()
+      await until(shades, { ...NONE, column: [true, true] })
+      const [cell] = await row(1)
+        .locator('td[data-pinned]')
+        .evaluateAll((cells) => cells.slice(-1))
+      expect(cell).toBeDefined()
+      const box = (await act(1).boundingBox())!
+      expect(box.x + box.width).toBeLessThanOrEqual(390)
+      await act(1).click()
+      expect(path()).toBe('/edge')
+      await slide(60)
+      await until(shades, { left: true, right: false, column: [true, true] })
+      expect((await act(1).boundingBox())!.x).toBe(box.x)
+      await slide(9999)
+      await until(shades, { ...NONE, left: true })
+      /* The table fits: neither a shade nor a pinned column. */
+      await page.setViewportSize({ width: 1000, height: 700 })
+      await until(shades, NONE)
+      await until(pinned, 0)
+    })
+
+    test('columns that come later are counted without the table changing its place', async () => {
+      await open('/edge', { width: 620, height: 700 })
+      await row(1).waitFor()
+      await page.waitForTimeout(300)
+      expect([await shades(), await pinned()]).toEqual([NONE, 0])
+      await page.evaluate(() => void (buttons.value = 3))
+      await until(shades, { ...NONE, column: [true, true] })
+    })
+
+    test('buttons that would take too much of a phone scroll away, with a shade at the edge; on a wider table they stay', async () => {
+      await open('/edge?buttons=4', { width: 390, height: 700, hasTouch: true, isMobile: true })
+      await row(1).waitFor()
+      await until(shades, { ...NONE, right: true })
+      expect(await pinned()).toBe(0)
+      await slide(9999)
+      await until(shades, { ...NONE, left: true })
+      await page.setViewportSize({ width: 600, height: 700 })
+      await until(pinned, 1)
+    })
+
+    test('a project that pins columns itself keeps its own', async () => {
+      await open('/edge?own', { width: 390, height: 700 })
+      await row(1).waitFor()
+      await until(pinned, 1)
+      expect(await row(1).locator('td[data-pinned=right]').innerText()).toBe('0.5')
+      await until(shades, { ...NONE, column: [true, true] })
+    })
+
+    test('a pinned cell hides what passes under it and has the colour of its row', async () => {
+      await open('/edge', { width: 390, height: 700 })
+      await row(1).waitFor()
+      await until(pinned, 1)
+      await checkbox('Выбрать строку 2').click()
+      await row(5).hover({ position: { x: 100, y: 10 } })
+      const looks: string[] = []
+      for (const id of [1, 2, 3, 5]) {
+        const { y } = (await row(id).boundingBox())!
+        const color = await colorAt(370, y + 4)
+        expect(await colorAt(130, y + 4), `row ${id}`).toBe(color)
+        looks.push(color)
+      }
+      expect(new Set(looks).size, 'plain, chosen, coloured, hovered as chosen').toBe(3)
+      /* Text of the column under it: nothing of it shows anywhere in the cell. */
+      const cell = (await row(4).locator('td').last().boundingBox())!
+      const ground = () =>
+        page.screenshot({ clip: { x: cell.x + 1, y: cell.y + 2, width: 6, height: cell.height - 4 } })
+      const still = await ground()
+      for (const left of [20, 45, 80]) {
+        await slide(left)
+        await page.waitForTimeout(50)
+        expect((await ground()).equals(still), `scrolled by ${left}`).toBe(true)
+      }
+    })
+
+    test('what the keyboard reaches stands clear of the pinned column and of the shade', async () => {
+      await open('/edge', { width: 390, height: 700 })
+      await row(1).waitFor()
+      await until(pinned, 1)
+      const header = button('Сумма')
+      await checkbox('Выбрать все показанные').focus()
+      /* In sight for the browser, which would leave it there, and under the pinned column. */
+      await slide(110)
+      const under = (await header.boundingBox())!
+      expect(under.x + under.width).toBeLessThan(380)
+      await page.keyboard.press('Tab')
+      await until(() => header.evaluate((element) => element === document.activeElement), true)
+      const edge = (await act(1).locator('xpath=..').boundingBox())!.x
+      const { x, width } = (await header.boundingBox())!
+      expect(x + width).toBeLessThanOrEqual(edge - 16)
+      /* The buttons of the rows are in view already: going through them does not drag the table along. */
+      await slide(10)
+      for (const id of [1, 2, 3]) {
+        await act(id).focus()
+        await page.waitForTimeout(50)
+        expect(await slid(), `button of row ${id}`).toBe(10)
+      }
+    })
+
+    test.each([
+      ['a mouse', 32, false],
+      ['a finger', 40, true],
+    ])('`actionsColumn` under %s: %d px each, a gap between them, all inside the cell', async (_, size, isMobile) => {
+      await open('/edge?buttons=3', { width: 390, height: 700, hasTouch: isMobile, isMobile })
+      await row(1).waitFor()
+      const cell = (await act(1).locator('xpath=..').boundingBox())!
+      const boxes = await Promise.all([1, 2, 3].map(async (number) => (await act(1, number).boundingBox())!))
+      for (const [index, box] of boxes.entries()) {
+        expect([box.width, box.height]).toEqual([size, size])
+        expect(box.x - (index === 0 ? cell.x : boxes[index - 1]!.x + size)).toBeGreaterThanOrEqual(index === 0 ? 8 : 4)
+      }
+      expect(cell.x + cell.width - boxes[2]!.x - size).toBeGreaterThanOrEqual(7.5)
+      expect(cell.height, 'the row is as high as one line of text makes it').toBeLessThanOrEqual(54)
     })
   })
 
