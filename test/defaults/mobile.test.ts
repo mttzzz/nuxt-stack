@@ -350,6 +350,39 @@ describe.each(engines)('$name', ({ launch }) => {
     const style = (target: Locator, name: string) =>
       target.evaluate((element, property) => getComputedStyle(element).getPropertyValue(property), name)
 
+    test('the header of the page gives its place to what is typed, and is back with the keyboard gone', async () => {
+      await open('/low', { viewport: LYING })
+      expect(await heightOf(header())).toBe(44)
+      await field('сообщение').click()
+      await keyboard(SEEN)
+      expect(await header().isVisible()).toBe(false)
+      await inside(field('сообщение'), SEEN)
+
+      /* A button under the finger must not move while the keyboard is on its way out. */
+      await field('сообщение').blur()
+      expect(await header().isVisible()).toBe(false)
+      await keyboard(null)
+      expect(await header().isVisible()).toBe(true)
+    })
+
+    test('the header stays under what is typed into itself, and for the press after it', async () => {
+      await open('/low', { viewport: LYING })
+      await field('поиск').click()
+      await keyboard(SEEN)
+      expect(await header().isVisible()).toBe(true)
+      await field('поиск').blur()
+      expect(await header().isVisible()).toBe(true)
+    })
+
+    test('a list with a search over the page leaves the header, and with it its own place', async () => {
+      await open('/low', { viewport: LYING })
+      await press('Список')
+      /* Not by a click: beside this fake `visualViewport` the list stands anywhere. */
+      await field('в списке').focus()
+      await keyboard(SEEN)
+      expect(await header().isVisible()).toBe(true)
+    })
+
     test('a window: a low head and foot, the line under the title gone while something is typed', async () => {
       await open('/low', { viewport: LYING })
       await openWindow('Окно')

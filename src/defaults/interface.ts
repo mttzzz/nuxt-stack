@@ -76,7 +76,8 @@ const THEME: Theme = {
   popover: { slots: { content: popoverContent } },
   dashboardNavbar: {
     slots: {
-      root: NAVBAR,
+      /* With the keyboard on a low screen the header would be all there is above the field. */
+      root: `${NAVBAR} short:in-data-[nuxt-stack-typing=page]:hidden`,
       /* Up to three lines. The clamp is a plain class, so a project's `line-clamp` replaces it. A title of several elements stays a row, and only
          a bare title or a wrapper's text span wraps: a title of the project's own markup would grow past the header. */
       title: [
