@@ -423,6 +423,17 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(await style(dialog().locator('[data-slot=close]'), 'top')).toBe('12px')
     })
 
+    test.each(['Широкое', 'Во весь рост'])('%s: a window of any width keeps clear of the notch', async (name) => {
+      await open('/low', { viewport: LYING })
+      await safeAreas()
+      await openWindow(name)
+      const { left, right } = await edges(dialog())
+      expect([left, right]).toEqual([62, 844 - 62])
+      await page.setViewportSize({ width: 1180, height: 820 })
+      await page.addStyleTag({ content: ':root { --safe-left: 0px; --safe-right: 0px }' })
+      expect((await edges(dialog())).right - (await edges(dialog())).left).toBe(896)
+    })
+
     test('a tablet on its side is not low: typing leaves the header where it is', async () => {
       const tablet = { width: 1133, height: 744 }
       const area = { top: 0, height: 330 }
