@@ -88,7 +88,8 @@ const attach = () => (period.value ? [{ icon: 'i-lucide-calendar', label: 'Пе�
 </template>
 ```
 
-- `pages`: the pages of the menu, `{ label, to }`. They are offered behind the label above the field; a news entry whose `to` is not on one of them is neither shown nor counted.
+- `pages`: the pages of the menu, `{ label, to }`. They are offered behind the label above the field; a news entry whose `to` is not on one of them is neither shown nor counted. Collected from the items of the menu, they lack a page that has no item there, `/profile`
+  under `/sidebar/person` for one: add it by hand.
 - `attach`: a function, a ref or a list of `{ icon?, label, value }`; up to ten lines go with a new message besides the screen, the theme, the build and the browser. Each has its icon and a cross.
   The lines describe the page on the screen: with another page or «Весь портал» chosen they are neither shown nor sent. On a screen that is no page of the menu and has none before it, «Весь портал»
   stands for the screen.
