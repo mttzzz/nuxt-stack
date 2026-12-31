@@ -115,9 +115,13 @@ export interface Tab {
 export async function openTab(
   browser: Browser,
   { url }: Portal,
-  { session, storage = {} }: { session?: string; storage?: Record<string, string> } = {},
+  {
+    session,
+    storage = {},
+    hasTouch = false,
+  }: { session?: string; storage?: Record<string, string>; hasTouch?: boolean } = {},
 ): Promise<Tab & { context: BrowserContext }> {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch })
   if (session !== undefined) await context.addCookies([{ name: SESSION, value: session, url }])
   const page = await context.newPage()
   await page.addInitScript((entries) => {

@@ -111,7 +111,10 @@ watch(step, (at) => {
    and a password manager fills it in. We read the field before Vue writes its own value into it.
    Only on the first open: during a navigation the previous page is still on screen. */
 if (import.meta.client && useNuxtApp().isHydrating) {
-  email.value = document.querySelector<HTMLInputElement>('input[name="email"]')?.value ?? ''
+  const drawn = document.querySelector<HTMLInputElement>('input[name="email"]')
+  email.value = drawn?.value ?? ''
+  /* The drawn form asks for the focus on every device. A finger's screen gives it back, unless the person has pressed something already. */
+  if (!hasKeys() && email.value === '' && navigator.userActivation?.hasBeenActive === false) drawn?.blur()
 }
 const isStarted = ref(false)
 

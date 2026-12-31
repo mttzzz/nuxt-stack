@@ -477,6 +477,27 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await heading(page, 'Главная').waitFor()
   })
 
+  test("a finger's screen: the drawn field gives the focus back at the start, one that was pressed keeps it", async () => {
+    for (const isPressed of [false, true]) {
+      const { page, holdApp, open: go, started: live } = await tab({ hasTouch: true })
+      /* Playwright runs code as a gesture of the person: here only a press is one. */
+      await page.addInitScript(() => {
+        const userActivation = { hasBeenActive: false }
+        addEventListener('pointerdown', () => (userActivation.hasBeenActive = true), true)
+        Object.defineProperty(navigator, 'userActivation', { value: userActivation })
+      })
+      const app = await holdApp()
+      await go(SIGN_IN)
+      await page.waitForFunction(() => document.activeElement?.getAttribute('name') === 'email')
+      if (isPressed) await field(page).tap()
+      app.release()
+      await live()
+      await page.waitForTimeout(300)
+      const isFocused = await field(page).evaluate((element) => element === document.activeElement)
+      expect(isFocused, isPressed ? 'pressed' : 'not pressed').toBe(isPressed)
+    }
+  })
+
   test('a retried load gets the shell, and its marker does not come back to the address', async () => {
     const { page, open: go, started: live } = await tab()
     await go(`${SIGN_IN}?sdg-retry=entry`)
