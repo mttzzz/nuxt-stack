@@ -1,0 +1,32 @@
+/* A LOW SCREEN, the one place that says what it is. Tailwind reads this file through `ui.css` (package-classes.ts), so `short:`
+   works in the package and in the project alike.
+
+   The themes take these sizes with the modifiers Nuxt UI has on its own (`py-*`, `sm:py-*`): a class of the project replaces them together with
+   those of Nuxt UI, which it would not do with `short:py-*`. */
+
+/* A phone on its side. A tablet on its side is higher. */
+@custom-variant short (@media (max-height: 30rem) and (orientation: landscape));
+
+:root {
+  /* The padding of a window above and below: of its head and foot, and of its body. */
+  --window-bar-y: 1rem;
+  --window-body-y: 1rem;
+  /* Of the header the project has chosen, or lower. */
+  --short-header: min(var(--ui-header-height), 2.75rem);
+
+  @variant sm {
+    --window-body-y: 1.5rem;
+  }
+
+  @variant short {
+    --window-bar-y: 0.375rem;
+    --window-body-y: 0.75rem;
+  }
+}
+
+/* Not on `:root`: the variable would be made of itself. */
+body {
+  @variant short {
+    --ui-header-height: var(--short-header);
+  }
+}

@@ -9,7 +9,8 @@ import type { Nuxt } from 'nuxt/schema'
 
 import { isFields } from '../errors/fields.ts'
 
-const SOURCES = createResolver(import.meta.url).resolve('..')
+const HERE = createResolver(import.meta.url)
+const SOURCES = HERE.resolve('..')
 
 /* `/sidebar/person` draws it, whatever the project has switched on. */
 const PICTURE = createResolver(SOURCES).resolve('avatars/person.vue')
@@ -47,8 +48,10 @@ export function setupPackageClasses(nuxt: Nuxt, without: string[]): void {
       )
     }
     const unused = await unusedFiles(without)
-    /* Only `.vue`: in words from `.ts` Tailwind would find hundreds of extra classes. */
+    /* An import comes before everything else.
+       Only `.vue`: in words from `.ts` Tailwind would find hundreds of extra classes. */
     const sources = [
+      `@import ${JSON.stringify(HERE.resolve('./runtime/screens.css'))};`,
       `@source ${JSON.stringify(`${SOURCES}/**/*.vue`)};`,
       ...Array.from(unused, (file) => `@source not ${JSON.stringify(file)};`),
     ]

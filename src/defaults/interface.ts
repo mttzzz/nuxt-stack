@@ -3,6 +3,7 @@ import type { Nuxt } from 'nuxt/schema'
 
 import { LIST_STATUS } from '../list-status.ts'
 import { setupPackageClasses } from './package-classes.ts'
+import { NAVBAR } from './runtime/visible-area.ts'
 import { addTheme, type Theme } from './ui-theme.ts'
 
 /* In Nuxt UI the select list is as wide as the field, and long names are truncated until they look
@@ -23,11 +24,15 @@ const comboboxTheme: Theme = {
 }
 
 /* A long body pressed the head and the foot of a window down to one line, and a title of two went over their edges. The cross lies over the
-   head: a title right before it keeps clear of it. */
+   head: a title right before it keeps clear of it. On a low screen all of them are lower (runtime/screens.css), and while something is typed
+   there, the line under the title gives its place to the field. */
 const windowSlots = {
-  header: 'shrink-0',
-  footer: 'shrink-0',
+  header: 'shrink-0 py-(--window-bar-y)',
+  body: 'py-(--window-body-y) sm:py-(--window-body-y)',
+  footer: 'shrink-0 py-(--window-bar-y)',
   wrapper: 'has-[+[data-slot=close]]:pe-10 sm:has-[+[data-slot=close]]:pe-8',
+  description: 'short:in-data-[nuxt-stack-typing]:hidden',
+  close: 'top-(--window-bar-y)',
 }
 /* The empty table's cell is as wide as the whole table, and on a phone words centered in it go off the screen edge. `left: 50%` on a sticky
    block is computed from the visible part, the translate brings its center back there, and the negative margin keeps it from hitting the
@@ -71,6 +76,7 @@ const THEME: Theme = {
   popover: { slots: { content: popoverContent } },
   dashboardNavbar: {
     slots: {
+      root: NAVBAR,
       /* Up to three lines. The clamp is a plain class, so a project's `line-clamp` replaces it. A title of several elements stays a row, and only
          a bare title or a wrapper's text span wraps: a title of the project's own markup would grow past the header. */
       title: [

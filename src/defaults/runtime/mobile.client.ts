@@ -1,7 +1,7 @@
 import { defineNuxtPlugin, useHead } from 'nuxt/app'
 import { type ShallowRef, shallowRef } from 'vue'
 
-import { type KeyboardMemory, rememberKeyboard, visibleAreaOf } from './visible-area.ts'
+import { type KeyboardMemory, NAVBAR, rememberKeyboard, visibleAreaOf } from './visible-area.ts'
 
 /* While the person is typing, the shell and the dialogs sit on the visible part of the page: `--view-top` and
    `--view-h` (defaults are in mobile.css). With no field focused we hold nothing, whatever the numbers say:
@@ -84,6 +84,13 @@ function noteHealed(bottom: string): void {
 
 const isInField = (): boolean => document.activeElement?.matches(FIELD) === true
 
+/* Where it is typed, for the styles of a low screen: the header of a page goes away there. Not under what is typed into itself, nor under a
+   window or a popover, which stands at a place of the page. */
+function placeOf(field: Element): 'page' | 'window' | 'navbar' {
+  if (field.closest('[role=dialog]')) return 'window'
+  return field.closest(`.${NAVBAR}`) ? 'navbar' : 'page'
+}
+
 export default defineNuxtPlugin(() => {
   const isPhone = navigator.userAgent.includes('iPhone')
   const scale = isPhone ? keepScale() : undefined
@@ -105,10 +112,15 @@ export default defineNuxtPlugin(() => {
   let settle: ReturnType<typeof setTimeout> | undefined
   /* Given up together with `viewport-fit=cover`, though the bar at the bottom of the screen is where it was. */
   let heldBottom: string | undefined
+  /* Of the field just left too: what moved then would slip out from under the finger. */
+  let place: ReturnType<typeof placeOf> = 'page'
 
   function read(): void {
     const isTyping = isInField() || performance.now() - leftAt < SETTLE_MS
     const area = isTyping ? visibleAreaOf(viewport!, root.clientHeight, isTurned ? keyboards : undefined) : null
+    if (isInField()) place = placeOf(document.activeElement!)
+    if (area) root.dataset['nuxtStackTyping'] = place
+    else delete root.dataset['nuxtStackTyping']
     const styles = area && {
       '--view-top': `${String(area.top)}px`,
       '--view-h': `${String(area.height)}px`,

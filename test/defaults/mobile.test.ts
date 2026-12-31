@@ -335,6 +335,79 @@ describe.each(engines)('$name', ({ launch }) => {
     })
   })
 
+  describe('a phone on its side', () => {
+    const LYING = { width: 844, height: 390 }
+    const SEEN = { top: 0, height: 162 }
+    const dialog = () => page.getByRole('dialog')
+    const heightOf = async (target: Locator) => {
+      const { top, bottom } = await edges(target)
+      return bottom - top
+    }
+    async function openWindow(name: string): Promise<void> {
+      await press(name)
+      await dialog().waitFor()
+    }
+    const style = (target: Locator, name: string) =>
+      target.evaluate((element, property) => getComputedStyle(element).getPropertyValue(property), name)
+
+    test('a window: a low head and foot, the line under the title gone while something is typed', async () => {
+      await open('/low', { viewport: LYING })
+      await openWindow('Окно')
+      const line = dialog().getByText('Строка под заголовком')
+      const slot = (name: string) => dialog().locator(`> [data-slot=${name}]`)
+      const seen = async () => [
+        await style(slot('header'), 'padding-top'),
+        await style(slot('body'), 'padding-top'),
+        await style(slot('footer'), 'padding-bottom'),
+        await style(dialog().locator('[data-slot=close]'), 'top'),
+      ]
+      expect(await seen()).toEqual(['6px', '12px', '6px', '6px'])
+      expect(await line.isVisible()).toBe(true)
+      await page.getByTestId('field').click()
+      await keyboard(SEEN)
+      expect(await line.isVisible()).toBe(false)
+      expect(await header().isVisible()).toBe(true)
+      await inside(dialog().getByRole('button', { name: 'Сохранить' }), SEEN)
+      expect(await heightOf(slot('header'))).toBeLessThanOrEqual(45)
+
+      await keyboard(null)
+      expect(await line.isVisible()).toBe(true)
+      /* A computer, a tablet and a phone held upright have the sizes of Nuxt UI. */
+      await page.setViewportSize({ width: 1180, height: 820 })
+      expect(await seen()).toEqual(['16px', '24px', '16px', '16px'])
+      await page.setViewportSize(PHONE)
+      expect(await seen()).toEqual(['16px', '16px', '16px', '16px'])
+    })
+
+    test('the sizes a project gave a window and a header lower than ours win', async () => {
+      await open('/low', { viewport: LYING })
+      await page.addStyleTag({ content: ':root { --ui-header-height: 2.25rem }' })
+      expect(await heightOf(header())).toBe(36)
+      await openWindow('Своё')
+      const slot = (name: string) => dialog().locator(`> [data-slot=${name}]`)
+      expect(await style(slot('header'), 'padding-top')).toBe('20px')
+      expect(await style(slot('body'), 'padding-top')).toBe('0px')
+      expect(await style(dialog().locator('[data-slot=close]'), 'top')).toBe('12px')
+    })
+
+    test('a tablet on its side is not low: typing leaves the header where it is', async () => {
+      const tablet = { width: 1133, height: 744 }
+      const area = { top: 0, height: 330 }
+      await open('/low', { viewport: tablet })
+      expect(await heightOf(header())).toBe(64)
+      await field('сообщение').click()
+      await keyboard(area)
+      await inside(field('сообщение'), area)
+      expect(await heightOf(header())).toBe(64)
+      await field('сообщение').blur()
+      await keyboard(null)
+      await openWindow('Окно')
+      await page.getByTestId('field').click()
+      await keyboard(area)
+      expect(await dialog().getByText('Строка под заголовком').isVisible()).toBe(true)
+    })
+  })
+
   test('масштаб: iPhone не приближает страницу на поле, у остальных предела нет', async () => {
     const viewport = () => page.locator('meta[name="viewport"]').getAttribute('content')
     await open('/shell')
