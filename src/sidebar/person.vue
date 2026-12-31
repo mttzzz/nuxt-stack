@@ -117,6 +117,7 @@ const tip = computed(() => [isIcon.value ? alone.value : name.value, email.value
           color="neutral"
           :variant="to === undefined ? 'link' : 'ghost'"
           size="md"
+          exact
           active-class="bg-elevated text-highlighted"
           class="min-w-0"
           :class="[

@@ -48,11 +48,18 @@ const isOpen = ref(false)
       v-model:open="isOpen"
       collapsible
       :default-size="18"
-      :ui="{ footer: 'flex-col items-stretch gap-0.5 p-2' }"
+      :ui="{ footer: 'flex-col items-stretch gap-0.5' }"
       data-testid="ours"
     >
       <template #header>
         <UDashboardSidebarCollapse />
+      </template>
+      <template #default="{ collapsed }">
+        <UNavigationMenu
+          orientation="vertical"
+          :collapsed="collapsed"
+          :items="[{ label: 'Заявки', icon: 'i-lucide-check', to: '/person' }]"
+        />
       </template>
       <template #footer="{ collapsed }">
         <!-- As the lines of the chat stand there. -->

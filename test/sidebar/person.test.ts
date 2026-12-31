@@ -55,6 +55,7 @@ describe.each(engines)('$name', ({ launch }) => {
     await page.getByTestId('asked').waitFor({ state: 'attached' })
   }
   const sidebar = (): Locator => page.getByTestId('ours')
+  const entry = (): Locator => sidebar().getByRole('link', { name: 'Заявки' })
   const bar = (): Locator => page.getByTestId('bar')
   const rect = (place: Locator): Promise<DOMRect> =>
     place.evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect)
@@ -79,7 +80,9 @@ describe.each(engines)('$name', ({ launch }) => {
     const link = sidebar().getByRole('link', { name: 'Анна Ким anna@example.com' })
     const line = sidebar().getByTestId('line')
     expect((await rect(link)).width).toBe((await rect(line)).width)
-    expect(await middle(link.locator('[data-slot=root]'))).toBeCloseTo(await middle(line.locator('.iconify, svg')), 0)
+    const picture = await middle(link.locator('[data-slot=root]'))
+    expect(picture).toBeCloseTo(await middle(line.locator('.iconify, svg')), 0)
+    expect(picture).toBeCloseTo(await middle(entry().locator('[data-slot=linkLeadingIcon]')), 0)
     const [name, email] = [await rect(link.getByText('Анна Ким')), await rect(link.getByText('anna@example.com'))]
     expect([email.left, email.top >= name.bottom]).toEqual([name.left, true])
     expect(
@@ -92,10 +95,12 @@ describe.each(engines)('$name', ({ launch }) => {
     const colour = await link.getByText('АК').evaluate((element) => getComputedStyle(element).color)
     expect(colour).toMatch(/^(?:rgb\(255, 255, 255\)|oklch\(1 0 0\))$/u)
 
+    expect(await link.getAttribute('aria-current')).toBeNull()
     await link.click()
     await page.waitForURL('**/person/own')
-    /* The page it leads to is marked as the entries of the menu are. */
-    await until(() => link.evaluate((element) => element.classList.contains('bg-elevated')), true)
+    /* The page it leads to is marked for the eye and for a screen reader, as the entries of the menu are. */
+    await until(() => link.getAttribute('aria-current'), 'page')
+    expect(await link.evaluate((element) => element.classList.contains('bg-elevated'))).toBe(true)
   })
 
   test('collapsed: on the line of the icons, with a tooltip', async () => {
@@ -103,6 +108,7 @@ describe.each(engines)('$name', ({ launch }) => {
     await collapse()
     const link = sidebar().getByRole('link', { name: 'Профиль: Анна Ким' })
     expect(await middle(link)).toBeCloseTo(await middle(sidebar().getByTestId('line')), 0)
+    expect(await middle(link)).toBeCloseTo(await middle(entry().locator('[data-slot=linkLeadingIcon]')), 0)
     await link.hover()
     await page.getByRole('tooltip', { name: /Профиль: Анна Ким\s+anna@example\.com/u }).waitFor()
   })
@@ -140,7 +146,7 @@ describe.each(engines)('$name', ({ launch }) => {
 
   test('without a page of its own «Выйти» stands beside the name, and the name is no button', async () => {
     await open(own())
-    expect(await sidebar().getByRole('link').count()).toBe(0)
+    expect(await sidebar().getByRole('link', { name: 'Анна Ким' }).count()).toBe(0)
     const exit = () => sidebar().getByRole('button', { name: 'Выйти' })
     expect((await rect(exit())).left).toBeGreaterThanOrEqual((await rect(sidebar().getByText('Анна Ким'))).right)
     expect(
