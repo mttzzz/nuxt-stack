@@ -315,6 +315,60 @@ describe.each(engines)('$name', ({ launch }) => {
     await until(async () => (await heightTold()) === upright.height, heightTold)
   })
 
+  describe('a small phone turned while typing: 90 px are left', () => {
+    const LYING = { width: 667, height: 320 }
+    const SEEN = { top: 0, height: 90 }
+    const scrolled = () => page.evaluate(() => scrollY)
+
+    test('the field comes into the visible part once, and what the person scrolls after that is theirs', async () => {
+      await open('/bare', { viewport: { width: 375, height: 640 }, userAgent: IPHONE })
+      await field('код').click()
+      await keyboard({ top: 0, height: 380 })
+      await page.setViewportSize(LYING)
+      await page.addStyleTag({ content: 'main { padding-bottom: 300px !important }' })
+      await keyboard(SEEN)
+      await inside(field('код'), SEEN)
+
+      await page.evaluate(() => scrollTo(0, 0))
+      await keyboard(SEEN)
+      await page.waitForTimeout(600)
+      expect(await scrolled()).toBe(0)
+    })
+
+    test('less than a field is left: its beginning is put at the top', async () => {
+      await open('/bare', { viewport: LYING, userAgent: IPHONE })
+      await page.addStyleTag({ content: 'main { padding-bottom: 300px !important }' })
+      await field('код').click()
+      await keyboard({ top: 0, height: 9 })
+      await until(
+        async () => Math.abs((await edges(field('код'))).top - 8) <= 1,
+        () => edges(field('код')),
+      )
+    })
+
+    test('an iPad is left alone: it tells of less than is seen and scrolls by itself', async () => {
+      await open('/bare', { viewport: { width: 1376, height: 1000 } })
+      await page.addStyleTag({ content: 'main { padding-bottom: 900px !important }' })
+      await field('код').click()
+      const before = await scrolled()
+      await keyboard({ top: 0, height: 100 })
+      await page.waitForTimeout(600)
+      expect(await scrolled()).toBe(before)
+    })
+
+    test('nothing moves when the field is seen', async () => {
+      await open('/bare', { viewport: LYING, userAgent: IPHONE })
+      await page.addStyleTag({ content: 'main { padding-bottom: 300px !important }' })
+      await field('почта').click()
+      const { top } = await edges(field('почта'))
+      await page.evaluate((by) => scrollBy(0, by), top - 20)
+      const before = await scrolled()
+      await keyboard(SEEN)
+      await page.waitForTimeout(600)
+      expect(await scrolled()).toBe(before)
+    })
+  })
+
   describe('iPhone лёжа после поворота: видно 162 px, а телефон говорит о 334', () => {
     const SAID = { top: 68, height: 334 }
     const SEEN = { top: 68, height: 162 }

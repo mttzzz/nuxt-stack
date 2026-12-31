@@ -12,6 +12,8 @@ const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="
 /* The keyboard takes about this long to slide: we re-read the numbers once more, and until then still treat
    the field just left as active — otherwise the submit button slips out from under the finger. */
 const SETTLE_MS = 400
+/* Above a field that is put at the top of what is seen. */
+const FIELD_GAP_PX = 8
 
 /* The height memory survives a restart, but the glitch after a rotation does not: it lasts as long as the session. */
 const KEYBOARDS = 'nuxt-stack:keyboards'
@@ -183,6 +185,26 @@ export default defineNuxtPlugin(() => {
     document.body.style.paddingBottom = `${String(root.clientHeight - height)}px`
     scrollBy({ top: top + box.height / 2 - height / 2, behavior: 'instant' })
   }
+  /* A phone turned with the keyboard open leaves the page where it was, and the field may be under the keys. Not on an iPad:
+     it scrolls to the field itself, and the height it tells of after a turn has the keyboard taken off twice. Asked again only when the keyboard or
+     the field is another: where the person scrolls after that is theirs. */
+  let looked: { field: Element | null; size: string } | undefined
+  function showField(): void {
+    const field = isInField() ? document.activeElement : null
+    const { width, height: whole } = told()
+    const height = Number.parseFloat(root.style.getPropertyValue('--view-h')) || whole
+    const size = `${String(width)} ${String(height)}`
+    if (field === looked?.field && size === looked.size) return
+    looked = { field, size }
+    if (field === null || viewport!.scale !== 1) return
+    const from = viewport!.pageTop - scrollY
+    const { top, bottom } = field.getBoundingClientRect()
+    /* A small phone on its side tells of less than a field: there its beginning is what has to be seen. */
+    const isTaller = bottom - top > height
+    const isSeen = isTaller ? bottom > from && top < from + height : top >= from - 1 && bottom <= from + height + 1
+    const by = isTaller ? top - from - FIELD_GAP_PX : (top + bottom - height) / 2 - from
+    if (!isSeen) scrollBy({ top: by, behavior: 'instant' })
+  }
   function onSettled(): void {
     /* Not on every event: the memory would end up with a height from the middle of closing. */
     if (isPhoneApp && !isTurned && isInField()) {
@@ -196,6 +218,7 @@ export default defineNuxtPlugin(() => {
     if (height !== '' && height !== shownHeight) document.activeElement?.scrollIntoView({ block: 'nearest' })
     shownHeight = height
     if (isTurned) revealField()
+    if (isPhone) showField()
   }
   function onChange(): void {
     read()
