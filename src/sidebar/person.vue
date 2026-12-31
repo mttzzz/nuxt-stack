@@ -154,6 +154,7 @@ const tip = computed(() => [isIcon.value ? alone.value : name.value, email.value
       <div
         v-if="$slots.end && !isIcon"
         class="flex flex-none items-center"
+        :class="isVisit && 'me-1.5'"
         data-person-end
       >
         <slot name="end" />

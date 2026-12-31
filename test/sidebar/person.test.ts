@@ -199,6 +199,8 @@ describe.each(engines)('$name', ({ launch }) => {
     const name = await rect(sidebar().getByRole('link', { name: 'Анна Ким' }))
     const sum = await rect(money())
     expect(sum.width).toBe(width)
+    /* Both end on one line, clear of the ring around the block. */
+    expect(sum.right).toBeCloseTo(back.right, 0)
     expect([sum.left >= name.right, back.top >= sum.bottom, back.top >= name.bottom]).toEqual([true, true, true])
     expect((sum.top + sum.bottom) / 2).toBeCloseTo((name.top + name.bottom) / 2, 0)
   })
