@@ -174,6 +174,8 @@ function stickyIn(box: Element): Finding[] {
   const found: Finding[] = []
   const isPage = box === pageScroller()
   const frame = isPage ? { top: 0 } : box.getBoundingClientRect()
+  const { borderTopWidth, paddingTop } = styleOf(box)
+  const start = frame.top + Number.parseFloat(borderTopWidth) + Number.parseFloat(paddingTop)
   const held: Element[] = []
   for (const element of box.querySelectorAll('*')) {
     const { position, top } = styleOf(element)
@@ -184,7 +186,9 @@ function stickyIn(box: Element): Finding[] {
     if (held.some((other) => other.contains(element))) continue
     held.push(element)
     const gap = own.top - frame.top
-    if (gap <= 3) continue
+    /* One that has not reached its place yet, as in a low window, still moves together with what is above it. */
+    const isStuck = own.top <= start + Number.parseFloat(top) + 2
+    if (gap <= 3 || !isStuck) continue
     const seen = document.elementFromPoint(own.left + own.width / 2, own.top - 2)
     if (!seen || seen === box || !box.contains(seen) || seen.contains(element)) continue
     if (held.some((other) => other.contains(seen)) || !seen.textContent?.trim()) continue

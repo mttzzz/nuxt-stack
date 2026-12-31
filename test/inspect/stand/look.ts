@@ -362,6 +362,11 @@ export const CORRECT: Record<string, string> = {
       <span style="position:absolute;left:19px;top:7px">итог</span>
     </div>
   </main>`,
+  /* A head that has not reached its place yet has the page above it. */
+  '/ok-head-on-its-way': `<main><h1>Смены недели</h1><div style="height:45vh;overflow:auto">
+    ${'<p style="margin:0;height:38px">Пояснение к сменам</p>'.repeat(10)}
+    <table style="width:100%"><thead style="position:sticky;top:0;background:#eef"><tr><th>Салон</th><th>Смена</th></tr></thead>
+    <tbody>${'<tr><td>Гомель, улица Ильича</td><td>весь день</td></tr>'.repeat(60)}</tbody></table></div></main>`,
   '/ok-table': `<main>
     <h1>Клиенты области</h1>
     <div style="overflow-x:auto"><table><tbody><tr>
