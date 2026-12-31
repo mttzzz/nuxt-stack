@@ -282,6 +282,10 @@ keyboard does not cover the field, the header does not slide past the edge, noth
 - **Manifest in `app.head`** applies to all pages. The icon of a page meant for people without an account would open the login instead of that page: remove
   the manifest link from such a page.
 - The icon images are in `public`: if this folder has appeared for the first time, add it to `Dockerfile` and `.dockerignore`; the test stand will not show that it is missing.
+- **`autofocus` on a page, or in a window that opens on a list, raises the keyboard over what the person came for.** Give the focus only where there are keys:
+  `!matchMedia('(pointer: coarse)').matches || matchMedia('(any-pointer: fine)').matches`; the package's own sign-in, filters and archive do. A window opened for its one field keeps it.
+- **After a turn an app on an iPhone reports too little under the keyboard** until it is started anew. The package puts its own number over `visualViewport.height` for as long as the
+  phone's is wrong: popovers, lists and your own code that reads it stand above the keys.
 - **Height «down to the bottom of the window» set by script** (`innerHeight - rect.top`) knows nothing about the bar at the bottom or the keyboard. Measure to the bottom of the panel:
   `closest('[id^="dashboard-panel-"]')`.
 - **Hidden past the edge with `translateX(100%)`**, an element with a `--safe-right` offset is visible in the notch strip: shift it by `calc(100% + var(--safe-right))`.

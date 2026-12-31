@@ -1,7 +1,7 @@
 import { defineNuxtPlugin, useHead } from 'nuxt/app'
 import { type ShallowRef, shallowRef } from 'vue'
 
-import { type KeyboardMemory, NAVBAR, rememberKeyboard, visibleAreaOf } from './visible-area.ts'
+import { type KeyboardMemory, NAVBAR, rememberKeyboard, type SeenViewport, visibleAreaOf } from './visible-area.ts'
 
 /* While the person is typing, the shell and the dialogs sit on the visible part of the page: `--view-top` and
    `--view-h` (defaults are in mobile.css). With no field focused we hold nothing, whatever the numbers say:
@@ -115,9 +115,26 @@ export default defineNuxtPlugin(() => {
   /* Of the field just left too: what moved then would slip out from under the finger. */
   let place: ReturnType<typeof placeOf> = 'page'
 
+  /* Reka places a popover and a list by `visualViewport.height` and has no other place to be told it: after a turn, when the phone's number is
+     wrong, they would open under the keys. For as long as it is, the number there is ours. Only a turned app of an iPhone comes here. */
+  let toldOthers: number | undefined
+  /** What the phone itself says, whatever `tellOthers` has put over it. */
+  function told(): SeenViewport {
+    const height: number =
+      toldOthers === undefined ? viewport!.height : Reflect.get(Object.getPrototypeOf(viewport), 'height', viewport)
+    return { width: viewport!.width, offsetTop: viewport!.offsetTop, scale: viewport!.scale, height }
+  }
+  function tellOthers(height: number | undefined): void {
+    if (height === toldOthers) return
+    toldOthers = height
+    if (height === undefined) Reflect.deleteProperty(viewport!, 'height')
+    else Object.defineProperty(viewport!, 'height', { value: height, configurable: true })
+    viewport!.dispatchEvent(new Event('resize'))
+  }
+
   function read(): void {
     const isTyping = isInField() || performance.now() - leftAt < SETTLE_MS
-    const area = isTyping ? visibleAreaOf(viewport!, root.clientHeight, isTurned ? keyboards : undefined) : null
+    const area = isTyping ? visibleAreaOf(told(), root.clientHeight, isTurned ? keyboards : undefined) : null
     if (isInField()) place = placeOf(document.activeElement!)
     if (area) root.dataset['nuxtStackTyping'] = place
     else delete root.dataset['nuxtStackTyping']
@@ -132,6 +149,7 @@ export default defineNuxtPlugin(() => {
       else root.style.removeProperty(name)
     }
     if (!styles && heldBottom !== undefined) root.style.setProperty('--safe-bottom', heldBottom)
+    if (isTurned) tellOthers(area && told().height - area.height > 1 ? area.height : undefined)
   }
   function healStatusBar(): void {
     if (!isPhoneApp || !scale || !COVER.test(scale.value) || !hasLostStatusBar()) return
@@ -151,7 +169,7 @@ export default defineNuxtPlugin(() => {
     const field = document.activeElement
     const height = Number.parseFloat(root.style.getPropertyValue('--view-h'))
     /* If the phone reported the correct height, then it has also shifted the page to the field itself. */
-    const isWrong = viewport!.height - height > 1
+    const isWrong = told().height - height > 1
     if (!isInField() || field === null || !isWrong) {
       revealed = null
       document.body.style.paddingBottom = ''
@@ -168,7 +186,7 @@ export default defineNuxtPlugin(() => {
   function onSettled(): void {
     /* Not on every event: the memory would end up with a height from the middle of closing. */
     if (isPhoneApp && !isTurned && isInField()) {
-      const known = rememberKeyboard(keyboards, viewport!, root.clientHeight)
+      const known = rememberKeyboard(keyboards, told(), root.clientHeight)
       if (known !== keyboards) save(() => localStorage, KEYBOARDS, JSON.stringify(known))
       keyboards = known
     }

@@ -64,13 +64,28 @@ describe.each(engines)('$name', ({ launch }) => {
         /* A change of the window's size changes these too, and a phone has five fingers. */
         if (size) for (const [side, px] of Object.entries(size)) Object.defineProperty(screen, side, { value: px })
         Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 })
-        const viewport = Object.assign(new EventTarget(), {
-          width: innerWidth,
-          height: innerHeight,
-          offsetTop: 0,
-          scale: 1,
-        })
-        Object.defineProperty(viewport, 'pageTop', { get: () => scrollY + viewport.offsetTop })
+        /* As in a browser, its numbers are the prototype's. */
+        const numbers = { width: innerWidth, height: innerHeight, offsetTop: 0, scale: 1 }
+        class Fake extends EventTarget {
+          numbers = numbers
+          offsetLeft = 0
+          get width() {
+            return numbers.width
+          }
+          get height() {
+            return numbers.height
+          }
+          get offsetTop() {
+            return numbers.offsetTop
+          }
+          get scale() {
+            return numbers.scale
+          }
+          get pageTop() {
+            return scrollY + numbers.offsetTop
+          }
+        }
+        const viewport = new Fake()
         Object.defineProperty(globalThis, 'visualViewport', { value: viewport, configurable: true })
         const real = globalThis.matchMedia.bind(globalThis)
         globalThis.matchMedia = (query) => real(installed && query === '(display-mode: standalone)' ? 'all' : query)
@@ -83,7 +98,7 @@ describe.each(engines)('$name', ({ launch }) => {
   /* `null`: the keyboard is closed. */
   const keyboard = (area: Area | null): Promise<void> =>
     page.evaluate((next) => {
-      Object.assign(visualViewport!, {
+      Object.assign(Reflect.get(visualViewport!, 'numbers'), {
         width: innerWidth,
         offsetTop: next?.top ?? 0,
         height: next?.height ?? innerHeight,
@@ -271,6 +286,33 @@ describe.each(engines)('$name', ({ launch }) => {
     /* The phone reports only the bar above the keys as covered. */
     await keyboard({ top: 68, height: 744 })
     await inside(field('сообщение'), { top: 68, height: 443 })
+  })
+
+  test('a turned app: a popover opens above the keys the phone does not tell of, and the number is its own again afterwards', async () => {
+    const upright = { width: 402, height: 812 }
+    await open('/field-popover', { viewport: upright, screen: { width: 402, height: 874 }, userAgent: IPHONE }, true)
+    const heightTold = () => page.evaluate(() => visualViewport!.height)
+    await press('Добавить')
+    await field('название').waitFor()
+    await keyboard({ top: 0, height: 443 })
+    await inside(page.getByRole('dialog'), { top: 0, height: 443 })
+    await page.waitForTimeout(500)
+    await page.keyboard.press('Escape')
+    await keyboard(null)
+
+    await page.setViewportSize({ width: 874, height: 402 })
+    await turned()
+    await page.setViewportSize(upright)
+    await keyboard(null)
+    await press('Добавить')
+    await field('название').waitFor()
+    await keyboard({ top: 0, height: 744 })
+    await inside(page.getByRole('dialog'), { top: 0, height: 443 })
+    expect(await heightTold()).toBe(443)
+
+    await page.keyboard.press('Escape')
+    await keyboard(null)
+    await until(async () => (await heightTold()) === upright.height, heightTold)
   })
 
   describe('iPhone лёжа после поворота: видно 162 px, а телефон говорит о 334', () => {
