@@ -137,12 +137,22 @@ const THEME: Theme = {
   /* With the package's `/sidebar/top` collapsed inside, the header is a column: taller than its fixed height, and without the side padding,
      which leaves less than a button of 4rem. Other headers stay as they are. Collapsed, the padding of the body and the footer is Nuxt UI's own,
      whatever the project gave the open sidebar: with more of it, often on a wide screen only, the mark of the open page is narrower than its
-     icon. `!`: a padding by the width of the window comes later in the styles. */
+     icon. `!`: a padding by the width of the window comes later in the styles.
+     In the drawer of a low screen the foot goes along with the menu, only the head stays: pinned, the two leave room for five entries. */
   dashboardSidebar: {
     slots: {
+      content: 'short:overflow-y-auto short:scroll-pt-(--ui-header-height)',
       header: 'has-data-[nuxt-stack-sidebar-top=collapsed]:h-auto has-data-[nuxt-stack-sidebar-top=collapsed]:px-0',
       body: 'in-data-[collapsed=true]:px-4!',
       footer: 'in-data-[collapsed=true]:px-4! in-data-[collapsed=true]:justify-center',
+    },
+    variants: {
+      menu: {
+        true: {
+          header: 'short:sticky short:top-0 short:z-1 short:bg-inherit',
+          body: 'short:flex-none short:overflow-visible',
+        },
+      },
     },
   },
   /* Collapsed, everything stands in the middle of the sidebar. Nuxt UI puts the icons at the left edge of their boxes, which is the middle

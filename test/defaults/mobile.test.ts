@@ -434,6 +434,28 @@ describe.each(engines)('$name', ({ launch }) => {
       expect((await edges(dialog())).right - (await edges(dialog())).left).toBe(896)
     })
 
+    test('the menu scrolls whole under its head, the foot at the end of it', async () => {
+      await open('/low', { viewport: LYING })
+      await page.getByRole('button', { name: 'Open sidebar' }).click()
+      const foot = dialog().getByRole('button', { name: 'Низ меню' })
+      await foot.waitFor()
+      await dialog().evaluate((element) => Promise.all(element.getAnimations().map(({ finished }) => finished)))
+      expect((await edges(foot)).top).toBeGreaterThan(LYING.height)
+      await foot.scrollIntoViewIfNeeded()
+      await inside(foot, { top: 0, height: LYING.height })
+      const head = dialog().locator('> [data-slot=header]')
+      expect(await edges(head)).toMatchObject({ top: 0 })
+      /* What goes by under the head is not seen through it. */
+      expect(await style(head, 'background-color')).toBe(await style(dialog(), 'background-color'))
+      expect(await style(head, 'background-color')).not.toContain('(0, 0, 0, 0)')
+
+      /* On a tablet the foot is always there. */
+      await page.setViewportSize({ width: 744, height: 460 })
+      await page.setViewportSize({ width: 744, height: 760 })
+      await dialog().evaluate((element) => element.scrollTo(0, 0))
+      await inside(foot, { top: 700, height: 60 })
+    })
+
     test('a tablet on its side is not low: typing leaves the header where it is', async () => {
       const tablet = { width: 1133, height: 744 }
       const area = { top: 0, height: 330 }
