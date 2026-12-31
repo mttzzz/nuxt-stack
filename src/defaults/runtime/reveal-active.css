@@ -1,3 +1,26 @@
+/* A row of tabs that goes on past its edge fades there: `reveal-active.client.ts` says at which edges. Not a scroll-driven animation: a row that
+   fits again, on a turned phone, would keep the fade it had. */
+.nuxt-stack-tabs:is([data-more-left], [data-more-right]) {
+  --fade-start: 0px;
+  --fade-end: 0px;
+
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--fade-start),
+    #000 calc(100% - var(--fade-end)),
+    transparent
+  );
+}
+
+.nuxt-stack-tabs[data-more-left] {
+  --fade-start: 2rem;
+}
+
+.nuxt-stack-tabs[data-more-right] {
+  --fade-end: 2rem;
+}
+
 /* Only the name matters: the theme starts it on the active tab or step, and `reveal-active.client.ts` listens. */
 @keyframes nuxt-stack-active {
   from {
