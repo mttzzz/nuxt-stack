@@ -208,6 +208,63 @@ describe.each(engines)('$name', ({ launch }) => {
     expect((sum.top + sum.bottom) / 2).toBeCloseTo((name.top + name.bottom) / 2, 0)
   })
 
+  test.each<[string, object]>([
+    ['his own', own()],
+    ['on a visit', VISIT],
+  ])('with something at its end the line is one plate under the mouse, %s', async (_name, session) => {
+    await open(session, { page: '', end: '' })
+    const row = sidebar().locator('[data-person-row]')
+    const link = sidebar().getByRole('link', { name: 'Анна Ким' })
+    const money = sidebar().getByTestId('money')
+    const grounds = async () => {
+      const [line, alone, sum] = await Promise.all(
+        [row, link, money].map((place) => place.evaluate((element) => getComputedStyle(element).backgroundColor)),
+      )
+      const isClear = (colour?: string) => colour === 'rgba(0, 0, 0, 0)'
+      return { line: !isClear(line), own: !isClear(alone), sum: !isClear(sum) }
+    }
+    await until(grounds, { line: false, own: false, sum: false })
+    await link.hover()
+    await until(grounds, { line: true, own: false, sum: false })
+    const [line, sum] = [await rect(row), await rect(money)]
+    expect(line.left).toBe((await rect(link)).left)
+    /* Something of the plate is left around the sum, so the portal needs no margin of its own. */
+    expect(line.right - sum.right).toBeGreaterThanOrEqual(4)
+    expect([line.top < sum.top, line.bottom > sum.bottom]).toEqual([true, true])
+    /* The sum is a press of its own, and says so alone. */
+    await money.hover()
+    await until(grounds, { line: false, own: false, sum: true })
+    await link.click()
+    await page.waitForURL('**/person/own')
+    await page.mouse.move(700, 400)
+    await until(grounds, { line: true, own: false, sum: false })
+  })
+
+  test('the plate of a visit keeps clear of the ring, and the picture stays under the icons', async () => {
+    await open(VISIT, { page: '' })
+    const block = await rect(sidebar().locator('[data-nuxt-stack-person]'))
+    const row = sidebar().locator('[data-person-row]')
+    const plate = await rect(row)
+    expect([plate.left - block.left, block.right - plate.right]).toEqual([2, 2])
+    const link = sidebar().getByRole('link', { name: 'Анна Ким' })
+    expect(await middle(link.locator('[data-slot=root]'))).toBeCloseTo(
+      await middle(sidebar().getByTestId('line').locator('.iconify, svg')),
+      0,
+    )
+    const ground = (place: Locator) => place.evaluate((element) => getComputedStyle(element).backgroundColor)
+    expect(await ground(row)).toBe('rgba(0, 0, 0, 0)')
+    await link.hover()
+    await until(async () => (await ground(row)) !== 'rgba(0, 0, 0, 0)', true)
+    expect(await ground(link)).toBe('rgba(0, 0, 0, 0)')
+
+    await collapse()
+    const [ring, picture] = [
+      await rect(sidebar().locator('[data-nuxt-stack-person]')),
+      await rect(sidebar().locator('[data-person]')),
+    ]
+    expect([picture.left > ring.left, picture.right < ring.right]).toEqual([true, true])
+  })
+
   test('an «enter as» visit: whose eyes these are and the way back, whatever the shape, and nobody signs the person out', async () => {
     await open(VISIT)
     const block = sidebar().getByRole('group', { name: 'Вы смотрите как Анна Ким' })

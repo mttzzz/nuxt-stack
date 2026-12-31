@@ -1,5 +1,15 @@
 # Changes
 
+## 3.35.1
+
+Роботу: можно
+
+- **`/sidebar/person` with something in `#end` is one plate under the mouse** and on the page it leads to: the ground of the link ended where the slot began, two plates of different height side by side. What stands in the slot lights by itself; it needs no margin, the line keeps 4 px at its end. On a visit the plate is amber and stays inside the ring of the block, collapsed too.
+- `/sidebar/person` says `aria-current="page"` on the page it leads to: the mark was one for the eye alone. The recipe in `docs/interface.md` no longer gives the footer `p-2`: beside a body with Nuxt UI's own padding the picture stood 8 px left of the icons. If you took it from there, give the footer the padding of your body.
+- **An «enter as» visit always has a way out.** When the administrator had signed out on another device meanwhile, Better Auth answered the way back with a 500 for ever. With `portal()` such a visit now ends with a 401, and `/sidebar/person` reads the session again, so that `ended` of `watchSession` leads to the sign-in page. A workaround of your own may go. Without `portal()`: `endLostVisit` in `hooks.before` (`docs/sign-in.md`).
+- `/sidebar/person`: an e-mail that is the name in other letters («Anna@…» and «anna@…») is no longer said twice.
+- `authCall` of `/sign-in` no longer brings the state of the sign-in form into the file that calls it, about 1 KB of a first screen.
+
 ## 3.35.0
 
 Роботу: можно

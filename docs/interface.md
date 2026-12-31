@@ -141,7 +141,8 @@ async function returnToSelf() {
 - **Without a page of the person's own** leave `to` out and give `exit`, of the same kind as `back`: «Выйти» stands beside the name. With `to` it is not shown.
   Where the right to that page can be taken away, give both: `:to="can('viewProfile') ? '/profile' : undefined"` and `:exit`, or such a person cannot sign out.
 - **`bar`** is for a header: the picture alone, 40 px, the name and the e-mail in a tooltip. A portal with a top bar on phones puts the line into both places.
-- **`#end`** is a place at the right end of the line, beside the link: a balance, a press of its own. The words give way to it. It is not drawn while collapsed or in a header; on a visit it is.
+- **`#end`** is a place at the right end of the line, beside the link: a balance, a press of its own. The words give way to it. Under the mouse and on its own
+  page the line is one plate with it; what you put there lights by itself, so take a `ghost` button and no margin. It is not drawn while collapsed or in a header; on a visit it is.
 - A test finds the link by the name and the e-mail together: `getByRole('link', { name: 'Anna Kim' })` without `exact`.
 - **The footer has the padding of the body above it**, or the picture stands beside the line of the icons: of itself both have the same. Where you gave the body `p-2`, give the footer `p-2` too.
 - The page `to` leads to is marked as an entry of the menu is, for a screen reader too.
