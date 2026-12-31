@@ -121,8 +121,9 @@ const tip = computed(() => [isIcon.value ? alone.value : name.value, email.value
           size="md"
           exact
           active-class="bg-elevated text-highlighted"
-          class="min-w-0"
+          class="min-w-0 pointer-coarse:min-h-(--press)"
           :class="[
+            isIcon && 'justify-center pointer-coarse:min-w-(--press)',
             isIcon ? (bar ? 'rounded-full p-1.5' : 'p-1') : 'flex-1 justify-start gap-2 py-1 ps-1 pe-2.5',
             to === undefined && 'cursor-default text-default hover:text-default',
           ]"
@@ -176,7 +177,7 @@ const tip = computed(() => [isIcon.value ? alone.value : name.value, email.value
         :variant="isIcon || !isVisit ? 'ghost' : 'outline'"
         size="sm"
         :square="isIcon || !isVisit"
-        class="shrink-0 justify-center"
+        class="shrink-0 justify-center pointer-coarse:min-h-(--press) pointer-coarse:min-w-(--press)"
         :class="[isVisit && !isIcon && 'mx-1.5 mt-0.5 mb-1.5', bar && 'min-h-10 min-w-10']"
         loading-auto
         data-person-leave

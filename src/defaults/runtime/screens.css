@@ -1,4 +1,4 @@
-/* A LOW SCREEN, the one place that says what it is. Tailwind reads this file through `ui.css` (package-classes.ts), so `short:`
+/* A LOW SCREEN AND A FINGER, the one place that says what they are. Tailwind reads this file through `ui.css` (package-classes.ts), so `short:`
    works in the package and in the project alike.
 
    The themes take these sizes with the modifiers Nuxt UI has on its own (`py-*`, `sm:py-*`): a class of the project replaces them together with
@@ -8,6 +8,9 @@
 @custom-variant short (@media (max-height: 30rem) and (orientation: landscape));
 
 :root {
+  /* What a finger needs to press. `[--press:0px]` on a container gives the sizes of a mouse back. A laptop whose screen can be touched too
+     has a mouse in the first place and keeps them. */
+  --press: 0px;
   /* The padding of a window above and below: of its head and foot, and of its body. */
   --window-bar-y: 1rem;
   --window-body-y: 1rem;
@@ -16,6 +19,10 @@
 
   @variant sm {
     --window-body-y: 1.5rem;
+  }
+
+  @variant pointer-coarse {
+    --press: 2.5rem;
   }
 
   @variant short {

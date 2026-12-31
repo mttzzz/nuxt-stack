@@ -289,10 +289,11 @@ onBeforeUnmount(() => {
           :loading="card.isLoading"
           :icon="SparklesIcon"
           size="md"
-          class="relative text-muted hover:text-default aria-expanded:bg-elevated aria-expanded:text-default"
+          class="relative text-muted hover:text-default aria-expanded:bg-elevated aria-expanded:text-default pointer-coarse:min-h-(--press)"
           :class="[
             isIcon ? 'justify-center' : 'justify-start',
-            bar && 'pointer-coarse:min-h-10 pointer-coarse:min-w-10',
+            bar && 'pointer-coarse:min-w-(--press)',
+            collapsed && 'pointer-coarse:after:absolute pointer-coarse:after:inset-y-0 pointer-coarse:after:-inset-x-1',
           ]"
           :square="isIcon"
           :aria-label="unseen ? 'Что нового: есть непрочитанное' : 'Что нового'"
@@ -355,10 +356,11 @@ onBeforeUnmount(() => {
           ref="say"
           :icon="isIcon && said !== undefined ? undefined : SayIcon"
           size="md"
-          class="relative text-muted hover:text-default"
+          class="relative text-muted hover:text-default pointer-coarse:min-h-(--press)"
           :class="[
             isIcon ? 'justify-center' : 'justify-start',
-            bar && 'pointer-coarse:min-h-10 pointer-coarse:min-w-10',
+            bar && 'pointer-coarse:min-w-(--press)',
+            collapsed && 'pointer-coarse:after:absolute pointer-coarse:after:inset-y-0 pointer-coarse:after:-inset-x-1',
           ]"
           :square="isIcon"
           :loading="panel.isLoading"

@@ -353,7 +353,7 @@ const corner = computed(() => {
       label="Выйти"
       loading-auto
       :ui="{ label: hasLongWord ? '@max-[399px]:sr-only' : '@max-[339px]:sr-only' }"
-      class="absolute top-0 right-0 max-sm:min-h-10 pointer-coarse:min-h-10"
+      class="absolute top-0 right-0 justify-center max-sm:min-h-10 max-sm:min-w-10 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
       @click="() => exit?.()"
     />
     <PictureChange

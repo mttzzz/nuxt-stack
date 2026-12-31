@@ -67,6 +67,7 @@ onBeforeUnmount(() => {
     >
       <UDashboardSidebarCollapse
         :aria-label="words"
+        class="justify-center pointer-coarse:min-h-(--press) pointer-coarse:min-w-(--press)"
         :class="collapsed && 'row-start-1 self-center'"
       />
     </UTooltip>

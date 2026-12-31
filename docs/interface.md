@@ -292,14 +292,19 @@ keyboard does not cover the field, the header does not slide past the edge, noth
   before `ResizeObserver` fires: while the sizes differ from the ones the observer saw, do not count it as leaving the bottom.
 - **A phone in landscape is wider than 768 px**, so `max-width: 767px` gives it the desktop layout, while about 160 px remain with the keyboard up. Choose a full-screen window
   by `(max-width: 767px), (pointer: coarse) and (max-height: 500px)`.
+- **`short:` is a phone held sideways**, a Tailwind variant of the package: `(max-height: 30rem) and (orientation: landscape)`. A tablet on its
+  side is higher, and the keyboard of an upright phone does not turn it on. Remove a `@custom-variant short` of your own. There by themselves:
+  - `--ui-header-height` is 2.75rem at most: the header of a page, of the menu and of a window. Set it on an element inside `body` for another.
+  - The head, the foot and the body of a window have less padding (`--window-bar-y`, `--window-body-y`). A `p-*` or `py-*` of your own wins as before.
+  - While something is typed on the page, `UDashboardNavbar` is not drawn and comes back with the keyboard gone. It stays while the field is in the
+    navbar itself, in a window or in a popover. `:ui="{ root: 'short:in-data-[nuxt-stack-typing=page]:flex' }"` keeps it. In a window the
+    description goes the same way, so what must be read while typing belongs into the body.
+  - The menu in the drawer scrolls whole, its footer at the end; only its header stays.
+- **A window is never under the notch**, whatever `max-w-*` you gave it: the package sets its width. A `w-*` of your own must leave
+  `max(1rem, var(--safe-left), var(--safe-right))` on both sides.
 - **A phone held sideways leaves the body of a panel a few lines** under a navbar and two toolbars. The package does not move them: as a default
   it would put what stands at the foot of a body below the screen (the field of a chat, the line under `DataTable`), and the `#footer` of a
   panel too. A panel whose body is one list with nothing under it may let its header scroll away:
-
-  ```css
-  /* app/assets/css/main.css. Landscape only: the keyboard of an upright phone must not turn it on, or the field being typed in moves. */
-  @custom-variant short (@media (max-height: 30rem) and (orientation: landscape));
-  ```
 
   ```vue
   <UDashboardPanel :ui="{ root: 'short:overflow-y-auto', body: 'p-0 sm:p-0 overflow-hidden short:relative short:flex-none short:h-full' }">
@@ -308,6 +313,13 @@ keyboard does not cover the field, the header does not slide past the edge, noth
   A swipe over the list scrolls the list first: the header leaves at the end of it, or when the swipe starts on a toolbar. Without `relative`
   words for a screen reader deep in the list make the panel longer. In `app.config.ts` only if every panel of the portal is such.
 
+- **A finger presses 40 px.** Where it is the first pointer (`pointer: coarse`; a laptop with a touch screen has a mouse there and does not change),
+  the entries of menus and of lists (`UNavigationMenu`, `USelect`, `USelectMenu`, `UInputMenu`, `UListbox`, `UDropdownMenu`, `UContextMenu`,
+  `UCommandPalette`) are as high as that. `UButton`s in `UDashboardNavbar`, `UDashboardToolbar` and the foot of a window, tabs, the cross of a window
+  and the button of the menu look as before and take a press around them. In a toolbar and a foot a button gains 4 px up and down at most, so leave
+  8 px between two rows of them; other buttons of a page are yours: `pointer-coarse:min-h-10`.
+  - A `py-*` of your own in `:ui` wins. `[--press:0px]` on a container gives the sizes of a mouse back.
+  - A list with `virtualize` keeps its rows: their heights are assigned.
 - **Lists and panels on Reka** (`UPopover`, `USelectMenu`) measure space by `visualViewport`, and a rotated iPhone reports there as covered only the
   one strip above the keys: `--reka-*-available-height` is larger than the real one. A field inside such a panel is more reliable in a modal.
 - A popover with a search on a phone held sideways gets a list of a few pixels, or hides its own field under the keyboard. Below 500 px of height give it
