@@ -319,11 +319,13 @@ keyboard does not cover the field, the header does not slide past the edge, noth
 
 - **A finger presses 40 px.** Where it is the first pointer (`pointer: coarse`; a laptop with a touch screen has a mouse there and does not change),
   the entries of menus and of lists (`UNavigationMenu`, `USelect`, `USelectMenu`, `UInputMenu`, `UListbox`, `UDropdownMenu`, `UContextMenu`,
-  `UCommandPalette`) are as high as that. `UButton`s in `UDashboardNavbar`, `UDashboardToolbar` and the foot of a window, tabs, the cross of a window
-  and the button of the menu look as before and take a press around them. In a toolbar and a foot a button gains 4 px up and down at most, so leave
+  `UCommandPalette`) are as high as that. `UButton`s in `UDashboardNavbar`, `UDashboardToolbar` and the foot of a window, tabs, switches, the cross of a
+  window and the button of the menu look as before and take a press around them. In a toolbar and a foot a button gains 4 px up and down at most, so leave
   8 px between two rows of them; other buttons of a page are yours: `pointer-coarse:min-h-10`.
   - A `py-*` of your own in `:ui` wins. `[--press:0px]` on a container gives the sizes of a mouse back.
   - A list with `virtualize` keeps its rows: their heights are assigned.
+  - Chromium gives a finger's press on plain text to the nearest button around it: a line of a cell that has nothing to press may open the menu of the
+    row below. Leave some 10 px between such a line and somebody else's button, or make the line a press of its own.
 - **Lists and panels on Reka** (`UPopover`, `USelectMenu`) measure space by `visualViewport`, and a rotated iPhone reports there as covered only the
   one strip above the keys: `--reka-*-available-height` is larger than the real one. A field inside such a panel is more reliable in a modal.
 - A popover with a search on a phone held sideways gets a list of a few pixels, or hides its own field under the keyboard. Below 500 px of height give it

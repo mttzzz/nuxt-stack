@@ -117,6 +117,17 @@ const isOpen = ref(false)
           class="flex-none"
           data-testid="list-own"
         />
+        <div
+          class="flex flex-col gap-3 p-3"
+          data-testid="switches"
+        >
+          <USwitch
+            v-for="size in SIZES"
+            :key="size"
+            :size="size"
+            :aria-label="`Уведомлять ${size}`"
+          />
+        </div>
         <USelect
           :items="FRUIT"
           aria-label="Простой"

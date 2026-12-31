@@ -198,6 +198,10 @@ const THEME: Theme = {
   select: { slots: selectSlots('select'), variants: roomyItems },
   dropdownMenu: { variants: roomyItems },
   contextMenu: { variants: roomyItems },
+  /* Lies in the settings row by row, 20 px high, and its label is not always beside it. */
+  switch: {
+    slots: { base: `relative pointer-coarse:after:absolute pointer-coarse:after:inset-[min(0px,${GROWN})]` },
+  },
   listbox: { variants: { ...roomyItems, virtualize: { true: { content: NOT_ROOMY } } } },
   commandPalette: { variants: { ...roomyItems, virtualize: { true: { viewport: NOT_ROOMY } } } },
   selectMenu: comboboxTheme,

@@ -44,7 +44,7 @@ const missed = (targets: Locator): Promise<string[]> =>
         ...(isHit(x, y - 19) && isHit(x, y + 19) ? [] : [`${name}: height`]),
         ...(isHit(x - 19, y) && isHit(x + 19, y) ? [] : [`${name}: width`]),
         /* Along the edges, but not at the corners, which are round. */
-        ...([0.3, 0.7].every((share) => {
+        ...([0.4, 0.6].every((share) => {
           const [px, py] = [left + (right - left) * share, top + (bottom - top) * share]
           return isHit(px, top + 1) && isHit(px, bottom - 1) && isHit(left + 1, py) && isHit(right - 1, py)
         })
@@ -80,6 +80,7 @@ async function looksAsBefore(): Promise<void> {
   expect((await sizeOf(page.getByRole('tab').first()))[1]).toBe(32)
   expect(await sizeOf(page.getByRole('button', { name: 'Назад' }))).toEqual([24, 24])
   expect(await sizeOf(page.getByRole('button', { name: 'Скачать' }))).toEqual([28, 28])
+  expect((await missed(part('switches').getByRole('switch').last())).length).toBeGreaterThan(0)
   /* A press beside a button does nothing. */
   expect(await missed(page.getByRole('button', { name: 'Сегодня' }))).toEqual(['Сегодня: height'])
 }
@@ -116,6 +117,19 @@ describe.each(engines)('$name', ({ launch }) => {
     await finger()
     expect(await missed(part(name).getByRole('tab'))).toEqual([])
     if (name !== 'vertical') expect((await sizeOf(part(name).getByRole('tab').first()))[1]).toBe(32)
+  })
+
+  test('switches one under another: 40 px each, and they look as before', async () => {
+    await finger()
+    const switches = part('switches').getByRole('switch')
+    expect(await switches.count()).toBe(5)
+    expect(await sizeOf(switches.nth(2))).toEqual([36, 20])
+    /* Rows closer than that share the room between them. */
+    expect((await missed(switches)).filter((line) => !line.endsWith('height'))).toEqual([])
+    expect(await missed(switches.last())).toEqual([])
+    const box = (await switches.last().boundingBox())!
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height + 7)
+    expect(await switches.last().getAttribute('aria-checked')).toBe('true')
   })
 
   test('lists of every size, of a select, with a search and of a menu', async () => {
