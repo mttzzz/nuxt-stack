@@ -557,6 +557,10 @@ job of a group run at a time in all pods, the group being named when sending: `j
 behind long work gets a queue of its own. A repeat that will not help (access revoked, the record gone) is `throw new FinalJobError('why')`: the job fails at
 once.
 
+**Leave `pollingIntervalSeconds` at its 5 s** unless somebody waits: `jobs.send` wakes the consumers of its own process at once. The interval matters only
+for what no `send` of this process has announced: a job sent by another pod, inside a transaction (`db`) or with `startAfter`, and a repeat. Every
+consumer asks the shared database that often, day and night: fifty queues at 0.5 s are a hundred queries a second from each pod.
+
 **One event per failed job**, within 15 seconds. Copies of failed jobs are collected by the service queue `<bus name>.lost`, and
 the package reads it and reports by the recorded outcome: attempts exhausted, body does not match the schema, or «задача потеряна» — the handler did not finish within
 `expireInSeconds`, the pod was killed, the shutdown did not wait long enough. A tick whose pod went away does not count as an event: the next one comes on schedule.

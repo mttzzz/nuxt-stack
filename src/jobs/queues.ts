@@ -28,7 +28,8 @@ export interface QueueSpec {
    *  and a half, it will also take away a live one when the network to the database dies silently: a bus query waits a minute for a reply.
    *  A handler that occupies the event loop longer than this lifetime will also be considered dead. */
   heartbeatSeconds?: number
-  /** Polling interval, 5 s by default. No LISTEN/NOTIFY: PgBouncer in transaction mode does not support it. */
+  /** Polling interval, 5 s by default. No LISTEN/NOTIFY: PgBouncer in transaction mode does not support it. A `send` of the same process wakes
+   *  the consumer without it, so a shorter one is worth its queries only for jobs of other pods, those sent in a transaction or for later, and repeats. */
   pollingIntervalSeconds?: number
 }
 
