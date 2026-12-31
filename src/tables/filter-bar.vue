@@ -193,6 +193,25 @@ onBeforeUnmount(() => {
   flex: none;
 }
 
+/* Two halves of a square under a mouse; a finger aimed at one would press the other. The room they take comes from what a finger has no use for:
+   a cross with nothing to reset, and the arrows of a row that is swiped. */
+@media (pointer: coarse) {
+  .tools {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .filter-bar :deep(.tool) {
+    flex: none;
+    width: var(--press);
+    height: var(--press);
+  }
+
+  .filter-bar :deep(:is(.tool:disabled, .arrow)) {
+    display: none;
+  }
+}
+
 .filter-bar :deep(.arrow.idle) {
   visibility: hidden;
 }

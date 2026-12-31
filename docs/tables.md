@@ -240,6 +240,8 @@ with arrows when they do not fit. The editor follows the definition's `type`: ic
   time zone are sent, or in that of `zone="America/Detroit"`, where all go by the clock of one place: the calendar opens on its day and marks it as today. There must be no token in `defaultValue` either.
 - **`:can-add="false"`** — without the «Добавить фильтр» button and the «Запоминать фильтры» switch: your own window adds the filters, and the chips under it
   change and remove them.
+- **Under a finger** the two buttons stand in a row, 40 px each, and «Сбросить все фильтры» is there only with something to reset; the chips are swiped, without arrows. A test on a touch
+  screen looks for it after a filter is chosen.
 - In a panel's `UDashboardToolbar`, `:ui="{ left: 'min-w-0 flex-1' }"` is needed: without it the bar stretches the line, the chips do not scroll, and the neighbouring
   buttons go off the edge of a phone.
 - **The chip label is in Russian:** `01.12.2026`, `1 000 BYN`; with `@nuxtjs/i18n`, in [the language of the page](languages.md). A number without `numberLabel` stands as is: it may be an identifying number. With `numberLabel: 'BYN'` and
