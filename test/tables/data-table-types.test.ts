@@ -8,7 +8,7 @@ test('the declaration has the same props as the component', async () => {
     const block = text.slice(text.indexOf(start), text.indexOf('\n}', text.indexOf(start)))
     return [...block.matchAll(/^ {2}(?<name>\w+\??):/gmu)].map(({ groups }) => groups!.name!)
   }
-  const own = ['list', 'columns', 'caption?', 'empty?', 'to?', 'onOpen?']
+  const own = ['list', 'columns', 'caption?', 'empty?', 'to?', 'onOpen?', 'columnPinning?']
   expect(await names('data-table.vue', 'defineProps<{')).toEqual(own)
   /* The component declares `selected` with `defineModel`. */
   expect(await names('data-table.d.vue.ts', 'interface DataTableProps')).toEqual([...own, 'selected?'])

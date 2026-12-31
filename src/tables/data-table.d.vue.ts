@@ -24,6 +24,11 @@ export interface DataTableProps<Row extends Identified> {
   to?: (row: Row) => NonNullable<Parameters<typeof navigateTo>[0]>
   /** Instead of `to`: the row opens a dialog or a panel. */
   onOpen?: (row: Row) => void
+  /**
+   * Which columns stay in view while the others scroll sideways. By default a last column with `id: 'actions'`, once the table is too narrow
+   * for all of them; `{}` pins none.
+   */
+  columnPinning?: { left?: string[]; right?: string[] }
   /** The checked rows, those that left the screen included. When bound, there are checkboxes, and without `to` and `@open` a click checks a row. */
   selected?: Row[]
   'onUpdate:selected'?: (selected: Row[]) => void

@@ -265,6 +265,7 @@ The factory theme does this for every project on Nuxt UI; a project's `app.confi
   helps long words there (it needs `lang` on the page). `ui.dashboardNavbar.slots.title: 'max-sm:line-clamp-2'` sets another number of lines.
 - **Horizontal `UTabs` and `UStepper` that do not fit scroll sideways** at any width of the window, a laptop beside an open side menu included: labels
   whole, and the active one in view when the page opens, Safari included.
+  The edge that hides tabs fades.
 - **Soft and subtle warning alerts** keep a yellow icon on a light page; their words are the dark amber of the status colours.
 
 In a Nuxt UI project the package itself keeps the shell (`UDashboardGroup`), modals, side panels and toasts within the visible part of the screen: the on-screen

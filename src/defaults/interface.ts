@@ -140,7 +140,8 @@ const THEME: Theme = {
     ].join(' '),
   },
   /* Tabs that do not fit scroll sideways: squeezed, their labels shrank to nothing. At any width of the window: a side menu leaves a laptop's
-     page as narrow as a tablet. A finger may press the padding of the list too, so the row stays as high as it was. */
+     page as narrow as a tablet. The edge that hides some fades (`reveal-active.css`), and the active one stands clear of it. A finger may press
+     the padding of the list too, so the row stays as high as it was. */
   tabs: {
     variants: { orientation: { vertical: { trigger: 'min-h-(--press)' } } },
     compoundVariants: [
@@ -148,7 +149,7 @@ const THEME: Theme = {
         orientation: 'horizontal',
         class: {
           root: 'min-w-0',
-          list: 'overflow-x-auto scroll-px-1',
+          list: 'nuxt-stack-tabs overflow-x-auto scroll-px-8',
           trigger: `shrink-0 min-h-[calc(var(--press)_-_0.5rem)] ${ACTIVE}`,
         },
       },
