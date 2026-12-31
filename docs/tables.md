@@ -118,6 +118,7 @@ It needs `@nuxt/ui` and an `id` on every row. What limits the list by the page r
   `:column-pinning="{ right: ['total'] }"` pins what you choose instead, `{}` nothing.
 - **`actionsColumn(2)`** is that column for two icon buttons: 32 px each under a mouse, 40 px under a finger, with a gap between them, and a row no
   higher for it. The buttons stand in `#actions-cell` themselves, without a `<div>` around them. With a width of your own the buttons keep their own size.
+  In a last column `id: 'actions'` of your own a button that stands alone looks as it is and takes a press of 40 px around it.
 - **A column for wider screens:** `meta: { from: 'sm' }` (`md`, `lg`, `xl`, `2xl`) shows it once the table is that wide — Tailwind's breakpoints,
   measured on the table, so a panel on a laptop counts as narrow. The rest take its room.
   To show the value elsewhere in a narrow table, repeat it in the first cell with `@min-[40rem]:hidden` (`48rem` for `md`): Tailwind's own `@sm` and

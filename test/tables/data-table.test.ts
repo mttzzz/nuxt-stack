@@ -1076,6 +1076,38 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(cell.height, 'the row is as high as one line of text makes it').toBeLessThanOrEqual(54)
     })
 
+    test('a small button that stands alone in a column the project made takes a press around it, two do not', async () => {
+      /** How far from the middle of a button a press still belongs to it: left, right, up, down. */
+      const reach = (number: number) =>
+        act(3, number).evaluate((element) => {
+          const { x, y, width, height } = element.getBoundingClientRect()
+          const far = (dx: number, dy: number): number => {
+            const at = (step: number) =>
+              document.elementFromPoint(x + width / 2 + dx * step, y + height / 2 + dy * step)
+            let step = 0
+            while (step < 30 && element.contains(at(step + 1))) step += 1
+            return step
+          }
+          return [far(-1, 0), far(1, 0), far(0, -1), far(0, 1)]
+        })
+      const finger = { width: 390, height: 700, hasTouch: true, isMobile: true }
+      await open('/edge?plain&buttons=1', finger)
+      await row(3).waitFor()
+      const { width, height } = (await act(3).boundingBox())!
+      expect([width, height], 'the look stays').toEqual([24, 24])
+      expect(Math.min(...(await reach(1)))).toBeGreaterThanOrEqual(19)
+
+      /* In this cell the second stands under the first: neither may take a press meant for the other. */
+      await open('/edge?plain&buttons=2', finger)
+      await row(3).waitFor()
+      for (const number of [1, 2])
+        for (const step of await reach(number)) expect(step, `button ${number}`).toBeWithin(11, 13)
+
+      await open('/edge?plain&buttons=1', { width: 390, height: 700 })
+      await row(3).waitFor()
+      expect(Math.max(...(await reach(1))), 'with a mouse as before').toBeLessThanOrEqual(12)
+    })
+
     test('a phone on its side: under something tall two rows are left, if the box around scrolls', async () => {
       const height = () => scroller().evaluate((element) => element.clientHeight)
       await open('/edge?box=auto', { width: 844, height: 390 })

@@ -20,7 +20,8 @@ const columns = computed<DataTableColumn<Order>[]>(() => [
   { accessorKey: 'number', header: 'Номер', meta: { width: '120px' } },
   { accessorKey: 'client', header: 'Клиент', meta: { minWidth: '260px' } },
   { id: 'open', header: () => h('button', { type: 'button' }, 'Сумма'), meta: { width: '130px' } },
-  actionsColumn(buttons.value),
+  /* `plain`: the project has made the column itself, for small buttons. */
+  query.plain === undefined ? actionsColumn(buttons.value) : { id: 'actions', header: '', meta: { width: '64px' } },
 ])
 const selected = ref<Order[]>([])
 const pressed = ref(0)
@@ -54,6 +55,7 @@ const pressed = ref(0)
           icon="i-lucide-trash"
           color="neutral"
           variant="ghost"
+          :size="query.plain === undefined ? undefined : 'xs'"
           :aria-label="`Кнопка ${button} ${row.original.number}`"
           @click="pressed += 1"
         />

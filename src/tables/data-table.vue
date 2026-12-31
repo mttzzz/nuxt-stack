@@ -305,7 +305,7 @@ function preload(_: Event, row: TableRow<Row> | null): void {
     <div
       ref="box"
       class="nuxt-stack-table-box"
-      :class="{ pinned: pinning.right?.length }"
+      :class="{ pinned: pinning.right?.length, buttons: shownColumns.at(-1)?.id === 'actions' }"
     >
       <UTable
         ref="table"
@@ -560,6 +560,23 @@ function preload(_: Event, row: TableRow<Row> | null): void {
     justify-content: center;
     min-width: var(--row-button);
     min-height: var(--row-button);
+  }
+
+  /* A button that stands alone in a column the project has made itself keeps its look and takes a press around it: a miss opens the row. Not two:
+     in a narrow cell the second stands under the first, and one would take the presses of the other. */
+  .nuxt-stack-table-box.buttons
+    :deep(
+      tr[data-index]
+        > td:last-child:not([colspan], :has(:is(a, button) ~ :is(a, button)))
+        :is(a, button)[data-slot='base']
+    ) {
+    position: relative;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: min(0px, (100% - 2.5rem) / 2);
+    }
   }
 }
 </style>
