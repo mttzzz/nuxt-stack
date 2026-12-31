@@ -68,6 +68,8 @@ import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
 </template>
 ```
 
+- **A large tablet held upright begins with the menu collapsed:** beside the full one the page has less room than on a small tablet, where the menu is a drawer. Whoever opens it finds
+  it open the next time; on its side the tablet has the words.
 - **The logo** goes into the slot, and only while the sidebar is open: `v-if="!collapsed"`, as above. The slot is drawn collapsed too, for a button people need there (a search);
   it goes under the theme and is cut to 4rem. Open, the logo has about 90 pixels at Nuxt UI's default width on a 1280 pixel window: draw it small, or give the sidebar a larger `default-size`.
 - **Collapsed**, the button that opens the sidebar keeps its height and the theme goes under it. No `ui.header` of your own is needed: remove the one that

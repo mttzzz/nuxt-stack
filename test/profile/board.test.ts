@@ -75,7 +75,12 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
     if (options.before) await context.addInitScript(options.before)
     page = await context.newPage()
-    page.on('pageerror', (error) => failures.push(error.message))
+    /* «Load failed» of WebKit names neither the address nor the place. */
+    const cut: string[] = []
+    page.on('requestfailed', (request) => cut.push(`${request.method()} ${new URL(request.url()).pathname}`))
+    page.on('pageerror', (error) =>
+      failures.push(error.message.endsWith('Load failed') ? `${error.message}: ${cut.join(', ')}` : error.message),
+    )
     await page.goto(`${stand.origin}${path}`)
     await ready()
   }

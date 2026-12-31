@@ -282,6 +282,51 @@ describe.each(engines)('$name', ({ launch }) => {
     await until(width, 20)
   })
 
+  test('a large tablet held upright begins with icons, until the person opens the menu', async () => {
+    /* WebKit here has no coarse pointer: only that half of the question is answered for it. */
+    const tablet = async (path?: string) => {
+      await open('/sidebar', { viewport: { width: 1032, height: 1376 }, hasTouch: true })
+      await context.addInitScript(() => {
+        const { matchMedia: real } = globalThis
+        globalThis.matchMedia = (query) => real.call(globalThis, query.replace('(pointer: coarse)', '(min-width: 1px)'))
+      })
+      await page.evaluate(() => localStorage.clear())
+      await page.goto(`${origin}${path ?? '/sidebar'}`)
+    }
+    const wide = () => page.setViewportSize({ width: 1376, height: 1032 })
+    const upright = () => page.setViewportSize({ width: 1032, height: 1376 })
+    const size = async () => (await rect(sidebar())).width
+
+    await tablet()
+    await until(size, 64)
+    await page.reload()
+    await until(size, 64)
+    /* On its side there is room for the words: the choice was the tablet's, not the person's. */
+    await wide()
+    await page.reload()
+    await until(async () => (await size()) > 150, true)
+    await upright()
+    await page.reload()
+    await until(size, 64)
+
+    /* Opened by hand it stays open, and closed by hand it stays closed on its side too. */
+    await collapse().click()
+    await until(async () => (await size()) > 150, true)
+    await page.reload()
+    await page.waitForTimeout(300)
+    expect(await size()).toBeGreaterThan(150)
+    await collapsed()
+    await wide()
+    await page.reload()
+    await page.waitForTimeout(300)
+    expect(await size()).toBe(64)
+    await context.close()
+
+    /* A small one has a drawer, a computer the words. */
+    await open('/sidebar', { viewport: { width: 1032, height: 1376 } })
+    expect(await size()).toBeGreaterThan(150)
+  })
+
   test('a width the person has pulled out stays, until the project gives another', async () => {
     await open('/sidebar?resizable=1')
     const handle = await rect(page.locator('[data-slot=handle]').first())

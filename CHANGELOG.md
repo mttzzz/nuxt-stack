@@ -13,6 +13,7 @@
 - `/tables`: **`actionsColumn(2)`**, the column for two icon buttons: 32 px each under a mouse, 40 px under a finger, with a gap between them. Take it instead of `{ id: 'actions', header: '', meta: { width: … } }` and put the buttons into the cell without a `<div>` around them (`docs/tables.md`).
 - **A row of tabs that goes on past its edge fades there.** The chosen tab is brought clear of the fade, in Chrome too when it is chosen later.
 - On a phone on its side a table under something tall (an upload area) keeps two rows, if the box around it scrolls. If yours does not, give it `max-lg:landscape:overflow-y-auto`.
+- **A large tablet held upright (from 1024 px, a finger) begins with the side menu as icons.** Who opens it keeps it open, and a menu collapsed on a computer stays as it was.
 
 ## 3.35.1
 
