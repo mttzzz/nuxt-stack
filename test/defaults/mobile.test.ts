@@ -755,15 +755,21 @@ describe.each(engines)('$name', ({ launch }) => {
       await keyboard(null)
       await until(async () => (await bottom()) === '34px', bottom)
 
-      const once = [`?ios-status-bar=${LOST}_${LOST}_${LOST}_${LOST}_${HEALTHY}_34`]
       await until(
         async () => traces.length > 0,
         async () => traces,
       )
-      /* Once: what the phone does afterwards is no news. */
+      /* Once, looked at twice: what the phone does afterwards is no news. */
       await resize(428, LOST)
-      await page.waitForTimeout(600)
-      expect(traces).toEqual(once)
+      await page.waitForTimeout(3000)
+      await until(
+        async () => traces.length > 1,
+        async () => traces,
+      )
+      expect(traces.map((line) => line.replace(/lost_\d+_/u, 'lost_'))).toEqual([
+        `?ios-status-bar=lost_${LOST}_${LOST}_${LOST}_${LOST}_0_0_0_0_1000_${HEALTHY}`,
+        `?ios-status-bar=lost_${LOST}_${LOST}_${LOST}_${LOST}_0_0_0_0_5000_${LOST}`,
+      ])
     })
 
     test('with a field in focus too, whatever the visible part says; the keyboard alone is no reason', async () => {
@@ -779,6 +785,33 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(await bottom()).toBe('0px')
       await field('сообщение').blur()
       await until(async () => (await bottom()) === '34px', bottom)
+    })
+
+    const starting = { ...phone, viewport: { width: 428, height: LOST } }
+    test('a start that takes the whole screen until the bar comes is no loss; a loss after it is', async () => {
+      await start(starting)
+      await keyboard(null)
+      await page.waitForTimeout(900)
+      expect(await tag()).toContain('viewport-fit=cover')
+
+      await areas()
+      await resize(428, HEALTHY)
+      expect(await tag()).toContain('viewport-fit=cover')
+      await resize(428, LOST)
+      expect(await tag()).not.toContain('viewport-fit')
+    })
+
+    test('the bar does not come at all: the edges are given up in five seconds, and an inset that comes later counts', async () => {
+      await start(starting)
+      await page.waitForTimeout(4000)
+      await until(async () => !(await tag())?.includes('viewport-fit'), tag)
+      await until(
+        async () => traces.length > 0,
+        async () => traces,
+      )
+      expect(traces[0]).toMatch(/^\?ios-status-bar=start_[5-9]\d{3}_926_926_926_926_0_0_0_0_1000_926$/u)
+      await areas()
+      expect(await bottom()).toBe('34px')
     })
 
     test.each<[name: string, options: BrowserContextOptions, isInstalled: boolean]>([

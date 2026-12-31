@@ -1,5 +1,14 @@
 # Changes
 
+## 3.37.1
+
+Роботу: можно
+
+- **An app on an iPhone is no longer taken for one that has lost its status bar while it starts** (since 3.33.1). Every start takes the whole screen for a moment, without a single inset; where
+  that moment was long, the edges were given up at once and the bar at the bottom of the screen was counted as 0 for as long as the app was open. Now only a page that has had its status bar
+  can lose it, or one that has waited five seconds for it, and nothing is held of an inset that is 0. The line in the log of requests says more and comes twice (`docs/interface.md`).
+- **The sign-in form drawn by the server (`stack.openPages: { …: 'form' }`) keeps no focus on a finger's screen either.** 3.37.0 took it away only where the app draws the form. It is let go when the app starts, unless the person has pressed something by then; on a computer what is typed before the start reaches the field as before.
+
 ## 3.37.0
 
 Роботу: можно

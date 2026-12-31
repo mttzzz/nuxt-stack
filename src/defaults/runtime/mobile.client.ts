@@ -82,15 +82,32 @@ const COVER = /,?\s*viewport-fit=cover/u
 const hasLostStatusBar = (): boolean =>
   Math.max(document.documentElement.clientHeight, innerHeight) >= Math.max(screen.width, screen.height) - 1
 
-/* The only trace, a line in the log of requests: how often it happens, what the phone said and whether the page has gone back.
-   Nobody has to be woken by it. */
-const HEALED_MS = 1000
-function noteHealed(bottom: string): void {
-  const before = [screen.height, document.documentElement.clientHeight, innerHeight, visualViewport?.height ?? 0]
-  setTimeout(() => {
-    const seen = [...before, innerHeight, Number.parseInt(bottom, 10)].map((px) => Math.round(px)).join('_')
-    void fetch(`/robots.txt?ios-status-bar=${seen}`, { cache: 'no-store', keepalive: true }).catch(() => {})
-  }, HEALED_MS)
+/* Every start of an app takes the whole screen without a single inset, and the bar comes a moment later: 0.1 s in the simulator, longer on a phone.
+   A page that has not had its bar yet has lost nothing, unless the bar does not come for this long. */
+const START_MS = 5_000
+
+/* The only trace, two lines in the log of requests: how often it happens, what the phone said, and whether the page has gone back.
+   Nobody has to be woken by them. */
+const LOOKED_AFTER_MS = [1_000, 5_000]
+function noteHealed(kind: 'lost' | 'start'): void {
+  const probe = document.createElement('div')
+  probe.style.cssText = `position:fixed;visibility:hidden;padding:${['top', 'right', 'bottom', 'left'].map((side) => `env(safe-area-inset-${side},0px)`).join(' ')}`
+  document.body.append(probe)
+  const { paddingTop, paddingRight, paddingBottom, paddingLeft } = getComputedStyle(probe)
+  const before = [
+    performance.now(),
+    screen.height,
+    document.documentElement.clientHeight,
+    innerHeight,
+    visualViewport?.height ?? 0,
+    ...[paddingTop, paddingRight, paddingBottom, paddingLeft].map(Number.parseFloat),
+  ]
+  probe.remove()
+  for (const after of LOOKED_AFTER_MS)
+    setTimeout(() => {
+      const seen = [...before, after, innerHeight].map((px) => Math.round(px)).join('_')
+      void fetch(`/robots.txt?ios-status-bar=${kind}_${seen}`, { cache: 'no-store', keepalive: true }).catch(() => {})
+    }, after)
 }
 
 const isInField = (): boolean => document.activeElement?.matches(FIELD) === true
@@ -123,6 +140,8 @@ export default defineNuxtPlugin(() => {
   let settle: ReturnType<typeof setTimeout> | undefined
   /* Given up together with `viewport-fit=cover`, though the bar at the bottom of the screen is where it was. */
   let heldBottom: string | undefined
+  /** The bar at the bottom, px, when the page had its status bar; `undefined`: it has not had it yet. */
+  let usualBottom: number | undefined
   /* Of the field just left too: what moved then would slip out from under the finger. */
   let place: ReturnType<typeof placeOf> = 'page'
 
@@ -172,11 +191,21 @@ export default defineNuxtPlugin(() => {
     if (!styles && heldBottom !== undefined) root.style.setProperty('--safe-bottom', heldBottom)
     tellOthers(area && Math.abs(told().height - area.height) > 1 ? area.height : undefined)
   }
+  const bottomNow = (): number => Number.parseFloat(getComputedStyle(root).getPropertyValue('--safe-bottom')) || 0
   function healStatusBar(): void {
-    if (!isPhoneApp || !scale || !COVER.test(scale.value) || !hasLostStatusBar()) return
+    if (!isPhoneApp || !scale || !COVER.test(scale.value)) return
+    if (!hasLostStatusBar()) {
+      /* On its side a phone has no bar to lose; while something is typed the variable is ours. */
+      const isPlain = innerHeight > innerWidth && root.style.getPropertyValue('--safe-bottom') === ''
+      if (isPlain) usualBottom = bottomNow()
+      return
+    }
+    if (usualBottom === undefined && performance.now() < START_MS) return
     root.style.removeProperty('--safe-bottom')
-    heldBottom = getComputedStyle(root).getPropertyValue('--safe-bottom')
-    noteHealed(heldBottom)
+    const bottom = Math.max(usualBottom ?? 0, bottomNow())
+    /* Of nothing nothing is held: the inset may still come. */
+    if (bottom > 0) heldBottom = `${String(bottom)}px`
+    noteHealed(usualBottom === undefined ? 'start' : 'lost')
     scale.value = scale.value.replace(COVER, '')
   }
   /* The dialog above the keyboard got shorter, but its scroll position is unchanged: the tapped field would
@@ -261,6 +290,8 @@ export default defineNuxtPlugin(() => {
   viewport.addEventListener('scroll', onChange)
   /* A return from the background. */
   if (isPhoneApp) {
+    healStatusBar()
+    setTimeout(onChange, START_MS)
     addEventListener('resize', onChange)
     addEventListener('pageshow', onChange)
     document.addEventListener('visibilitychange', onChange)
