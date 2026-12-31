@@ -41,6 +41,9 @@ export interface Jobs<QueueName extends string, ScheduleName extends string> {
   /** Puts a job into the queue and wakes its worker in this process. `null`: the queue policy or `singletonKey` does not allow
    *  a second one like it. Also works after `stop`, right up to `close`. */
   send: (queue: QueueName, body: object, options?: SendOptions) => Promise<string | null>
+  /** The queue has a job nobody has announced: call it once the transaction the job was sent in (`db`) has committed. Its consumers in this
+   *  process look at once instead of at their next poll. Without consumers here it does nothing. */
+  wake: (queue: QueueName) => void
   /** Attaches a consumer, retrying until it succeeds; `false`: the process started shutting down first. */
   work: <S extends ZodType>(
     queue: QueueName,
@@ -217,14 +220,16 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
     return attach(queue, (boss) => registerWorker(boss, queue, spec, schema, handler, workOptions))
   }
 
+  function rouse(boss: PgBoss, queue: string): void {
+    for (const worker of workers.get(queue) ?? []) boss.notifyWorker(worker)
+  }
+
   async function enqueue(queue: string, body: object, sendOptions: SendOptions): Promise<string | null> {
     const boss = await get()
     const id = await boss.send(queue, body, sendOptions)
     /* A person is waiting at the screen for a login code, and the next poll is seconds away. The worker will not yet see
        a delayed job or a job in an uncommitted transaction. */
-    if (!sendOptions.db && !sendOptions.startAfter) {
-      for (const worker of workers.get(queue) ?? []) boss.notifyWorker(worker)
-    }
+    if (!sendOptions.db && !sendOptions.startAfter) rouse(boss, queue)
     return id
   }
 
@@ -238,6 +243,14 @@ export function createJobsWithDeadline<const Q extends QueueRegistry, const S ex
       } finally {
         sending.delete(sent)
       }
+    },
+    wake(queue) {
+      if (!workers.has(queue)) return
+      /* A bus that is closed has nobody to wake. */
+      void get().then(
+        (boss) => rouse(boss, queue),
+        () => undefined,
+      )
     },
     work,
     workSchedules: async (handlers) => {

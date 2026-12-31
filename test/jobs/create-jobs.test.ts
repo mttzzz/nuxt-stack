@@ -1,6 +1,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
 
+import { sql } from 'drizzle-orm'
+import { drizzle } from 'drizzle-orm/postgres-js'
 import type { NitroAppPlugin } from 'nitro/types'
+import { fromDrizzle } from 'pg-boss'
 import { z } from 'zod'
 
 import { createJobsWithDeadline } from '../../src/jobs/create-jobs.ts'
@@ -323,6 +326,27 @@ describe('several jobs of a queue', () => {
     const ids = [await jobs.send('mail.rare', {}), await jobs.send('mail.rare', {})]
     for (const id of ids) expect(await settled(id)).toMatchObject({ state: 'completed' })
     await jobs.close(1_000)
+  })
+
+  it('a job sent inside a transaction is taken right after `wake`, not at the next poll', async () => {
+    const jobs = await start('committed')
+    jobs.wake('mail.rare')
+    await jobs.work('mail.rare', z.object({}), () => Promise.resolve())
+    const db = drizzle({ client })
+    const send = () => db.transaction((tx) => jobs.send('mail.rare', {}, { db: fromDrizzle(tx, sql) }))
+    await Bun.sleep(500)
+
+    const id = await send()
+    await Bun.sleep(1_000)
+    expect(await jobRow(id)).toMatchObject({ state: 'created' })
+    jobs.wake('mail.rare')
+    expect(await settled(id)).toMatchObject({ state: 'completed' })
+
+    /* A request that ends after the bus: no error, and no bus started anew. */
+    await jobs.close(1_000)
+    jobs.wake('mail.rare')
+    await Bun.sleep(500)
+    expect([await connections(database, 'committed'), logs.of('error')]).toEqual([0, []])
   })
 
   it('a backlog goes back to back with `burst`, not one job a poll', async () => {
