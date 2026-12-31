@@ -99,7 +99,8 @@ describe.each(engines)('$name', ({ name, launch }) => {
       })
     }
     await page.goto(origin + path)
-    await focused(page, page.getByLabel('Электронная почта'))
+    if (!(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)))
+      await focused(page, page.getByLabel('Электронная почта'))
     return { page, calls, answers, problems }
   }
 
@@ -441,6 +442,12 @@ describe.each(engines)('$name', ({ name, launch }) => {
 
   test('узкий телефон: ничего не шире экрана, ячейки квадратные и во всю ширину формы', async () => {
     const { page } = await open('/auth/signin?bare=1', PHONE)
+    /* The keyboard would cover half of a page nobody has touched yet. WebKit here has no coarse pointer. */
+    if (name === 'chromium') {
+      await page.waitForTimeout(300)
+      expect(await page.locator(':focus').count()).toBe(0)
+    }
+    await page.getByLabel('Электронная почта').click()
     const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
     const title = (await page.locator('h1').boundingBox())!
     expect(title.x).toBeGreaterThanOrEqual(0)

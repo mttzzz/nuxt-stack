@@ -22,6 +22,7 @@ import {
 import { watchDirectRead } from '../errors/direct-reads.ts'
 import { isFields } from '../errors/fields.ts'
 import { describeFailure, type Failure } from '../errors/index.ts'
+import { hasKeys } from '../has-keys.ts'
 import { LIST_STATUS } from '../list-status.ts'
 import { say } from '../words/tables/index.ts'
 import { cacheGeneration } from './cache.ts'
@@ -154,6 +155,7 @@ const filled = (id: unknown): id is Value => id !== undefined && id !== null && 
 
 /* The row will disappear along with the focus, and the arrow keys would stop responding: focus returns to the search field. */
 function focusInput({ target }: Event): void {
+  if (!hasKeys()) return
   const list = globalThis.Element !== undefined && target instanceof Element && target.closest('[role="listbox"]')
   if (list) document.querySelector<HTMLElement>(`input[aria-controls="${CSS.escape(list.id)}"]`)?.focus()
 }

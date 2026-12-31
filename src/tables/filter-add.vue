@@ -6,9 +6,11 @@ import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 
 import { UButton, UListbox, UPopover, USwitch, UTooltip } from '#components'
 
+import { hasKeys } from '../has-keys.ts'
 import { say } from '../words/tables/index.ts'
 import { AddFilterIcon, FilterIcon } from './icons.ts'
 import { keepHighlight } from './keep-highlight.ts'
+import { onListAutoFocus } from './open-focus.ts'
 import type { Filters } from './use-filters.ts'
 
 const { filters } = defineProps<{ filters: Filters }>()
@@ -59,14 +61,14 @@ function onCloseAutoFocus(event: Event): void {
   const isNowhere = active === document.body
   if (isNowhere || (event.target as Node).contains(active)) button.value?.$el.focus({ focusVisible: !isNowhere })
 }
-const content = { onCloseAutoFocus }
+const content = { onOpenAutoFocus: onListAutoFocus, onCloseAutoFocus }
 
 watch(isOpen, (open) => {
   if (!open) return
   chosen = undefined
   search.value = ''
   /* Opened while the previous popup was still leaving: it is the same one, and focus will not return to the search by itself. */
-  void nextTick(() => panel.value?.querySelector('input')?.focus())
+  if (hasKeys()) void nextTick(() => panel.value?.querySelector('input')?.focus())
 })
 </script>
 
@@ -101,7 +103,7 @@ watch(isOpen, (open) => {
           v-model:search-term="search"
           size="sm"
           value-key="key"
-          autofocus
+          :autofocus="hasKeys()"
           :aria-label="say.filters"
           :items="groups"
           :model-value="null"
