@@ -117,6 +117,9 @@ export const auth = betterAuth({
 - **`/get-session` takes no session cookie away.** When a visit («enter as») ends, open tabs ask who they are with its cookie, and an answer that comes after the
   administrator has his own one back would erase it: he would land on the sign-in page. A dead cookie opens nothing, the next sign-in replaces it, `/sign-out` takes it away as before.
   Without `portal()` do the same in `hooks.after` of your `betterAuth`: drop `Set-Cookie` of an empty `session_token` from `ctx.context.responseHeaders`.
+- **A visit with nobody to return to ends.** When the administrator has signed out on another device meanwhile, or is gone, `/admin/stop-impersonating` of Better Auth
+  answers 500 for ever; here the visit is over then, and the answer is 401. Without `portal()` give `hooks.before` of your `betterAuth` the same:
+  `const over = await endLostVisit(ctx); if (over) return over`.
 - **Name your own roles to the `admin` plugin:** by itself it knows only `user` and `admin`, and would refuse a super-admin in sign-in "as". `impersonate-admins` allows signing in as those who are in
   `adminRoles`. For finer control, see the [people rule](people.md#signing-in-as-another-person).
 - Inside are the [limit on emails per address](#email-limit-per-address) (`codeQuota`), the [refusal to a stranger](#unknown-address) (`unknownEmail`) and the client address behind

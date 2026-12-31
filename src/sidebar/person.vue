@@ -8,9 +8,9 @@ import type { RouteLocationRaw } from 'vue-router'
 
 import { UButton, UTooltip } from '#components'
 
-import { isVisiting, signedInUser } from '../access/client/store.ts'
+import { isVisiting, readSessionAgain, signedInUser } from '../access/client/store.ts'
 import PersonAvatar from '../avatars/person.vue'
-import { createFailureText, type Failure } from '../errors/index.ts'
+import { createFailureText, describeFailure, type Failure } from '../errors/index.ts'
 import { retryRead } from '../query/retry.ts'
 import { say } from '../words/sidebar/index.ts'
 import { BackIcon, ExitIcon } from './person-icons.ts'
@@ -33,7 +33,7 @@ const name = computed(() => textOf(own.name) || textOf(user.value?.name) || text
 /** Under the name; a person without a name has it in its place. */
 const email = computed(() => {
   const address = textOf(user.value?.email)
-  return address === name.value ? '' : address
+  return address.toLowerCase() === name.value.toLowerCase() ? '' : address
 })
 const image = computed(() => (own.image === undefined ? textOf(user.value?.image) || null : own.image))
 const isVisit = computed(isVisiting)
@@ -61,6 +61,8 @@ async function leave(): Promise<void> {
       if (failure) throw Object.assign(new Error(title), failure)
     })
   } catch (error) {
+    /* The session has ended by itself: nobody can be returned to it or signed out of it, and `watchSession` of the project leads away. */
+    if (describeFailure(error).kind === 'unauthorized' && (await readSessionAgain()) === 'ended') return
     const description = failureText(error, { fallback: say.tryAgain, isWrite: false })
     if (description !== undefined) toast.add({ title, description, color: 'error' })
   }

@@ -14,6 +14,7 @@ import { clientAddressOptions } from './client-address.ts'
 import { type CodeQuotaOptions, createCodeQuota } from './code-quota.ts'
 import { SEND_CODE_PATH } from './code-request.ts'
 import { refuseUnknownEmail } from './known-email.ts'
+import { endLostVisit, VISIT_END_PATH } from './lost-visit.ts'
 import { rethrowSessionReadFailure } from './session-read-failure.ts'
 
 const PORTAL_ID = 'nuxt-stack-portal'
@@ -162,6 +163,10 @@ export function portal({ open = [], codeQuota, unknownEmail = 'refuse', onClosed
             await quota(context)
             if (unknownEmail === 'refuse') await refuseUnknownEmail(context).catch(rethrowSessionReadFailure)
           }),
+        },
+        {
+          matcher: ({ path }) => path === VISIT_END_PATH,
+          handler: createAuthMiddleware(endLostVisit),
         },
       ],
       after: [

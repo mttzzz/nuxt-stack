@@ -136,7 +136,8 @@ async function returnToSelf() {
 - **Who it is** comes from the session of `provideAccess`: `name`, `email` and `image`. Without a name the e-mail stands in its place. Where people know a person by another name, or the picture is not in the
   session, give `name` and `image`. Without a session nothing is drawn.
 - **`back`** is asked for only on a visit (`impersonatedBy` of the session), so always give it. It asks the server and leads away. The `failure` it returns, or what it throws, is
-  said in a notice; a press lost with the connection is repeated before that. Remove a button of your own that ends the visit, and a strip that says whose eyes these are.
+  said in a notice; a press lost with the connection is repeated before that. Where the session has ended by itself there is no notice: the session is read again, and
+  `ended` of your `watchSession` leads to the sign-in page. Remove a button of your own that ends the visit, and a strip that says whose eyes these are.
 - **Without a page of the person's own** leave `to` out and give `exit`, of the same kind as `back`: «Выйти» stands beside the name. With `to` it is not shown.
 - **`bar`** is for a header: the picture alone, 40 px, the name and the e-mail in a tooltip. A portal with a top bar on phones puts the line into both places.
 - **`#end`** is a place at the right end of the line, beside the link: a balance, a press of its own. The words give way to it. It is not drawn while collapsed or in a header; on a visit it is.

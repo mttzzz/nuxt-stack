@@ -99,3 +99,13 @@ export function whenAnswered(session: SessionRef, { fresh }: { fresh: boolean })
     )
   })
 }
+
+/** Asks the server who this is, past the cache in the cookie. */
+export async function readSessionAgain(): Promise<'alive' | 'ended' | 'unknown'> {
+  if (access === undefined) return 'unknown'
+  const { session } = access
+  await session.value.refetch({ query: { disableCookieCache: true } })
+  const store = await whenAnswered(session, { fresh: true })
+  if (isReadFailure(store)) return 'unknown'
+  return isSignedIn(store) ? 'alive' : 'ended'
+}

@@ -137,6 +137,9 @@ describe.each(engines)('$name', ({ launch }) => {
     await sidebar().getByRole('link', { name: 'anna@example.com', exact: true }).waitFor()
     expect(await sidebar().getByText('anna@example.com').count()).toBe(1)
     await context.close()
+    await open(own({ ...ANNA, name: 'Anna@Example.com' }), { page: '' })
+    await sidebar().getByRole('link', { name: 'Anna@Example.com', exact: true }).waitFor()
+    await context.close()
     await open(own(), { page: '', name: 'Ким А.' })
     await sidebar().getByRole('link', { name: 'Ким А.' }).waitFor()
     await context.close()
@@ -240,6 +243,21 @@ describe.each(engines)('$name', ({ launch }) => {
     await page.locator('[data-slot=description]').getByText('Визит уже закончен').waitFor()
     expect(await asked()).toBe('back')
     await until(() => wayBack().isEnabled(), true)
+  })
+
+  test('refused because the session has ended: it is asked for, and no notice offers to try again', async () => {
+    const wayBack = () => sidebar().getByRole('button', { name: 'Вернуться к себе' })
+    await open(VISIT, { answers: 'unauthorized', over: '' })
+    await wayBack().click()
+    await until(() => sidebar().getByText('Анна Ким').count(), 0)
+    await page.waitForTimeout(300)
+    expect([await asked(), await page.getByText('Не получилось вернуться').count()]).toEqual(['back', 0])
+    await context.close()
+
+    /* Alive after all: then it is a refusal like any other. */
+    await open(VISIT, { answers: 'unauthorized' })
+    await wayBack().click()
+    await page.locator('[data-slot=title]').getByText('Не получилось вернуться').waitFor()
   })
 
   test('the header of a phone: the picture alone, as large as a finger needs, and the drawer has the whole line', async () => {

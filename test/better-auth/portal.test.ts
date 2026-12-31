@@ -50,6 +50,21 @@ const rootDocument = {
 
 type Server = ReturnType<typeof startServer>
 
+const cookiesOf = (response: Response): string[] => response.headers.getSetCookie().map((one) => one.split(';', 1)[0]!)
+
+/** The administrator looks with Anna's eyes: his cookies before it, and those of the visit. */
+async function startVisit({ call, signIn }: Pick<Server, 'call' | 'signIn'>): Promise<{ own: string; cookie: string }> {
+  const own = await signIn('boss@example.com')
+  const visit = await call('/admin/impersonate-user', {
+    method: 'POST',
+    headers: { cookie: own },
+    body: { userId: 'anna' },
+  })
+  /* As a browser keeps them: the last word about a name holds. */
+  const jar = new Map([own.split('; '), cookiesOf(visit)].flat().map((one) => [one.split('=', 1)[0]!, one]))
+  return { own, cookie: [...jar.values()].filter((one) => !one.endsWith('=')).join('; ') }
+}
+
 /** `portal()` that stays silent about closed endpoints. */
 const quiet = (options: PortalOptions = {}) => portal({ onClosed: () => undefined, ...options })
 
@@ -220,17 +235,7 @@ describe('запрос кода', () => {
     const { call, signIn } = startServer([quiet({ open: IMPERSONATION }), admin(), ...plugins], {
       session: { cookieCache: { enabled: true } },
     })
-    const own = await signIn('boss@example.com')
-    const visit = await call('/admin/impersonate-user', {
-      method: 'POST',
-      headers: { cookie: own },
-      body: { userId: 'anna' },
-    })
-    const cookiesOf = (response: Response): string[] =>
-      response.headers.getSetCookie().map((one) => one.split(';', 1)[0]!)
-    /* As a browser keeps them: the last word about a name holds. */
-    const jar = new Map([own.split('; '), cookiesOf(visit)].flat().map((one) => [one.split('=', 1)[0]!, one]))
-    const cookie = [...jar.values()].filter((one) => !one.endsWith('=')).join('; ')
+    const { own, cookie } = await startVisit({ call, signIn })
     const back = await call('/admin/stop-impersonating', { method: 'POST', headers: { cookie } })
     expect(cookiesOf(back).some((one) => /session_token=./u.test(one))).toBe(true)
 
@@ -244,6 +249,33 @@ describe('запрос кода', () => {
     /* Signing out takes everything. */
     const out = await call('/sign-out', { method: 'POST', headers: { cookie: own } })
     expect(cookiesOf(out)).toContain('__Secure-better-auth.session_token=')
+  })
+
+  test.each<[string, (tables: Record<string, Record<string, unknown>[]>) => void]>([
+    ['has signed out elsewhere', ({ session }) => session!.splice(0, 1)],
+    ['is gone', ({ user }) => user!.splice(1, 1)],
+  ])('a visit ends when the one to return to %s', async (_name, lose) => {
+    const { call, signIn, tables } = startServer([quiet({ open: IMPERSONATION }), admin()])
+    const { cookie } = await startVisit({ call, signIn })
+    const press = () => call('/admin/stop-impersonating', { method: 'POST', headers: { cookie } })
+    expect(tables.session).toMatchObject([{ userId: 'boss' }, { userId: 'anna', impersonatedBy: 'boss' }])
+    lose(tables)
+    const answer = await press()
+    expect([answer.status, await answer.json()]).toMatchObject([401, { code: 'UNAUTHORIZED' }])
+    /* The visit and both cookies: a reload is a guest's. */
+    expect(tables.session!.filter(({ userId }) => userId === 'anna')).toEqual([])
+    const said = cookiesOf(answer)
+    for (const name of ['session_token', 'admin_session']) expect(said).toContain(`__Secure-better-auth.${name}=`)
+    /* A press that is repeated hears the same. */
+    expect((await press()).status).toBe(401)
+  })
+
+  test('another refusal of the way back stays what it is, and the session with it', async () => {
+    const { call, signIn, tables } = startServer([quiet({ open: IMPERSONATION }), admin()])
+    const cookie = await signIn('boss@example.com')
+    const answer = await call('/admin/stop-impersonating', { method: 'POST', headers: { cookie } })
+    expect(answer.status).toBe(400)
+    expect(tables.session).toHaveLength(1)
   })
 
   test('незнакомому и заблокированному — отказ словами', async () => {

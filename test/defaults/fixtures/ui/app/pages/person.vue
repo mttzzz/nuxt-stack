@@ -9,7 +9,9 @@ const session = shallowRef({
   error: null,
   isPending: false,
   isRefetching: false,
-  refetch: () => Promise.resolve(),
+  async refetch() {
+    if (query.session !== undefined && 'over' in query) session.value = { ...session.value, data: null }
+  },
 })
 if (query.session !== undefined) provideAccess({ session, abilities: {} })
 
@@ -21,6 +23,16 @@ const leave = (which: string) => async () => {
   await new Promise((resolve) => setTimeout(resolve, 100))
   const answer = answers.length > 1 ? answers.shift() : answers[0]
   if (answer === 'lost') throw new TypeError('Failed to fetch')
+  if (answer === 'unauthorized')
+    return {
+      failure: {
+        kind: 'unauthorized',
+        text: 'Нужно войти',
+        isOutcomeUnknown: false,
+        offline: false,
+        cause: null,
+      } as const,
+    }
   if (answer === 'refused')
     return {
       failure: {
