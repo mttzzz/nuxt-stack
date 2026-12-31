@@ -1,0 +1,167 @@
+<script setup lang="ts">
+/* WHO IS SIGNED IN, at the bottom of a sidebar: the picture stands on the line of the icons above it, the name and the e-mail beside it. It leads to the person's own page, where «Выйти» is: so there is no menu, and the name is said once. On an «enter as» visit the same place says
+   whose eyes these are, and leads back. */
+
+import { useToast } from '@nuxt/ui/composables/useToast'
+import { computed, shallowRef } from 'vue'
+import type { RouteLocationRaw } from 'vue-router'
+
+import { UButton, UTooltip } from '#components'
+
+import { isVisiting, signedInUser } from '../access/client/store.ts'
+import PersonAvatar from '../avatars/person.vue'
+import { createFailureText, type Failure } from '../errors/index.ts'
+import { retryRead } from '../query/retry.ts'
+import { say } from '../words/sidebar/index.ts'
+import { BackIcon, ExitIcon } from './person-icons.ts'
+
+type Leave = () => Promise<{ failure?: Failure | undefined } | void>
+
+const { collapsed, bar, to, back, exit, ...own } = defineProps<{
+  collapsed?: boolean
+  bar?: boolean
+  to?: RouteLocationRaw
+  back?: Leave
+  exit?: Leave
+  name?: string
+  image?: string | null
+}>()
+
+const textOf = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
+const user = computed(signedInUser)
+const name = computed(() => textOf(own.name) || textOf(user.value?.name) || textOf(user.value?.email))
+/** Under the name; a person without a name has it in its place. */
+const email = computed(() => {
+  const address = textOf(user.value?.email)
+  return address === name.value ? '' : address
+})
+const image = computed(() => (own.image === undefined ? textOf(user.value?.image) || null : own.image))
+const isVisit = computed(isVisiting)
+
+const isIcon = computed(() => collapsed || bar)
+const side = computed(() => (bar ? 'bottom' : 'right'))
+const said = computed(() => (isVisit.value ? `${say.visitAs} ${name.value}` : say.profileOf(name.value)))
+/* Without a page there is nothing to press: the picture says the name itself. */
+const alone = computed(() => (isVisit.value || to !== undefined ? said.value : name.value))
+
+/* On a visit the way back stands here, and nobody signs somebody else out. */
+const way = computed(() => {
+  if (isVisit.value) return back && { leave: back, words: say.back, failed: say.backFailed, icon: BackIcon }
+  return to === undefined && exit ? { leave: exit, words: say.exit, failed: say.exitFailed, icon: ExitIcon } : undefined
+})
+const failureText = createFailureText()
+const toast = useToast()
+async function leave(): Promise<void> {
+  if (!way.value) return
+  const { leave: run, failed: title } = way.value
+  try {
+    /* A press in the seconds of a dropped connection never reaches the server, and asking twice does no harm. */
+    await retryRead(async () => {
+      const failure = (await run())?.failure
+      if (failure) throw Object.assign(new Error(title), failure)
+    })
+  } catch (error) {
+    const description = failureText(error, { fallback: say.tryAgain, isWrite: false })
+    if (description !== undefined) toast.add({ title, description, color: 'error' })
+  }
+}
+
+/* A long name or address is cut: then a tooltip has both whole. */
+const isCut = shallowRef(false)
+function measure({ currentTarget }: Event): void {
+  if (!(currentTarget instanceof Element)) return
+  isCut.value = [...currentTarget.querySelectorAll('[data-person-words] > *')].some(
+    (words) => words.scrollWidth > words.clientWidth,
+  )
+}
+const tip = computed(() => [isIcon.value ? alone.value : name.value, email.value].filter(Boolean).join('\n'))
+</script>
+
+<template>
+  <div
+    v-if="name"
+    class="flex min-w-0"
+    :class="[
+      bar ? 'flex-none items-center' : 'w-full',
+      !bar && (isIcon ? 'flex-col items-center' : isVisit ? 'flex-col' : 'items-center gap-1'),
+      isVisit && 'rounded-lg bg-warning/10 ring ring-warning/40 ring-inset',
+      isVisit && collapsed && 'py-0.5',
+    ]"
+    :role="isVisit ? 'group' : undefined"
+    :aria-label="isVisit ? said : undefined"
+    :data-nuxt-stack-person="isVisit ? 'visit' : 'own'"
+  >
+    <p
+      v-if="isVisit && !isIcon"
+      class="px-2.5 pt-1.5 text-xs text-toned"
+      aria-hidden="true"
+    >
+      {{ say.visitAs }}
+    </p>
+    <UTooltip
+      :text="tip"
+      :disabled="!(isIcon || isCut)"
+      :content="{ side }"
+    >
+      <!-- 32 px in a column of 20 px icons: six pixels less before it, so that all of them have one middle. -->
+      <UButton
+        :to="to"
+        :as="to === undefined ? 'div' : undefined"
+        color="neutral"
+        :variant="to === undefined ? 'link' : 'ghost'"
+        size="md"
+        active-class="bg-elevated text-highlighted"
+        class="min-w-0"
+        :class="[
+          isIcon ? (bar ? 'rounded-full p-1.5' : 'p-1') : 'flex-1 justify-start gap-2 py-1 ps-1 pe-2.5',
+          to === undefined && 'cursor-default text-default hover:text-default',
+        ]"
+        :aria-label="isIcon && to !== undefined ? said : undefined"
+        data-person
+        @pointerenter="measure"
+        @focus="measure"
+      >
+        <PersonAvatar
+          :name="name"
+          :image="image"
+          :size="isIcon ? 'sm' : 'md'"
+          :alt="isIcon && to === undefined ? alone : undefined"
+          class="shrink-0"
+        />
+        <span
+          v-if="!isIcon"
+          class="flex min-w-0 flex-col text-start"
+          data-person-words
+        >
+          <span class="truncate">{{ name }}</span>
+          <span
+            v-if="email"
+            class="truncate text-xs font-normal text-muted"
+            >{{ email }}</span
+          >
+        </span>
+      </UButton>
+    </UTooltip>
+    <UTooltip
+      v-if="way"
+      :text="way.words"
+      :disabled="!isIcon && isVisit"
+      :content="{ side }"
+    >
+      <UButton
+        :icon="way.icon"
+        :label="isIcon || !isVisit ? undefined : way.words"
+        :aria-label="way.words"
+        color="neutral"
+        :variant="isIcon || !isVisit ? 'ghost' : 'outline'"
+        size="sm"
+        :square="isIcon || !isVisit"
+        class="shrink-0 justify-center"
+        :class="[isVisit && !isIcon && 'mx-1.5 mt-0.5 mb-1.5', bar && 'min-h-10 min-w-10']"
+        loading-auto
+        data-person-leave
+        @click="leave"
+      />
+    </UTooltip>
+  </div>
+</template>

@@ -67,6 +67,9 @@ export function userOf({ data }: SessionStore): SessionUser | null {
   return isUser(user) ? user : null
 }
 
+/** Who is signed in; nobody in a project without access rights. */
+export const signedInUser = (): SessionUser | null => (access === undefined ? null : userOf(access.session.value))
+
 export const isSignedIn = (store: SessionStore): boolean =>
   Boolean(field(store.data, 'session')) && userOf(store) !== null
 

@@ -1,0 +1,211 @@
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { join } from 'node:path'
+
+import type { Browser, BrowserContext, BrowserContextOptions, Locator, Page } from 'playwright-core'
+
+import { engines } from '../errors/helpers/browsers.ts'
+import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer } from '../sentry/helpers/app.ts'
+
+/* The person at the bottom of a sidebar, in a production build. */
+setDefaultTimeout(120_000)
+
+let dir: string
+let server: ReturnType<typeof spawnServer>
+let origin: string
+
+beforeAll(async () => {
+  dir = await installFixture({
+    fixture: join(import.meta.dir, '../defaults/fixtures/ui'),
+    project: ['@iconify-json', '@nuxt', 'tailwindcss'],
+  })
+  await buildFixture(dir, {})
+  server = spawnServer(dir, {})
+  origin = await listeningUrl(server)
+})
+afterAll(async () => {
+  server.kill()
+  await server.exited
+  await removeFixture(dir)
+})
+
+const ANNA = { id: 'u1', name: 'Анна Ким', email: 'anna@example.com' }
+const own = (user: object = ANNA) => ({ session: { id: 's' }, user })
+const VISIT = { session: { id: 's', impersonatedBy: 'u9' }, user: ANNA }
+const LONG = 'Константинопольская-Преображенская Александра'
+
+describe.each(engines)('$name', ({ launch }) => {
+  let browser: Browser
+  let context: BrowserContext
+  let page: Page
+  beforeAll(async () => {
+    browser = await launch()
+  })
+  afterAll(() => browser.close())
+  afterEach(() => context.close())
+
+  async function open(
+    session: object | undefined,
+    query: Record<string, string> = {},
+    options: BrowserContextOptions = {},
+  ): Promise<void> {
+    context = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...options })
+    page = await context.newPage()
+    const words = new URLSearchParams({ ...(session && { session: JSON.stringify(session) }), ...query })
+    await page.goto(`${origin}/person?${words.toString()}`)
+    await page.getByTestId('asked').waitFor({ state: 'attached' })
+  }
+  const sidebar = (): Locator => page.getByTestId('ours')
+  const bar = (): Locator => page.getByTestId('bar')
+  const rect = (place: Locator): Promise<DOMRect> =>
+    place.evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect)
+  const middle = async (place: Locator): Promise<number> => {
+    const { left, width } = await rect(place)
+    return left + width / 2
+  }
+  const asked = (): Promise<string> => page.getByTestId('asked').innerText()
+  async function until(read: () => Promise<unknown>, expected: unknown, ms = 4000): Promise<void> {
+    const deadline = Date.now() + ms
+    while (Date.now() < deadline && !Bun.deepEquals(await read(), expected)) await page.waitForTimeout(50)
+    expect(await read()).toEqual(expected)
+  }
+  async function collapse(): Promise<void> {
+    await sidebar().getByRole('button').first().click()
+    await until(async () => (await rect(sidebar())).width, 64)
+    await page.mouse.move(700, 700)
+  }
+
+  test('the name and the e-mail lead to the own page, the picture stands under the icons, nothing to sign out with', async () => {
+    await open(own(), { page: '' })
+    const link = sidebar().getByRole('link', { name: 'Анна Ким anna@example.com' })
+    const line = sidebar().getByTestId('line')
+    expect((await rect(link)).width).toBe((await rect(line)).width)
+    expect(await middle(link.locator('[data-slot=root]'))).toBeCloseTo(await middle(line.locator('.iconify, svg')), 0)
+    const [name, email] = [await rect(link.getByText('Анна Ким')), await rect(link.getByText('anna@example.com'))]
+    expect([email.left, email.top >= name.bottom]).toEqual([name.left, true])
+    expect(
+      await sidebar()
+        .getByRole('button', { name: /Выйти|Вернуться/u })
+        .count(),
+    ).toBe(0)
+
+    /* The project has not switched `stack.avatars` on, and the initials are drawn as anywhere else. */
+    const colour = await link.getByText('АК').evaluate((element) => getComputedStyle(element).color)
+    expect(colour).toMatch(/^(?:rgb\(255, 255, 255\)|oklch\(1 0 0\))$/u)
+
+    await link.click()
+    await page.waitForURL('**/person/own')
+    /* The page it leads to is marked as the entries of the menu are. */
+    await until(() => link.evaluate((element) => element.classList.contains('bg-elevated')), true)
+  })
+
+  test('collapsed: on the line of the icons, with a tooltip', async () => {
+    await open(own(), { page: '' })
+    await collapse()
+    const link = sidebar().getByRole('link', { name: 'Профиль: Анна Ким' })
+    expect(await middle(link)).toBeCloseTo(await middle(sidebar().getByTestId('line')), 0)
+    await link.hover()
+    await page.getByRole('tooltip', { name: /Профиль: Анна Ким\s+anna@example\.com/u }).waitFor()
+  })
+
+  test('a long name or address is cut, and only then a tooltip has both whole', async () => {
+    await open(own({ ...ANNA, name: LONG }), { page: '' })
+    const link = sidebar().getByRole('link', { name: LONG })
+    expect((await rect(link)).right).toBeLessThanOrEqual((await rect(sidebar())).right)
+    await link.hover()
+    await page.getByRole('tooltip', { name: LONG }).waitFor()
+    await context.close()
+    const address = 'aleksandra.konstantinopolskaya@example.com'
+    await open(own({ ...ANNA, email: address }), { page: '' })
+    await sidebar().getByRole('link', { name: address }).hover()
+    await page.getByRole('tooltip', { name: address }).waitFor()
+    await context.close()
+
+    await open(own(), { page: '' })
+    await sidebar().getByRole('link', { name: 'Анна Ким' }).hover()
+    await page.waitForTimeout(800)
+    expect(await page.getByRole('tooltip').count()).toBe(0)
+  })
+
+  test('without a name the e-mail stands there, a name of the portal comes first, and without a session nothing does', async () => {
+    await open(own({ ...ANNA, name: ' ' }), { page: '' })
+    await sidebar().getByRole('link', { name: 'anna@example.com', exact: true }).waitFor()
+    expect(await sidebar().getByText('anna@example.com').count()).toBe(1)
+    await context.close()
+    await open(own(), { page: '', name: 'Ким А.' })
+    await sidebar().getByRole('link', { name: 'Ким А.' }).waitFor()
+    await context.close()
+    await open(undefined, { page: '' })
+    expect(await page.locator('[data-nuxt-stack-person]').count()).toBe(0)
+  })
+
+  test('without a page of its own «Выйти» stands beside the name, and the name is no button', async () => {
+    await open(own())
+    expect(await sidebar().getByRole('link').count()).toBe(0)
+    const exit = sidebar().getByRole('button', { name: 'Выйти' })
+    expect((await rect(exit)).left).toBeGreaterThanOrEqual((await rect(sidebar().getByText('Анна Ким'))).right)
+    expect(
+      await sidebar()
+        .getByText('Анна Ким')
+        .evaluate((element) => element.closest('button')),
+    ).toBeNull()
+    await exit.hover()
+    await page.getByRole('tooltip', { name: 'Выйти' }).waitFor()
+    await exit.click()
+    await until(asked, 'exit')
+
+    await collapse()
+    expect(await middle(exit)).toBeCloseTo(await middle(sidebar().getByTestId('line')), 0)
+    expect(await sidebar().getByRole('img', { name: 'Анна Ким' }).count()).toBe(1)
+  })
+
+  test('an «enter as» visit: whose eyes these are and the way back, whatever the shape, and nobody signs the person out', async () => {
+    await open(VISIT)
+    const block = sidebar().getByRole('group', { name: 'Вы смотрите как Анна Ким' })
+    await block.getByText('Вы смотрите как').waitFor()
+    expect(await page.getByRole('button', { name: 'Выйти' }).count()).toBe(0)
+    await block.getByRole('button', { name: 'Вернуться к себе' }).click()
+    await until(asked, 'back')
+
+    await bar().getByRole('button', { name: 'Вернуться к себе' }).click()
+    await until(asked, 'back back')
+    await collapse()
+    const back = block.getByRole('button', { name: 'Вернуться к себе' })
+    expect(await middle(back)).toBeCloseTo(await middle(sidebar().getByTestId('line')), 0)
+    await back.hover()
+    await page.getByRole('tooltip', { name: 'Вернуться к себе' }).waitFor()
+    await back.click()
+    await until(asked, 'back back back')
+  })
+
+  test('a dropped connection is tried again without a word; a refusal is said once, and the button is there again', async () => {
+    await open(VISIT, { answers: 'lost,ok' })
+    const wayBack = () => sidebar().getByRole('button', { name: 'Вернуться к себе' })
+    await wayBack().click()
+    await until(() => wayBack().isDisabled(), true)
+    await until(asked, 'back back', 6000)
+    await until(() => wayBack().isEnabled(), true)
+    expect(await page.getByText('Не получилось вернуться').count()).toBe(0)
+    await context.close()
+
+    await open(VISIT, { answers: 'refused' })
+    await wayBack().click()
+    await page.locator('[data-slot=title]').getByText('Не получилось вернуться').waitFor()
+    await page.locator('[data-slot=description]').getByText('Визит уже закончен').waitFor()
+    expect(await asked()).toBe('back')
+    await until(() => wayBack().isEnabled(), true)
+  })
+
+  test('the header of a phone: the picture alone, as large as a finger needs, and the drawer has the whole line', async () => {
+    await open(own(), { page: '' }, { viewport: { width: 390, height: 800 }, hasTouch: true })
+    const link = bar().getByRole('link', { name: 'Профиль: Анна Ким' })
+    const { width, height } = await rect(link)
+    expect([width, height]).toEqual([40, 40])
+    expect(await bar().getByText('Анна Ким').count()).toBe(0)
+    await page
+      .getByRole('button', { name: /sidebar|меню/iu })
+      .first()
+      .tap()
+    await page.getByRole('dialog').getByRole('link', { name: 'Анна Ким' }).tap()
+    await page.waitForURL('**/person/own')
+  })
+})

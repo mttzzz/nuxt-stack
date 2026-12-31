@@ -44,6 +44,7 @@
     "./tables/filter-bar": "./src/tables/filter-bar.vue",
     "./tables/sortable-header": "./src/tables/sortable-header.ts",
     "./sidebar/menu": "./src/sidebar/menu.vue",
+    "./sidebar/person": "./src/sidebar/person.vue",
     "./sidebar/theme-button": "./src/sidebar/theme-button.vue",
     "./sidebar/top": "./src/sidebar/top.vue",
     "./lists": "./src/lists/index.ts",

@@ -17,6 +17,7 @@ export const BROWSER = [
   './tables/sortable-header',
   './sidebar/menu',
   './sidebar/theme-button',
+  './sidebar/person',
   './sidebar/top',
   './avatars/person',
   './avatars/names',

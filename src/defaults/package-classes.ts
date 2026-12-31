@@ -11,10 +11,23 @@ import { isFields } from '../errors/fields.ts'
 
 const SOURCES = createResolver(import.meta.url).resolve('..')
 
+/* `/sidebar/person` draws it, whatever the project has switched on. */
+const PICTURE = createResolver(SOURCES).resolve('avatars/person.vue')
+
+/** The files of the parts the project has not switched on. */
+async function unusedFiles(without: string[]): Promise<Set<string>> {
+  if (without.length === 0) return new Set()
+  const files = await resolveFiles(
+    SOURCES,
+    without.map((part) => `${part}/**/*.{vue,ts}`),
+  )
+  return new Set(files.filter((file) => file !== PICTURE))
+}
+
 /** Everything the package uses from Nuxt UI: `Button`, `Table`.
  * Which of the package's screens a project needs cannot be told exactly from someone else's code. */
-async function usedComponents(without: string[]): Promise<string[]> {
-  const files = await resolveFiles(SOURCES, ['**/*.{vue,ts}', ...without.map((part) => `!${part}/**`)])
+async function usedComponents(unused: ReadonlySet<string>): Promise<string[]> {
+  const files = (await resolveFiles(SOURCES, ['**/*.{vue,ts}'])).filter((file) => !unused.has(file))
   const texts = await Promise.all(files.map((file) => readFile(file, 'utf8')))
   const imports = texts
     .join('\n')
@@ -33,10 +46,11 @@ export function setupPackageClasses(nuxt: Nuxt, without: string[]): void {
         '[nuxt-stack] Nuxt UI has no `ui.css` template: the classes of the package components have nowhere to go',
       )
     }
+    const unused = await unusedFiles(without)
     /* Only `.vue`: in words from `.ts` Tailwind would find hundreds of extra classes. */
     const sources = [
       `@source ${JSON.stringify(`${SOURCES}/**/*.vue`)};`,
-      ...without.map((part) => `@source not ${JSON.stringify(`${SOURCES}/${part}/**`)};`),
+      ...Array.from(unused, (file) => `@source not ${JSON.stringify(file)};`),
     ]
     template.getContents = async (data) => `${sources.join('\n')}\n${await getContents(data)}`
 
@@ -44,6 +58,6 @@ export function setupPackageClasses(nuxt: Nuxt, without: string[]): void {
     const experimental = isFields(options) && isFields(options.experimental) ? options.experimental : {}
     const named: unknown = experimental.componentDetection
     if (named)
-      experimental.componentDetection = [...(Array.isArray(named) ? named : []), ...(await usedComponents(without))]
+      experimental.componentDetection = [...(Array.isArray(named) ? named : []), ...(await usedComponents(unused))]
   })
 }

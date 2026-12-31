@@ -98,6 +98,49 @@ import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
 - **Collapsed stays collapsed** after the browser is closed: the package keeps what a `UDashboardGroup` remembers in `localStorage`, not in a session
   cookie. A dashboard rendered on the server wants `storage="cookie"`.
 
+## The person at the bottom of the sidebar
+
+The same in every portal: the picture on the line of the icons, the name and the e-mail beside it. It leads to the person's own page, where «Выйти» is
+(`/profile/board` has it), so there is no menu. On an «enter as» visit the same place says «Вы смотрите как …» and leads back.
+
+```vue
+<script setup lang="ts">
+import SidebarPerson from '@mttzzz/nuxt-stack/sidebar/person'
+import { authCall } from '@mttzzz/nuxt-stack/sign-in'
+
+async function returnToSelf() {
+  const answer = await authCall(() => authClient.admin.stopImpersonating())
+  if (!answer.failure) reloadNuxtApp({ path: '/users', force: true })
+  return answer
+}
+</script>
+
+<template>
+  <UDashboardSidebar
+    id="default"
+    collapsible
+    :ui="{ footer: 'flex-col items-stretch gap-0.5 p-2' }"
+  >
+    <template #footer="{ collapsed }">
+      <!-- The lines of `/voice/menu` stand above it. -->
+      <SidebarPerson
+        :collapsed="collapsed"
+        to="/profile"
+        :back="returnToSelf"
+      />
+    </template>
+  </UDashboardSidebar>
+</template>
+```
+
+- **Who it is** comes from the session of `provideAccess`: `name`, `email` and `image`. Without a name the e-mail stands in its place. Where people know a person by another name, or the picture is not in the
+  session, give `name` and `image`. Without a session nothing is drawn.
+- **`back`** is asked for only on a visit (`impersonatedBy` of the session), so always give it. It asks the server and leads away. The `failure` it returns, or what it throws, is
+  said in a notice; a press lost with the connection is repeated before that. Remove a button of your own that ends the visit, and a strip that says whose eyes these are.
+- **Without a page of the person's own** leave `to` out and give `exit`, of the same kind as `back`: «Выйти» stands beside the name. With `to` it is not shown.
+- **`bar`** is for a header: the picture alone, 40 px, the name and the e-mail in a tooltip. A portal with a top bar on phones puts the line into both places.
+- The address `to` leads to is marked as an entry of the menu is.
+
 ## Pitfalls
 
 - `UTable`: `table-fixed` does not hold widths under a grouped header, set them on the leaf columns. The background of pinned cells in the theme
