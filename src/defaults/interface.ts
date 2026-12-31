@@ -128,7 +128,9 @@ const THEME: Theme = {
         'max-sm:text-sm max-sm:leading-tight max-sm:line-clamp-3 max-sm:not-has-[*]:whitespace-normal max-sm:has-[>*+*]:flex',
         'max-sm:[&>span:not([data-slot],:has(*),.truncate)]:whitespace-normal max-sm:[&>span:not([data-slot],:has(*),.truncate)]:line-clamp-3',
       ].join(' '),
-      left: headerArea,
+      /* In a header with more than it has room for the buttons on the right reach over the one that opens the menu, and with their area around
+         them they would take its presses. */
+      left: `${headerArea} *:data-[slot=toggle]:z-1`,
       right: `${iconOnly} ${headerArea}`,
     },
   },
