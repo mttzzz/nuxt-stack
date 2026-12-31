@@ -9,6 +9,7 @@ import { computed, nextTick, useTemplateRef, watch } from 'vue'
 
 import { UButton, UTextarea } from '#components'
 
+import { hasKeys } from '../has-keys.ts'
 import { cargoWords } from './amounts.ts'
 import type { Quote } from './chat.ts'
 import { clockWords } from './clock.ts'
@@ -40,7 +41,7 @@ defineSlots<{ above?: () => unknown }>()
 const client = useQueryClient()
 const { icons } = useAppConfig().ui
 /* A finger has no `Ctrl+V`, and a focus it did not ask for raises its keyboard. */
-const isTouch = matchMedia('(pointer: coarse)').matches
+const isTouch = !hasKeys()
 
 const isSpeakable = canRecord()
 const isHere = computed(() => recording.value?.letter === field)

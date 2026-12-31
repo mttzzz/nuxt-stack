@@ -11,6 +11,7 @@ import { UAlert, UButton, UFormField, UInput, UPinInput, USeparator } from '#com
 
 import { useSignInReturn } from '../access/client/index.ts'
 import { pageAfterSignIn } from '../access/client/sign-in.ts'
+import { hasKeys } from '../has-keys.ts'
 import { nowSaid } from '../words/index.ts'
 import { say } from '../words/sign-in/index.ts'
 import { ADDRESS } from './address.ts'
@@ -299,7 +300,7 @@ const openDevLogin = (address: string): unknown =>
                 type="email"
                 name="email"
                 autocomplete="username"
-                autofocus
+                :autofocus="hasKeys()"
                 v-bind="drawnFocus"
                 :aria-label="say.email"
                 :placeholder="placeholder"

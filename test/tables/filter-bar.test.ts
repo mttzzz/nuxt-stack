@@ -169,6 +169,35 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     await until(() => options().count(), 0)
   })
 
+  test("on a finger's screen the lists open without the keyboard over them, a field alone in its window takes it", async () => {
+    await open('/', { hasTouch: true })
+    /* WebKit here has no coarse pointer. */
+    await page.evaluate(() => {
+      const real = matchMedia
+      globalThis.matchMedia = (media) =>
+        real.call(
+          globalThis,
+          media.replaceAll(/\((?:any-)?pointer: coarse\)/gu, 'all').replaceAll('(any-pointer: fine)', 'not all'),
+        )
+    })
+    const inWindow = () => dialog().evaluate((element) => element === document.activeElement)
+    await addButton().click()
+    await finder().waitFor()
+    await page.waitForTimeout(200)
+    expect(await isFocused(finder())).toBe(false)
+    expect(await inWindow()).toBe(true)
+    await option('status').click()
+    await search().waitFor()
+    await option('status').waitFor({ state: 'detached' })
+    await page.waitForTimeout(200)
+    expect(await isFocused(search())).toBe(false)
+    expect(await inWindow()).toBe(true)
+    await escape()
+
+    await add('qty')
+    await focused(dialog().getByLabel('Количество', { exact: true }))
+  })
+
   describe('добавление', () => {
     test('редактор открывается и остаётся открытым, как бы долго список ни уезжал', async () => {
       await open()

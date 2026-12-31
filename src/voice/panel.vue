@@ -21,6 +21,7 @@ import { title } from '#nuxt-stack/voice/chat'
 
 import { createFailureText } from '../errors/index.ts'
 import { rememberSaid } from '../errors/said.ts'
+import { hasKeys } from '../has-keys.ts'
 import { OWN_VISIT } from '../people/visit.ts'
 import { useRealtimeState } from '../realtime/client/state.ts'
 import About, { type AttachedLine } from './about.vue'
@@ -83,7 +84,7 @@ const client = useQueryClient()
 const { icons } = useAppConfig().ui
 const failureText = createFailureText()
 /* A finger's screen: a focus the person did not ask for raises the keyboard over the panel. */
-const isTouch = matchMedia('(pointer: coarse)').matches
+const isTouch = !hasKeys()
 
 const summary = useVoiceSummary()
 const isVisit = computed(() => summary.data.value?.isVisit === true)

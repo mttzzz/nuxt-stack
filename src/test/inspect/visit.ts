@@ -6,7 +6,7 @@ import { failures, idle, version } from './steps/failures.ts'
 import { ofPage } from './steps/finding.ts'
 import { input, search } from './steps/input.ts'
 import { dates, look, lookStretched, widths } from './steps/look.ts'
-import { keyboard, popups, tabs } from './steps/open.ts'
+import { keyboard, popups, tabs, underKeyboard } from './steps/open.ts'
 import { buttons, form, formOffline } from './steps/write.ts'
 import type { Stretch } from './stretch.ts'
 import { limits, within } from './wait.ts'
@@ -57,10 +57,10 @@ export const STEPS: readonly Step[] = [
     run: async (window) => [
       ...(await window.call('measure', 'open')),
       ...((await keyboard(window)) ?? []),
-      ...((await popups(window, { hasKeyboard: true })) ?? []),
+      ...((await popups(window, { raise: (field) => underKeyboard(window, field) })) ?? []),
     ],
   },
-  { name: 'списки', window: 'телефон', run: (window) => popups(window, { hasKeyboard: false }) },
+  { name: 'списки', window: 'телефон', run: (window) => popups(window) },
   { name: 'вкладки', window: 'телефон', run: tabs },
   { name: 'ввод', window: 'телефон', run: input },
   { name: 'много данных', window: 'телефон', data: 'много', run: lookStretched },

@@ -6,6 +6,7 @@ import type { Finding, PageApi } from './api.ts'
 import { axeFindings } from './axe.ts'
 import { findingOn, isForeign, keepingScroll, sceneOf } from './boxes.ts'
 import { CONTENT, language, LOADED, nuxtApp } from './content.ts'
+import * as holding from './held.ts'
 import { captionTorn, LAYOUT, type Rule } from './layout.ts'
 import * as planting from './plants.ts'
 
@@ -18,6 +19,7 @@ const RULES: Record<Parameters<PageApi['measure']>[0], Rule[]> = {
 
 const api: PageApi = {
   ...act,
+  ...holding,
   ...planting,
   axe: axeFindings,
 

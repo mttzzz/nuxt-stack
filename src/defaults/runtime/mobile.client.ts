@@ -1,7 +1,7 @@
 import { defineNuxtPlugin, useHead } from 'nuxt/app'
 import { type ShallowRef, shallowRef } from 'vue'
 
-import { type KeyboardMemory, NAVBAR, rememberKeyboard, visibleAreaOf } from './visible-area.ts'
+import { type KeyboardMemory, NAVBAR, rememberKeyboard, type SeenViewport, visibleAreaOf } from './visible-area.ts'
 
 /* While the person is typing, the shell and the dialogs sit on the visible part of the page: `--view-top` and
    `--view-h` (defaults are in mobile.css). With no field focused we hold nothing, whatever the numbers say:
@@ -12,6 +12,8 @@ const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="
 /* The keyboard takes about this long to slide: we re-read the numbers once more, and until then still treat
    the field just left as active — otherwise the submit button slips out from under the finger. */
 const SETTLE_MS = 400
+/* Above a field that is put at the top of what is seen. */
+const FIELD_GAP_PX = 8
 
 /* The height memory survives a restart, but the glitch after a rotation does not: it lasts as long as the session. */
 const KEYBOARDS = 'nuxt-stack:keyboards'
@@ -115,9 +117,26 @@ export default defineNuxtPlugin(() => {
   /* Of the field just left too: what moved then would slip out from under the finger. */
   let place: ReturnType<typeof placeOf> = 'page'
 
+  /* Reka places a popover and a list by `visualViewport.height` and has no other place to be told it: after a turn, when the phone's number is
+     wrong, they would open under the keys. For as long as it is, the number there is ours. Only a turned app of an iPhone comes here. */
+  let toldOthers: number | undefined
+  /** What the phone itself says, whatever `tellOthers` has put over it. */
+  function told(): SeenViewport {
+    const height: number =
+      toldOthers === undefined ? viewport!.height : Reflect.get(Object.getPrototypeOf(viewport), 'height', viewport)
+    return { width: viewport!.width, offsetTop: viewport!.offsetTop, scale: viewport!.scale, height }
+  }
+  function tellOthers(height: number | undefined): void {
+    if (height === toldOthers) return
+    toldOthers = height
+    if (height === undefined) Reflect.deleteProperty(viewport!, 'height')
+    else Object.defineProperty(viewport!, 'height', { value: height, configurable: true })
+    viewport!.dispatchEvent(new Event('resize'))
+  }
+
   function read(): void {
     const isTyping = isInField() || performance.now() - leftAt < SETTLE_MS
-    const area = isTyping ? visibleAreaOf(viewport!, root.clientHeight, isTurned ? keyboards : undefined) : null
+    const area = isTyping ? visibleAreaOf(told(), root.clientHeight, isTurned ? keyboards : undefined) : null
     if (isInField()) place = placeOf(document.activeElement!)
     if (area) root.dataset['nuxtStackTyping'] = place
     else delete root.dataset['nuxtStackTyping']
@@ -132,6 +151,7 @@ export default defineNuxtPlugin(() => {
       else root.style.removeProperty(name)
     }
     if (!styles && heldBottom !== undefined) root.style.setProperty('--safe-bottom', heldBottom)
+    if (isTurned) tellOthers(area && told().height - area.height > 1 ? area.height : undefined)
   }
   function healStatusBar(): void {
     if (!isPhoneApp || !scale || !COVER.test(scale.value) || !hasLostStatusBar()) return
@@ -151,7 +171,7 @@ export default defineNuxtPlugin(() => {
     const field = document.activeElement
     const height = Number.parseFloat(root.style.getPropertyValue('--view-h'))
     /* If the phone reported the correct height, then it has also shifted the page to the field itself. */
-    const isWrong = viewport!.height - height > 1
+    const isWrong = told().height - height > 1
     if (!isInField() || field === null || !isWrong) {
       revealed = null
       document.body.style.paddingBottom = ''
@@ -165,10 +185,30 @@ export default defineNuxtPlugin(() => {
     document.body.style.paddingBottom = `${String(root.clientHeight - height)}px`
     scrollBy({ top: top + box.height / 2 - height / 2, behavior: 'instant' })
   }
+  /* A phone turned with the keyboard open leaves the page where it was, and the field may be under the keys. Not on an iPad:
+     it scrolls to the field itself, and the height it tells of after a turn has the keyboard taken off twice. Asked again only when the keyboard or
+     the field is another: where the person scrolls after that is theirs. */
+  let looked: { field: Element | null; size: string } | undefined
+  function showField(): void {
+    const field = isInField() ? document.activeElement : null
+    const { width, height: whole } = told()
+    const height = Number.parseFloat(root.style.getPropertyValue('--view-h')) || whole
+    const size = `${String(width)} ${String(height)}`
+    if (field === looked?.field && size === looked.size) return
+    looked = { field, size }
+    if (field === null || viewport!.scale !== 1) return
+    const from = viewport!.pageTop - scrollY
+    const { top, bottom } = field.getBoundingClientRect()
+    /* A small phone on its side tells of less than a field: there its beginning is what has to be seen. */
+    const isTaller = bottom - top > height
+    const isSeen = isTaller ? bottom > from && top < from + height : top >= from - 1 && bottom <= from + height + 1
+    const by = isTaller ? top - from - FIELD_GAP_PX : (top + bottom - height) / 2 - from
+    if (!isSeen) scrollBy({ top: by, behavior: 'instant' })
+  }
   function onSettled(): void {
     /* Not on every event: the memory would end up with a height from the middle of closing. */
     if (isPhoneApp && !isTurned && isInField()) {
-      const known = rememberKeyboard(keyboards, viewport!, root.clientHeight)
+      const known = rememberKeyboard(keyboards, told(), root.clientHeight)
       if (known !== keyboards) save(() => localStorage, KEYBOARDS, JSON.stringify(known))
       keyboards = known
     }
@@ -178,6 +218,7 @@ export default defineNuxtPlugin(() => {
     if (height !== '' && height !== shownHeight) document.activeElement?.scrollIntoView({ block: 'nearest' })
     shownHeight = height
     if (isTurned) revealField()
+    if (isPhone) showField()
   }
   function onChange(): void {
     read()

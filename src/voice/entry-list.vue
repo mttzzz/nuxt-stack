@@ -9,6 +9,7 @@ import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 import { UAlert, UIcon, UInput } from '#components'
 
 import { createFailureText } from '../errors/index.ts'
+import { hasKeys } from '../has-keys.ts'
 import { useReachEnd, useVoiceNews } from './data.ts'
 import { dayWords } from './dates.ts'
 import { SearchIcon } from './icons.ts'
@@ -55,7 +56,7 @@ const retry = (): unknown => (news.isFetchNextPageError.value ? news.fetchNextPa
       :icon="SearchIcon"
       placeholder="Поиск по обновлениям"
       aria-label="Поиск по обновлениям"
-      autofocus
+      :autofocus="hasKeys()"
       class="w-full"
     />
     <ul

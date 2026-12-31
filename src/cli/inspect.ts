@@ -7,6 +7,7 @@ import { KNOWN_FILE, newOf, type Report, REPORTS } from '../test/inspect/finding
 import { axeCode } from '../test/inspect/page.ts'
 import { limits, within } from '../test/inspect/wait.ts'
 import { type PagesOptions, walk } from '../test/inspect/walk.ts'
+import { MacError, macPlace } from '../test/ios/mac.ts'
 
 const PAGES = 'test/pages.ts'
 
@@ -17,9 +18,12 @@ async function loadPages(): Promise<PagesOptions<unknown>> {
   return pages
 }
 
-function print({ pages, causes, failures, stale, untried = [], notes = [] }: Report, isUpdate: boolean): void {
+function print(
+  { pages, causes, failures, stale, untried = [], notes = [] }: Report,
+  { isUpdate, file }: { isUpdate: boolean; file: string },
+): void {
   const fresh = newOf(causes)
-  const lines = [`\nСтраниц ${pages}, находок ${causes.length}, новых ${fresh.length} — ${REPORTS}/pages.json`]
+  const lines = [`\nСтраниц ${pages}, находок ${causes.length}, новых ${fresh.length} — ${REPORTS}/${file}`]
   for (const { text, weight, pages: where, look, picture } of fresh) {
     const places = `${where.slice(0, 3).join(', ')}${where.length > 3 ? ` и ещё ${where.length - 3}` : ''}`
     lines.push(`- ${text} (мест ${weight}: ${places})`, `  ${look}`, ...(picture ? [`  ${picture}`] : []))
@@ -35,14 +39,62 @@ function print({ pages, causes, failures, stale, untried = [], notes = [] }: Rep
   console.log(lines.join('\n'))
 }
 
-/** `nuxt-stack inspect`: code 1 means there are new findings or not everything was inspected. */
+const isRed = ({ causes, failures }: Report, isUpdate: boolean): boolean =>
+  (newOf(causes).length > 0 && !isUpdate) || failures.length > 0
+
+/** Of a walk that could not be made at all: neither green nor a finding. */
+const NOT_CHECKED = 2
+
+const nothing = async (): Promise<void> => {}
+
+/* The walk on devices with iOS. The Mac is asked for before the stand: without it there is nothing to build a stand for. */
+async function inspectHeld(only: string | undefined, isUpdate: boolean): Promise<never> {
+  const place = macPlace()
+  if (Array.isArray(place)) {
+    console.error(`Не проверено: нет Mac с симулятором iOS. Назовите его в ${place.join(', ')} (docs/inspect.md)`)
+    process.exit(NOT_CHECKED)
+  }
+  const pages = await loadPages()
+  await pages.stack.assertReady()
+  if (pages.seed !== undefined) await within(limits.walkMs(0), pages.seed(), 'seed')
+  const { chromium } = await import('@playwright/test')
+  const { walkHeld } = await import('../test/inspect/ios/walk.ts')
+  const browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false })
+  /* Cut off, it still gives the Mac back and leaves no device running there. */
+  let giveBack = nothing
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    process.once(signal, () => void giveBack().finally(() => process.exit(NOT_CHECKED)))
+  }
+  try {
+    const report = await walkHeld(browser, pages, place, {
+      only,
+      isUpdate,
+      log: (line) => console.log(line),
+      onOpen: (back) => (giveBack = back),
+    })
+    print(report, { isUpdate, file: 'ios.json' })
+    process.exit(isRed(report, isUpdate) ? 1 : 0)
+  } catch (error) {
+    if (!(error instanceof MacError)) throw error
+    console.error(`Не проверено: ${error.message}`)
+    process.exit(NOT_CHECKED)
+  }
+}
+
+/** `nuxt-stack inspect`: code 1 means there are new findings or not everything was inspected; with `--ios` 2 is a walk that was not made. */
 export async function main(args: string[]): Promise<void> {
   const { values } = parseArgs({
     args,
-    options: { quick: { type: 'boolean' }, only: { type: 'string' }, update: { type: 'boolean' } },
+    options: {
+      ios: { type: 'boolean' },
+      quick: { type: 'boolean' },
+      only: { type: 'string' },
+      update: { type: 'boolean' },
+    },
   })
   const { quick: isQuick = false, only, update: isUpdate = false } = values
   applyEnvTestFallback()
+  if (values.ios) await inspectHeld(only, isUpdate)
   const pages = await loadPages()
   await pages.stack.assertReady()
   if (pages.seed !== undefined) await within(limits.walkMs(0), pages.seed(), 'seed')
@@ -50,7 +102,7 @@ export async function main(args: string[]): Promise<void> {
   const { chromium } = await import('@playwright/test')
   const browser = await chromium.launch()
   const report = await walk(browser, pages, { isQuick, only, isUpdate, log: (line) => console.log(line) })
-  print(report, isUpdate)
+  print(report, { isUpdate, file: 'pages.json' })
   /* The seed's database connections would keep the process open, and the browser shuts down together with it. */
-  process.exit((newOf(report.causes).length > 0 && !isUpdate) || report.failures.length > 0 ? 1 : 0)
+  process.exit(isRed(report, isUpdate) ? 1 : 0)
 }

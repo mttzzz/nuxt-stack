@@ -6,6 +6,7 @@ import { computed, ref, toValue, useTemplateRef } from 'vue'
 
 import { UButton, UListbox } from '#components'
 
+import { hasKeys } from '../has-keys.ts'
 import { say } from '../words/tables/index.ts'
 import type { SelectOption } from './filters.ts'
 import { keepHighlight } from './keep-highlight.ts'
@@ -80,13 +81,16 @@ const items = computed(() => {
 const picked = computed(() => items.value.filter(({ value }) => ids.value.has(String(value))).map(({ value }) => value))
 
 /* The clicked button disappears: focus goes back to the search. */
+function toSearch(): void {
+  if (hasKeys()) panel.value?.querySelector('input')?.focus()
+}
 function clear(): void {
-  panel.value?.querySelector('input')?.focus()
+  toSearch()
   filters.updateFilter(token.key, [])
 }
 
 async function retry(): Promise<void> {
-  panel.value?.querySelector('input')?.focus()
+  toSearch()
   isRetrying.value = true
   const hold = new Promise((resolve) => {
     setTimeout(resolve, 500)
@@ -105,7 +109,7 @@ async function retry(): Promise<void> {
       v-model:search-term="term"
       size="sm"
       multiple
-      autofocus
+      :autofocus="hasKeys()"
       value-key="value"
       :aria-label="token.label"
       :items="items"

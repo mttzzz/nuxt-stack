@@ -8,6 +8,7 @@ import { UButton, UFieldGroup, UIcon, UListbox, UPopover, UTooltip } from '#comp
 
 import { say } from '../words/tables/index.ts'
 import FilterOptions from './filter-options.vue'
+import { onListAutoFocus } from './open-focus.ts'
 import type { PresetAs } from './preset-value.ts'
 import { useSelectSearch } from './select-search.ts'
 import type { FilterToken, Filters } from './use-filters.ts'
@@ -94,7 +95,10 @@ onMounted(() => {
     class="mega-filter-token chip"
   >
     <UFieldGroup size="xs">
-      <UPopover v-model:open="isOpen">
+      <UPopover
+        v-model:open="isOpen"
+        :content="token.type === 'select' ? { onOpenAutoFocus: onListAutoFocus } : undefined"
+      >
         <UTooltip
           :text="token.valueLabel"
           :open="isTold"

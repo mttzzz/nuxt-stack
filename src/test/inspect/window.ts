@@ -113,6 +113,8 @@ export interface InspectWindow {
   /** Fast-forwards the page clock. */
   skip: (ms: number) => Promise<void>
   path: () => string
+  /** Of the window. */
+  size: () => Promise<{ width: number; height: number }>
   close: () => Promise<void>
 }
 
@@ -125,7 +127,8 @@ interface Publication {
   data?: { t?: string; d?: { ids?: string[]; days?: unknown; at?: unknown } }
 }
 
-const REFUSAL = {
+/** The answer to a request the walk does not let through. */
+export const REFUSAL = {
   status: 500,
   contentType: 'application/json',
   body: '{"error":true,"status":500,"message":"Internal Server Error"}',
@@ -134,7 +137,15 @@ const PASS = '/api/realtime/token'
 const NO_SOURCE = /^Failed to load resource:/u
 const isRead = (method: string): boolean => ['GET', 'HEAD', 'OPTIONS'].includes(method)
 /** What of the page code returns findings with an element on the page. */
-const FINDS = new Set<keyof PageApi>(['measure', 'stickies', 'toastBand'])
+export const FINDS: ReadonlySet<keyof PageApi> = new Set<keyof PageApi>([
+  'measure',
+  'stickies',
+  'toastBand',
+  'unstill',
+  'underEdges',
+  'uninvited',
+  'typing',
+])
 
 const contextOptions = (origin: string, zone = 'Europe/Minsk'): BrowserContextOptions => ({
   baseURL: origin,
@@ -387,6 +398,7 @@ export async function openWindow(browser: Browser, options: WindowOptions): Prom
       const { pathname, search } = new URL(page.url())
       return `${pathname}${search}`
     },
+    size: async () => page.viewportSize()!,
     close: () => context.close(),
   }
   await context.route(foreign, async (route) => {
