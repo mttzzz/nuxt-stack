@@ -135,6 +135,11 @@ const THEME: Theme = {
     },
   },
   dashboardToolbar: { slots: { root: AREA } },
+  /* The body of a panel is a column, and in a low window a card or an alert, which cuts what does not fit, was squeezed there: its last button
+     could not be reached, as there was nothing to scroll. One with a scroller inside is meant to shrink. */
+  dashboardPanel: {
+    slots: { body: `[:where(&>[data-slot=root].overflow-hidden:not(:has(${SCROLLER})))]:shrink-0` },
+  },
   dashboardSidebarToggle: {
     base: [
       `relative justify-center pointer-coarse:${HEADER_WIDTH} pointer-coarse:after:absolute`,

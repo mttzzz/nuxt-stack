@@ -541,6 +541,17 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(await header().isVisible()).toBe(true)
     })
 
+    test('a card in the body of a panel is not squeezed, nor is an alert; a card with a list of its own shrinks', async () => {
+      await open('/cards', { viewport: LYING })
+      const cut = (id: string) =>
+        page.getByTestId(id).evaluate((element) => element.scrollHeight - element.clientHeight)
+      expect(await cut('card')).toBeLessThanOrEqual(0)
+      expect(await cut('alert')).toBeLessThanOrEqual(0)
+      await page.getByRole('button', { name: 'Создать' }).scrollIntoViewIfNeeded()
+      await inside(page.getByRole('button', { name: 'Создать' }), { top: 0, height: LYING.height })
+      expect(await heightOf(page.getByTestId('list'))).toBeLessThan(200)
+    })
+
     test('a window: a low head and foot, the line under the title gone while something is typed', async () => {
       await open('/low', { viewport: LYING })
       await openWindow('Окно')
