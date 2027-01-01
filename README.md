@@ -30,6 +30,7 @@ The rest are only for what you connect:
 | `/tables/data-table`                                                                                         | `@nuxt/ui`                                |
 | `/tables/filter-bar`                                                                                         | `@nuxt/ui`, `@internationalized/date`     |
 | `/tables/sortable-header`                                                                                    | `@nuxt/ui`                                |
+| `/search-field`                                                                                              | `@nuxt/ui`                                |
 | `/sidebar/menu`, `/sidebar/top`, `/sidebar/person`, `/sidebar/theme-button`                                  | `@nuxt/ui`                                |
 | `/avatars/person`, `/avatars/edit`                                                                           | `@nuxt/ui`                                |
 | `/profile/board`                                                                                             | `@nuxt/ui`                                |
@@ -73,7 +74,7 @@ export default defineNuxtConfig({
 | `stack.requiredEnv`    | [what the server will not start without](docs/boot-check.md): not checked by default                       | —        |
 | `stack.headers`        | [security headers](docs/defaults.md); an app inside a frame needs `frameAncestors`                         | `false`  |
 | `stack.search`         | [whether search engines see the site](docs/defaults.md#search-engines--stacksearch): an answer is required | `true`   |
-| `stack.version`        | [polling for a new build](docs/version.md)                                                                 | `false`  |
+| `stack.version`        | [polling for a new build and the notice of it](docs/version.md)                                            | `false`  |
 | `stack.unknownApi`     | [404 for an unknown `/api/**`](docs/version.md)                                                            | `false`  |
 | `stack.mobile`         | [Nuxt UI shell and modals above the phone keyboard](docs/interface.md#phone-and-tablet)                    | `false`  |
 | `stack.keepFetchRetry` | [`$fetch` without retries](docs/errors.md)                                                                 | `true`   |
@@ -117,6 +118,7 @@ With `client: false` there is neither the Sentry script in `<head>` nor `/api/se
 | `/sessions`                                                                 | [device list, revocation, end of sessions](docs/sessions.md)                                                                                                                                                                             |
 | `/lists`                                                                    | [infinite lists, filters and selects on the server](docs/lists.md)                                                                                                                                                                       |
 | `/tables`, `/tables/data-table`                                             | [list table, filter panel; rows, address and filters separately](docs/tables.md)                                                                                                                                                         |
+| `/search-field`                                                             | [a search field that is never narrower than its hint](docs/interface.md#the-search-field)                                                                                                                                                |
 | `/sidebar/menu`, `/sidebar/top`, `/sidebar/person`, `/sidebar/theme-button` | [a sidebar: its menu, its top with the logo, theme and collapse, the person at the bottom; the one theme switch](docs/interface.md#the-top-of-the-sidebar-and-the-theme)                                                                 |
 | `/money`, `/money/byn.css`                                                  | [amount in Belarusian rubles and the ruble currency symbol](docs/money.md)                                                                                                                                                               |
 | `/live`, `/live/redis`                                                      | [live connection, bridge between pods](docs/live.md)                                                                                                                                                                                     |

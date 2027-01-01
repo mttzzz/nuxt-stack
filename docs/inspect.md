@@ -142,7 +142,9 @@ bunx nuxt-stack inspect --ios --only /orders
 - **Exit code 2: not checked.** No Mac is named, it does not answer, the lock was not given, the disk is nearly full. It is never green.
 - Findings go the way of the others: the same keys, the same `test/known-findings.json` (`"by": "ios"`), pictures of the whole screen in
   `.tmp/inspect/pictures/ios/`, the summary in `.tmp/inspect/ios.json`. What a device did not reach is named in `failures`.
-- Writes are refused from the first press, as in the walk above. The pages get no live messages.
+- Writes are refused from the first press, as in the walk above. The pages get no live messages. No file is saved: iOS would show it over the whole screen instead
+  of the app.
+- Twenty pages take about five minutes, a hundred about eighteen: the newest iPhone, which turns every page, is the last to end.
 
 ### What is looked at, and on what
 
@@ -158,7 +160,8 @@ the one way that is the hardest for it:
 | iPad Pro 13″                             | app, sideways    | place, windows behind buttons                                   | the computer's layout under a finger                                                                                                                                                    |
 
 Once per device, on the first page that lets it be done: a finger drags the header of an app; the device is turned and turned back with the keyboard open. The
-other roles are opened by whichever device is free, and only looked at: their menus and buttons are what differs. Lists and buttons of the same name are
+other roles are opened by whichever device is free, and only looked at: their menus and buttons are what differs. A page that leads the first role away is walked in full
+as the first role it lets in. Lists and buttons of the same name are
 opened once per device.
 
 Where a page lies on the screen and where the keyboard begins is measured at the start of each device, on a page of one colour: a new device or a new
@@ -195,7 +198,7 @@ Only in the walk:
 | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Opening                                                                   | an error screen instead of the page; a request made twice, a server refusal, a foreign address, an error in the console; a broken image; endless loading; contrast; a button, field, window without a name; a date depends on the time zone                          |
 | Finger                                                                    | a button visible only under the mouse, smaller than 24 px right next to a neighboring one; pinned content ate the screen; a field under the phone keyboard                                                                                                           |
-| Widths from 320 to 1920                                                   | everything about place on the screen, and a button label that breaks apart at some of the widths                                                                                                                                                                     |
+| Widths from 320 to 1920                                                   | everything about place on the screen, and a button label that breaks apart at some of the widths; the hint of a field in every window a button opens, the search of the portal included                                                                              |
 | Lists, menus, tabs                                                        | did not fit, led away from the page, cannot be closed with the Escape key                                                                                                                                                                                            |
 | Input                                                                     | `12.50` and `12,50` became a different number; wheel, Home and End change a number; the year replaced; typed input silently discarded; search does not search, erases what was typed, does not come back on «Назад»                                                  |
 | The server returns no data                                                | response 500, a dropped connection and silence, for all requests and for each one separately: a failure passed off as emptiness, the screen says nothing or is blank, words meant for developers; the page did not come back with the connection; hammers the server |
@@ -203,6 +206,10 @@ Only in the walk:
 | The page is simply left open                                              | one request more often than four times a minute; a new-version notification covered a button                                                                                                                                                                         |
 | Once per portal                                                           | a role opened a page and a request was refused; a failure to read the session threw the user off the page; the "not found" page is not in Russian                                                                                                                    |
 | [Live data](realtime.md#what-the-inspection-finds), with `stack.realtime` | a read that names neither its tables nor a reason; a table the server reads and `meta.live` does not name; a table a live query reads and `defineTables` excuses; a changed row the tab is not told of, or does not read again                                       |
+
+«Подсказка обрезана» compares the words of a hint, as they are drawn, with the room between the paddings of its field. Mostly the room is there and is kept for a cross
+nobody sees, or the neighbours have pressed the field together: [what to do](interface.md#the-search-field). A field past the edge of a wide table that scrolls is not
+cut, and a hint in a `textarea` goes on in the next line.
 
 A plausible but wrong number, a third-party service's silence, and input that the form does not allow but the endpoint accepts — these it will not see.
 

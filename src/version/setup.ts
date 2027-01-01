@@ -1,8 +1,13 @@
-import { addNitroPlugin, addPlugin, addTemplate, createResolver } from '@nuxt/kit'
+import { addNitroPlugin, addPlugin, addTemplate, createResolver, hasNuxtModule } from '@nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
 
-/** Own polling for a new build instead of Nuxt's polling, a full load on the next navigation, and `useNewVersion`. */
-export function setupVersion(nuxt: Nuxt): void {
+export interface VersionOptions {
+  /** `false`: the package says nothing of a new build by itself, and without `useNewVersion({ notify })` nobody does. */
+  notice?: false
+}
+
+/** Own polling for a new build instead of Nuxt's polling, a full load on the next navigation, the notice and `useNewVersion`. */
+export function setupVersion(nuxt: Nuxt, { notice }: VersionOptions = {}): void {
   const { experimental } = nuxt.options
   if (!nuxt.options.dev && !experimental.appManifest) {
     throw new Error(
@@ -20,14 +25,16 @@ export function setupVersion(nuxt: Nuxt): void {
   /* There are no builds in dev. */
   if (nuxt.options.dev) return
 
+  const hasNotice = notice !== false && hasNuxtModule('@nuxt/ui', nuxt)
   const { dst } = addTemplate({
     filename: 'nuxt-stack/version-config.mjs',
     write: true,
     /* Nuxt's own `chunk-reload` plugin (present without the guard) would reload on this hook on any navigation, bypassing
        `canReload`. We read the setting here: by this time all modules have run. */
     getContents: () =>
-      `export const navigationReload = ${String(navigationReload)}\nexport const emitManifestUpdate = ${String(!String(experimental.emitRouteChunkError).startsWith('automatic'))}\n`,
+      `export const navigationReload = ${String(navigationReload)}\nexport const emitManifestUpdate = ${String(!String(experimental.emitRouteChunkError).startsWith('automatic'))}\nexport const hasNotice = ${String(hasNotice)}\n`,
   })
   nuxt.options.alias['#nuxt-stack/version/config'] = dst
   addPlugin({ src: resolver.resolve('./runtime/plugin.client.ts'), mode: 'client' })
+  if (hasNotice) addPlugin({ src: resolver.resolve('./runtime/notice.client.ts'), mode: 'client' })
 }

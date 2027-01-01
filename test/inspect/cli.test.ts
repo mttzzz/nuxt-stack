@@ -41,7 +41,7 @@ async function inspect(...args: string[]) {
   return { code, output, report, keys: report.causes.map(({ key }) => key) }
 }
 
-/* What is broken in the pages of the fixture on purpose, and one that the notice of Nuxt UI brings along. */
+/* What is broken in the pages of the fixture on purpose. The notice of a new version is the package's, and covers nothing in any of them. */
 const PLANTED = [
   /* `/orders`: the header buttons left no room for the title. */
   'за краем | /orders | div{root} > div{right} > button{base}',
@@ -58,7 +58,6 @@ const PLANTED = [
   /* The phone title wraps: with next to no room left it is a word a line. */
   'слова столбиком | /orders | div{root} > div{left} > h1{title}',
   'страница роли открыта, а запрос отказан | * | # GET /api/settings',
-  'уведомление закрыло кнопку | * | div(region) > ol{viewport}',
 ]
 
 describe('nuxt-stack inspect', () => {

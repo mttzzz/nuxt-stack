@@ -48,7 +48,7 @@ test('в разметке одна строка viewport, и страница и
   ])
 })
 
-describe.each(engines)('$name', ({ launch }) => {
+describe.each(engines)('$name', ({ name: engine, launch }) => {
   let browser: Browser
   let page: Page
   beforeAll(async () => {
@@ -384,6 +384,23 @@ describe.each(engines)('$name', ({ launch }) => {
       await keyboard({ top: 0, height: 941 })
       await sure(941)
     })
+  })
+
+  test("a window of the project's own content scrolls while something is typed, the field in view and the button within reach", async () => {
+    await open('/own-window')
+    const dialog = page.getByRole('dialog')
+    await dialog.waitFor()
+    expect(await dialog.evaluate((element) => getComputedStyle(element).overflowY)).toBe('hidden')
+    await field('последнее').evaluate((element) => element.focus({ preventScroll: true }))
+    await keyboard({ top: 0, height: 400 })
+    await inside(field('последнее'), { top: 0, height: 400 })
+    /* At once, or the phone moves the whole page after it. */
+    await dialog.evaluate((element) => (element.scrollTop = 0))
+    await keyboard({ top: 0, height: 380 })
+    expect((await edges(field('последнее'))).bottom).toBeLessThanOrEqual(380)
+    await dialog.hover()
+    await page.mouse.wheel(0, 2_000)
+    await inside(page.getByRole('button', { name: 'Создать роль' }), { top: 0, height: 400 })
   })
 
   describe('a small phone turned while typing: 90 px are left', () => {
@@ -777,9 +794,28 @@ describe.each(engines)('$name', ({ launch }) => {
       page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom').trim())
     /* As the phone does: the areas are there with `viewport-fit=cover` only. */
     const areas = () => page.addStyleTag({ content: ':root { --safe-bottom: 34px }' })
+    const BAR = LOST - HEALTHY
+    const MEMORY = { '428x926 bar': BAR, '428x926 bottom': 34 }
+    const ROOM = { top: `${BAR}px`, height: `${HEALTHY}px`, bottom: '34px' }
+    const NOTHING = { top: '', height: '', bottom: '' }
+    const strip = () => page.locator('.nuxt-stack-status-strip')
+    /** What the page has put into the variables itself. */
+    const held = () =>
+      page.evaluate(() => {
+        const { style } = document.documentElement
+        return {
+          top: style.getPropertyValue('--view-top'),
+          height: style.getPropertyValue('--view-h'),
+          bottom: style.getPropertyValue('--safe-bottom'),
+        }
+      })
+    const holds = (expected: Awaited<ReturnType<typeof held>>) =>
+      until(async () => Bun.deepEquals(await held(), expected), held)
     let traces: string[]
+    let starts: string[]
     beforeEach(() => {
       traces = []
+      starts = []
     })
 
     async function start(
@@ -795,7 +831,7 @@ describe.each(engines)('$name', ({ launch }) => {
           )
         page.on('request', (request) => {
           const { search } = new URL(request.url())
-          if (search.startsWith('?ios-status-bar=')) traces.push(search)
+          if (search.startsWith('?ios-status-bar=')) (search.includes('=ok_') ? starts : traces).push(search)
         })
       })
       await page.locator('[data-testid=header], main').first().waitFor()
@@ -880,8 +916,9 @@ describe.each(engines)('$name', ({ launch }) => {
         async () => traces.length > 0,
         async () => traces,
       )
-      expect(traces[0]).toMatch(/^\?ios-status-bar=start_[5-9]\d{3}_926_926_926_926_0_0_0_0_1000_926_0$/u)
-      expect((await edges(header())).top).toBe(0)
+      expect(traces[0]).toMatch(/^\?ios-status-bar=start_[5-9]\d{3}_926_926_926_926_0_0_0_0_1000_926_47$/u)
+      /* Nothing is remembered yet: the page keeps clear of the clock by the usual size of it. */
+      expect(await held()).toEqual(ROOM)
       await areas()
       expect(await bottom()).toBe('34px')
     })
@@ -896,6 +933,7 @@ describe.each(engines)('$name', ({ launch }) => {
       await page.waitForTimeout(1500)
       expect(await tag()).toContain('viewport-fit=cover')
       expect(await held()).toEqual(NOTHING)
+      expect([...traces, ...starts]).toEqual([])
     })
 
     test('an iPhone on its side has no status bar to lose', async () => {
@@ -904,26 +942,11 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(await tag()).toContain('viewport-fit=cover')
     })
 
-    const BAR = LOST - HEALTHY
-    const MEMORY = { '428x926 bar': BAR, '428x926 bottom': 34 }
-    const ROOM = { top: `${BAR}px`, height: `${HEALTHY}px`, bottom: '34px' }
-    const NOTHING = { top: '', height: '', bottom: '' }
-    const strip = () => page.locator('.nuxt-stack-status-strip')
-    /** What the page has put into the variables itself. */
-    const held = () =>
-      page.evaluate(() => {
-        const { style } = document.documentElement
-        const [top, height, bottom] = ['--view-top', '--view-h', '--safe-bottom'].map((name) =>
-          style.getPropertyValue(name),
-        )
-        return { top, height, bottom }
-      })
-    const holds = (expected: Awaited<ReturnType<typeof held>>) =>
-      until(async () => Bun.deepEquals(await held(), expected), held)
     const draggedBy = () => page.evaluate(() => document.scrollingElement!.scrollHeight - innerHeight)
     /** What is held in the very event that tells of the new size. */
     async function heldAtOnce(width: number, height: number) {
       await page.evaluate(() => {
+        document.title = ''
         addEventListener(
           'resize',
           () => (document.title = document.documentElement.style.getPropertyValue('--view-top') || 'nothing'),
@@ -931,7 +954,7 @@ describe.each(engines)('$name', ({ launch }) => {
         )
       })
       await page.setViewportSize({ width, height })
-      await page.waitForFunction(() => /^(nothing|\d+px)$/u.test(document.title))
+      await page.waitForFunction(() => /^(?:nothing|\d+px)$/u.test(document.title))
       return page.title()
     }
     async function hide(): Promise<void> {
@@ -960,6 +983,35 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(await memory()).toBe('not written again')
     })
 
+    test('a start in order leaves one line: when the bar came, or that it was there already', async () => {
+      const line = () =>
+        until(
+          async () => starts.length > 0,
+          async () => starts,
+        )
+      await start()
+      await line()
+      await page.reload()
+      await header().waitFor()
+      await resize(428, HEALTHY)
+      expect(starts).toEqual([expect.stringMatching(/^\?ios-status-bar=ok_\d+_47_0_seen$/u)])
+      await page.context().close()
+
+      starts = []
+      await start(starting)
+      await page.waitForTimeout(1000)
+      expect(starts).toEqual([])
+      const before = await page.evaluate(() => performance.now())
+      await resize(428, HEALTHY)
+      await resize(428, LOST)
+      await resize(428, HEALTHY)
+      expect(starts).toEqual([expect.stringMatching(/^\?ios-status-bar=ok_\d+_47_0$/u)])
+      const at = Number(starts[0]!.split('_')[1])
+      expect(at).toBeGreaterThanOrEqual(Math.floor(before))
+      /* The moment it came, not the one the page was sure of it. */
+      expect(at).toBeLessThan(before + 350)
+    })
+
     test('a start without the bar: the page makes the room long before it gives up the edges', async () => {
       await start(starting, true, { memory: MEMORY })
       await holds(ROOM)
@@ -982,8 +1034,16 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(traces[0]).toMatch(/^\?ios-status-bar=start_[5-9]\d{3}_926_926_926_926_0_0_0_0_1000_926_47$/u)
     })
 
-    test('the numbers of another screen are not taken', async () => {
-      await start(starting, true, { memory: { '402x874 bar': 62, '402x874 bottom': 34 } })
+    test('the numbers of another screen are not taken; a phone with a button has a low bar and nothing at the bottom', async () => {
+      const small = { width: 375, height: 667 }
+      await start({ ...phone, viewport: small, screen: small }, true, { memory: { '402x874 bar': 62 } })
+      await holds({ top: '20px', height: '647px', bottom: '0px' })
+    })
+
+    test.if(engine === 'chromium')('an app that goes under the clock by its own will is left there', async () => {
+      await start(starting)
+      const session = await page.context().newCDPSession(page)
+      await session.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 47, bottom: 34 } })
       await page.waitForTimeout(2000)
       expect(await held()).toEqual(NOTHING)
     })
@@ -992,8 +1052,11 @@ describe.each(engines)('$name', ({ launch }) => {
       await start(starting, true, { memory: MEMORY })
       const now = await page.evaluate(() => performance.now())
       await page.waitForTimeout(Math.max(0, ms - now))
-      expect(await heldAtOnce(428, HEALTHY)).toBe('nothing')
+      expect(await heldAtOnce(428, HEALTHY - 1)).toBe('nothing')
       await page.waitForTimeout(1200)
+      /* What a page without `viewport-fit=cover` measures is not remembered. */
+      const memory = await page.evaluate(() => localStorage.getItem('nuxt-stack:status-bars'))
+      expect(JSON.parse(memory!)).toMatchObject({ '428x926 bar': ms > 5000 ? BAR : BAR + 1 })
       /* The edges once given up, the phone tells of no inset any more. */
       expect(await held()).toEqual({ ...NOTHING, bottom: ms > 5000 ? '34px' : '' })
       expect((await edges(header())).top).toBe(0)

@@ -48,6 +48,12 @@ export function statusBarOf(memory: StatusBarMemory, screenSize: string): Status
   return bar === undefined || bottom === undefined ? undefined : { bar, bottom }
 }
 
+/** For a phone not seen with its bar yet. Of those without a button the least is taken: with an island the bar is 12-15 px higher, and the header of
+ *  a page has that much above its words, while on the others more would be a blank strip. */
+export function likelyStatusBar({ width, height }: Pick<Screen, 'width' | 'height'>): StatusBar {
+  return Math.max(width, height) >= 2 * Math.min(width, height) ? { bar: 47, bottom: 34 } : { bar: 20, bottom: 0 }
+}
+
 /** The memory with the new numbers; the previous one if they are the same or the bar cannot be one. */
 export function rememberStatusBar(
   memory: StatusBarMemory,

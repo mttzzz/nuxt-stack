@@ -21,6 +21,8 @@ const PLANTS: Record<string, string> = {
     <td style="width:100px;white-space:nowrap">Название заказа подлиннее</td><td style="width:200px;padding-left:160px">12</td>
   </tr></tbody></table>`,
   'подпись усечена': `<button style="${BUTTON};width:120px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Отправить заказ на склад</button>`,
+  'подсказка обрезана':
+    '<input placeholder="Номер заказа, имя клиента или телефон" style="min-width:0;width:120px;height:40px;border:1px solid #666">',
   'заголовок пропал':
     '<div style="display:flex;width:200px"><h1 style="min-width:0;flex:1 1 0;overflow:hidden;white-space:nowrap">Завершённые заказы</h1><div style="flex:none;width:200px">Все</div></div>',
   'слова столбиком': '<div style="width:10px;overflow-wrap:anywhere">Иванова Мария Петровна</div>',
