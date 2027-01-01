@@ -185,7 +185,11 @@ export function heldWindow({
       const page = bridge.page()
       return page !== undefined && page.id !== before && page.isInstalled === isInstalled
     }
-    if (!(await until(isNew, seconds * 1_000))) throw new Error('страница на устройстве не открылась')
+    const { count: earlier } = bridge.asked()
+    if (await until(isNew, seconds * 1_000)) return
+    const { count, last } = bridge.asked()
+    const what = count === earlier ? 'ничего не запросила' : `запросов ${String(count - earlier)}, последний ${last}`
+    throw new Error(`страница на устройстве не открылась: ${what}`)
   }
 
   async function load(address: string): Promise<void> {

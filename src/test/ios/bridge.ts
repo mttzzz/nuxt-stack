@@ -35,6 +35,8 @@ export interface Bridge {
   visitor: Visitor
   /** From now on writes are refused, as in the other walk. */
   isHeld: boolean
+  /** What the device has asked for so far, for a page that does not open: has it asked at all? */
+  asked: () => { count: number; last: string }
   /** Nothing of the stand is being waited for. */
   isQuiet: () => boolean
   /** The page a person sees, if it listens. */
@@ -157,6 +159,7 @@ export function openBridge({ target, code }: { target: string; code: string }): 
   const { origin, host } = new URL(target)
   const listeners = new Map<string, Listener>()
   const waiting = new Map<number, { page: string; settle: (answer: { value?: unknown; error?: string }) => void }>()
+  const asked = { count: 0, last: '' }
   const injected = script(`${code};(${listen.toString()})(${JSON.stringify(OURS)})`)
   let jobs = 0
   let lastPath = ''
@@ -170,6 +173,7 @@ export function openBridge({ target, code }: { target: string; code: string }): 
   const bridge: Omit<Bridge, 'port' | 'close'> = {
     visitor: { cookies: [], storage: [] },
     isHeld: false,
+    asked: () => ({ ...asked }),
     isQuiet: () => inFlight === 0,
     page: () => {
       const page = current()
@@ -268,6 +272,10 @@ export function openBridge({ target, code }: { target: string; code: string }): 
         const address = `${origin.replace('http', 'ws')}${pathname}${search}`
         const data: Pipe = { address, protocol: request.headers.get('sec-websocket-protocol'), early: [] }
         return self.upgrade(request, { data }) ? undefined : new Response(null, { status: 426 })
+      }
+      if (!pathname.startsWith(OURS)) {
+        asked.count += 1
+        asked.last = pathname
       }
       if (pathname === `${OURS}/next`) return next(request)
       if (pathname === `${OURS}/seen`) {
