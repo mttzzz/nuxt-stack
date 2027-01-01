@@ -1,7 +1,8 @@
 /* THE NOTICE OF A NEW VERSION COVERS NOTHING THE PERSON CANNOT UNCOVER: it stays for hours. All other notices have one place, the bottom of the window, over
    whatever is there. While this one is shown, what lies under it is looked at:
    - what stands there by itself has the notice above it, and the notices beside it go along: they are one stack;
-   - what scrolls stays under it, and the end of the scroll gets room to come out.
+   - what scrolls stays under it, and the end of the scroll gets room to come out;
+   - what is dragged by hand, a map, stays under it too: every drag would bring other things there, and the notice would jump after each.
    With nothing there, and once it is gone, the notices are where Nuxt UI puts them. */
 
 import { watch } from 'vue'
@@ -11,6 +12,8 @@ import { PRESSABLE } from './pressable.ts'
 const NOTICES = 'ol[data-slot="viewport"]'
 const CONTROL = `${PRESSABLE}, [role="option"], [contenteditable="true"]`
 const FIELD = 'input, textarea, [contenteditable="true"]'
+/** What the person drags to and fro: of Vue Flow, and of whatever else the project marks. The buttons beside it stand. */
+const DRAGGED = '.vue-flow__transformationpane, [data-pannable]'
 
 /** As Nuxt UI leaves between a notice and the edge of the window. */
 const GAP_PX = 16
@@ -92,7 +95,8 @@ function homeOf(element: Element): HTMLElement | undefined {
 const barOf = (scroller: HTMLElement): HTMLElement | undefined =>
   [...scroller.querySelectorAll<HTMLElement>('.sticky[class*="bottom-"]')].find((bar) => {
     let around = bar.parentElement
-    while (around && around !== document.body && getComputedStyle(around).overflowY === 'visible')
+    /* `clip`, which Nuxt UI gives every table, cuts but does not scroll. */
+    while (around && around !== document.body && /visible|clip/u.test(getComputedStyle(around).overflowY))
       around = around.parentElement
     return (around === document.body ? page : around) === scroller && isPinned(bar)
   })
@@ -100,7 +104,7 @@ const barOf = (scroller: HTMLElement): HTMLElement | undefined =>
 /** Where the content of a scroll area ends and what follows it. */
 interface Room {
   scroller: HTMLElement
-  side: 'paddingBottom' | 'marginTop'
+  side: 'paddingBottom' | 'marginTop' | 'marginBottom'
   px: number
 }
 
@@ -160,6 +164,7 @@ function place(): void {
   for (;;) {
     const area = areaAt(px)
     const standing = [...new Set([...found].flatMap((element) => element.closest(CONTROL) ?? []))]
+      .filter((control) => !control.closest(DRAGGED))
       .map((control) => ({ control, ...scrollerOf(control, area, full) }))
       /* As tall as half the window, a whole letter say, it cannot be stepped over, and the notice covers a part of it only. */
       .filter(({ scroller, top, bottom: end }) => scroller === null && end - top <= most)
@@ -187,12 +192,19 @@ function place(): void {
   for (const scroller of new Set([...found].map((element) => scrollerOf(element, area, full).scroller))) {
     if (!scroller) continue
     const bar = barOf(scroller)
+    /* The totals of a table are a part of it, and a part has no margins: the table ends higher with them in it. */
+    const table = bar?.closest('table')
     const edge =
-      bar?.getBoundingClientRect().top ??
-      (scroller === page ? page.clientHeight : scroller.getBoundingClientRect().bottom)
+      bar && !table
+        ? bar.getBoundingClientRect().top
+        : scroller === page
+          ? page.clientHeight
+          : scroller.getBoundingClientRect().bottom
+    if (edge <= area.top) continue
+    const room = edge - area.top + GAP_PX
     /* The padding of a scroll area would lift its bar too. */
-    if (edge > area.top)
-      needed.set(bar ?? scroller, { scroller, side: bar ? 'marginTop' : 'paddingBottom', px: edge - area.top + GAP_PX })
+    if (table) needed.set(table, { scroller, side: 'marginBottom', px: room })
+    else needed.set(bar ?? scroller, { scroller, side: bar ? 'marginTop' : 'paddingBottom', px: room })
   }
   giveRoom(needed, isChat)
 }

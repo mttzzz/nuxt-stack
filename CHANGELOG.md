@@ -1,5 +1,18 @@
 # Changes
 
+## 3.40.0
+
+Роботу: можно
+
+Carries 3.39.0, which was not rolled out on its own: read its section too.
+
+- **The notice of a new version keeps its place over a map that is dragged by hand.** Every drag brought other cards under it, and it jumped after each. What lies in the pane of Vue Flow stays under it like
+  what scrolls; the buttons beside the pane lift it. Another map or board: `data-pannable` on the element that is moved.
+- **The totals of a `sticky` `UTable` stay at the bottom of the table under the notice,** and come out from under it together with the last row at the end of the scroll. They hung in the middle of the table.
+- `SearchField` without a width of its own no longer grows by 26 px with the first letter: its neighbours stay where they are.
+- **A migration no longer stops everybody while it waits for a table.** Its transactions (drizzle's, pg-boss's, those of the `voice` and `realtime` steps) give a lock up after 1.5 s and are made again for up to 3 minutes of a run; then the rollout fails naming the table and who holds it. Nothing to do in a project. A table held again and again for longer than 1.5 s now fails the rollout instead of being waited for; `migrate({ patience: false })` waits as before, `patience: { lockTimeoutMs, totalMs }` changes the numbers.
+- `patiently(client, (sql) => …)` from `/migrate` gives a step of your own or `after` the same.
+
 ## 3.39.0
 
 Роботу: можно
