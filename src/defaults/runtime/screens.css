@@ -52,10 +52,11 @@ body {
   }
 }
 
-/* The buttons inside. Their areas do not overlap: in a row they grow up and down only, and no further than the project may put a second row. */
+/* The buttons inside. Their areas do not overlap: in a row they grow up and down only, and no further than the project may put a second row.
+   One that has an area of its own (a switch, the cross of a search field) keeps it. */
 @utility nuxt-stack-press-row {
   @variant pointer-coarse {
-    & :is(a, button):is([data-slot='base'], [data-slot='item']) {
+    & :is(a, button):is([data-slot='base'], [data-slot='item']):not(.nuxt-stack-press) {
       &:not(.absolute, .fixed, .sticky) {
         position: relative;
       }

@@ -1,7 +1,8 @@
 /* The visible part of the page: all of it, or, with the on-screen keyboard open, what the keyboard leaves
    (keyboard.ts). The phone's system areas are the notch, rounded corners and the bar at the bottom: with
    `viewport-fit=cover` the page extends under them, and whatever sits at the edge does the insetting. There
-   is no area at the top: the status bar is outside the page. */
+   is no area at the top: the status bar is outside the page. An app on an iPhone that was left without it makes the
+   room itself (keyboard.ts). */
 :root {
   --view-top: 0px;
   --view-h: 100dvh;

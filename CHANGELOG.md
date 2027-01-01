@@ -1,5 +1,51 @@
 # Changes
 
+## 3.39.0
+
+Роботу: можно
+
+- **The notice «Вышла новая версия» is the package's.** A project on Nuxt UI that does not call `useNewVersion({ notify })` gets it with not a line of its own. Nothing changes for
+  a project with a notice of its own until it drops it.
+  - **Delete:** `notify` with its toast, the composable around it, and `isSaving: () => queryClient.isMutating() > 0`, which the package now counts itself. If nothing is left in
+    `useNewVersion`, the call too.
+  - **Keep:** in `useNewVersion({ … })` what the package does not see: `isSaving` for a write without a request and without a mutation, `canReload`.
+  - A test that looks for the words of the old notice finds the new ones: «Закончите начатое и обновите страницу, когда будет удобно.».
+  - Not wanted: `stack.version: { notice: false }`.
+- **This one notice covers nothing that stands at the bottom of the window**: the field of a chat, a bar of tabs, the buttons of a form or of a window. It stands above them, and
+  the last row of what scrolls comes out from under it. All other toasts have their one usual place, as before.
+  - **Delete:** the lift of your own notice (`ui.root`, `data-chat-field`), and, together with `notify`, the finding «уведомление закрыло кнопку» in `test/known-findings.json`.
+    While the notice is your own, it is not raised and the finding stays.
+  - Lifts for other toasts (`mb-*`, `bottom-*` in `ui.toaster`) are against the rule of one place: delete them, nothing replaces them.
+- **A search field of the package: `@mttzzz/nuxt-stack/search-field`.** `<SearchField v-model="search" placeholder="Имя или телефон" />` is a `UInput` with a magnifier and a cross that is there, and takes room, only with text. In a full row it gives way first, down to its hint and no further; a hint longer than its place ends with dots. Escape clears, and only the next press closes the window around it; `/` brings the focus there in any layout (`:slash="false"` switches it off); `v-model.lazy` sends on Enter or on leaving the field and keeps what is typed until then; a finger gets 40 px around the cross and no keyboard over what was opened. `size`, `variant`, `:ui` and the theme are those of `UInput` (`docs/interface.md`, «The search field»).
+- **What a portal may replace with it:** a search component of its own around `UInput` with a draft, a `watch` and `@change` (`v-model.lazy`); a cross in `#trailing` with `invisible`, or with a `v-if` and `pe-*` by the text; `@keydown.esc` that clears; a listener of `/`. It is a `searchbox`, not a `textbox`: a test that finds the field by role has to change. A portal whose `/` opens something else gives the field `:slash="false"`.
+- **The old recipe of the docs cut hints:** a hidden cross kept 36 px and more of the field. Where you stay with `UInput` or `UInputMenu`, add `:ui="{ base: 'placeholder-shown:pe-2.5' }"`; not where the slot always shows something. `docs/interface.md` has a section on a full row: who gives way, and how.
+- **`nuxt-stack inspect` has a new finding, «подсказка обрезана»:** the hint of an empty field does not fit between its paddings. It is looked for at every width, and in every window a button opens, the search of the portal (Ctrl+K) included. Not at the end of every e2e test: no suite turns red by it.
+- The guard `listSearch` lets `v-model.lazy` on a list's search be, if the field is `SearchField`.
+- `/voice`: the searches of «Сообщения людей» and of the window «Сделано в обновлении» are this field: a cross, Escape and `/`. Chromium no longer draws a cross of its own in the first one.
+- **An app on an iPhone that starts without its status bar no longer lies under the clock.** A real phone has shown that giving up `viewport-fit=cover` does not bring the bar back at a start. Now the page remembers the height of the bar and the inset at the bottom from a start that was in order, and makes that room itself: 1.5 seconds after such a start, and half a second after a bar lost in the background does not come back. The shell, windows, notices and a page without a shell keep clear of the clock, and the page has nothing to be dragged by. The room is given back as soon as the bar comes. Until there was such a start the usual sizes are taken: 47 and 34 px, 20 and 0 on a phone with a button.
+- The line `/robots.txt?ios-status-bar=…` has one number more at its end, the room the page made, px. A start in order leaves a line too, once until the app is closed: `ok_<ms until the bar was there>_<bar>_<bottom inset>`, with `_seen` if it was there before the page looked. A person who leaves before the last look sends it on leaving, with its own time.
+- Your own elements pinned to the top of an installed app stand on `--view-top`; a page of your own with `min-height: 100svh` in CSS takes `var(--status-room, 0px)` off (`docs/interface.md`, «Phone and tablet»).
+- **A window of your own content (`#content` of a `UModal`, no body of ours) scrolls** over the on-screen keyboard and on a low screen: what did not fit was cut, its buttons with it.
+- **A small iPhone in Safari no longer leaves a blank strip over the keys:** the field is brought into view at once, before the phone moves the page after it.
+- `nuxt-stack inspect --ios`: no question of the system lies over the page while it is measured.
+- **Only a deployed server writes to Telegram, whatever token it has.** Until now a production build tried out in a development copy or on a test stand
+  with a real token in its environment wrote to real chats. Now every sender asks for the sign only production has: Kubernetes without the marks of a
+  lane and of a test stand, or `SENTRY_DISABLED=0` outside Kubernetes. Without it `createTelegram().send` answers `skipped`, `send` of `/telegram/link`
+  answers `none`, the trial message of the profile is answered «Telegram здесь не настроен», and `callBotApi` throws `BotApiError` with
+  `code: 'NOT_DEPLOYED'` before any request. Methods that read (`get…`, except `getUpdates`) still work. One log line per process.
+- **A server that is not deployed sends mail only to a mail server beside it** (`createMailer`): loopback, a private address, a name of one word such as
+  `mailpit`, or one ending in `.svc`, `.local`, `.internal`, `.localhost`, `.test`, `.invalid`. With any other host `send` throws before it connects. Mail catchers go on
+  receiving; production is unchanged.
+- What to do:
+  - Production outside Kubernetes that sends Telegram or mail must have `SENTRY_DISABLED=0`. In Kubernetes there is nothing to do.
+  - Unit tests that put their own function in place of `fetch` (`spyOn`, `vi.stubGlobal`, an assignment) need no change. A test that reached Telegram
+    without a fake is refused now.
+  - A development copy whose mail settings name a real server: its letters, sign-in codes included, no longer leave. Put a mail catcher beside it,
+    or sign in the way the project has for development.
+  - A switch of your own that lets a development copy write to real chats no longer does anything: delete it.
+  - Code that tells the failures of `callBotApi` apart may treat `code: 'NOT_DEPLOYED'` as «nothing was sent, and a retry will not help».
+- `isDeployed()` from `/server/deployed` is that sign, for senders of your own.
+
 ## 3.38.0
 
 Роботу: можно

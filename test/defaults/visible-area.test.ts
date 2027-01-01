@@ -2,7 +2,9 @@ import { describe, expect, test } from 'bun:test'
 
 import {
   rememberKeyboard,
+  rememberStatusBar,
   type SeenViewport,
+  statusBarOf,
   type VisibleArea,
   visibleAreaOf,
 } from '../../src/defaults/runtime/visible-area.ts'
@@ -53,5 +55,20 @@ describe('повёрнутый iPhone называет закрытой толь
 
   test('полоска подсказок в память о клавиатуре не попадает', () => {
     expect(rememberKeyboard(memory, seen(402, 744, 68), 812)).toBe(memory)
+  })
+})
+
+describe('the status bar of a phone is remembered by the size of its screen', () => {
+  const memory = rememberStatusBar({}, '428x926', { bar: 47, bottom: 34 })
+
+  test('the numbers come back for the same screen only, and the same ones are not written again', () => {
+    expect(statusBarOf(memory, '428x926')).toEqual({ bar: 47, bottom: 34 })
+    expect(statusBarOf(memory, '402x874')).toBeUndefined()
+    expect(rememberStatusBar(memory, '428x926', { bar: 47, bottom: 34 })).toBe(memory)
+    expect(statusBarOf(rememberStatusBar(memory, '428x926', { bar: 47, bottom: 0 }), '428x926')?.bottom).toBe(0)
+  })
+
+  test.each([0, 19, 81, 498])('%i px is no status bar', (bar) => {
+    expect(rememberStatusBar(memory, '428x926', { bar, bottom: 34 })).toBe(memory)
   })
 })

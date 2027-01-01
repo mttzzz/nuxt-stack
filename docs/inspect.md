@@ -142,7 +142,9 @@ bunx nuxt-stack inspect --ios --only /orders
 - **Exit code 2: not checked.** No Mac is named, it does not answer, the lock was not given, the disk is nearly full. It is never green.
 - Findings go the way of the others: the same keys, the same `test/known-findings.json` (`"by": "ios"`), pictures of the whole screen in
   `.tmp/inspect/pictures/ios/`, the summary in `.tmp/inspect/ios.json`. What a device did not reach is named in `failures`.
-- Writes are refused from the first press, as in the walk above. The pages get no live messages.
+- Writes are refused from the first press, as in the walk above. The pages get no live messages. No file is saved: iOS would show it over the whole screen instead
+  of the app.
+- Twenty pages take about five minutes, a hundred about eighteen: the newest iPhone, which turns every page, is the last to end.
 
 ### What is looked at, and on what
 
@@ -158,7 +160,8 @@ the one way that is the hardest for it:
 | iPad Pro 13″                             | app, sideways    | place, windows behind buttons                                   | the computer's layout under a finger                                                                                                                                                    |
 
 Once per device, on the first page that lets it be done: a finger drags the header of an app; the device is turned and turned back with the keyboard open. The
-other roles are opened by whichever device is free, and only looked at: their menus and buttons are what differs. Lists and buttons of the same name are
+other roles are opened by whichever device is free, and only looked at: their menus and buttons are what differs. A page that leads the first role away is walked in full
+as the first role it lets in. Lists and buttons of the same name are
 opened once per device.
 
 Where a page lies on the screen and where the keyboard begins is measured at the start of each device, on a page of one colour: a new device or a new

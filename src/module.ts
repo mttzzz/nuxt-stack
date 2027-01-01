@@ -20,7 +20,7 @@ import { setupHeaders, setupSearch, setupServer } from './server/setup.ts'
 import type { HeadersOptions, ServerOptions } from './server/types.ts'
 import { setupTelegram } from './telegram/link/setup.ts'
 import { isStandBuild, RELAY, setupStand } from './test/stack/setup.ts'
-import { setupVersion } from './version/setup.ts'
+import { setupVersion, type VersionOptions } from './version/setup.ts'
 import { setupUnknownApi } from './version/unknown-api.ts'
 import { relayLimit, setupChatWords, setupVoice, type VoiceModuleOptions } from './voice/setup.ts'
 import { setupWords } from './words/setup.ts'
@@ -29,6 +29,7 @@ export type { AccessOptions } from './access/types.ts'
 export type { DeployGuardOptions } from './deploy-guard/types.ts'
 export type { SentryOptions } from './sentry/types.ts'
 export type { HeadersOptions, ServerOptions } from './server/types.ts'
+export type { VersionOptions } from './version/setup.ts'
 export type { VoiceModuleOptions } from './voice/setup.ts'
 
 export interface ModuleOptions {
@@ -49,9 +50,9 @@ export interface ModuleOptions {
   search?: boolean | readonly `/${string}`[]
   /** `<Can>`, `<Cannot>`, page gate by `definePageMeta({ ability })` and the session request along with the HTML. Off by default. */
   access?: true | AccessOptions | false
-  /** Own polling for a new build instead of Nuxt's, a full load on navigation and `useNewVersion`.
-   *  `false` — all of this is up to the project. */
-  version?: false
+  /** Own polling for a new build instead of Nuxt's, a full load on navigation, the notice «Вышла новая версия» on Nuxt UI and `useNewVersion`.
+   *  `{ notice: false }` — without the notice, `false` — all of this is up to the project. */
+  version?: VersionOptions | false
   /** The Nuxt UI shell and windows do not go under the keyboard or the phone's notch. `false` — the project maintains the insets itself. */
   mobile?: false
   /** Where the browser draws classic scrollbars, thumbs over the content replace them and take no room. `false` — the thin native bars. */
@@ -120,7 +121,7 @@ export default defineNuxtModule<ModuleOptions>({
     if (options.requiredEnv !== undefined) setupBootCheck(options.requiredEnv, nuxt)
     if (options.deployGuard !== false) setupDeployGuard(options.deployGuard ?? {}, nuxt)
     if (!options.keepFetchRetry) setupFetch(nuxt)
-    if (options.version !== false) setupVersion(nuxt)
+    if (options.version !== false) setupVersion(nuxt, options.version)
     if (options.unknownApi !== false) setupUnknownApi(nuxt)
     if (options.server !== false) {
       const server = options.server ?? {}

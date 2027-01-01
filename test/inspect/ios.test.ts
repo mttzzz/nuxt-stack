@@ -14,12 +14,14 @@ import {
   look,
   turnAndBack,
   turnTyping,
+  typeInto,
   windows,
 } from '../../src/test/inspect/ios/steps.ts'
 import { walkHeld } from '../../src/test/inspect/ios/walk.ts'
 import { heldWindow } from '../../src/test/inspect/ios/window.ts'
 import { browserCode } from '../../src/test/inspect/page.ts'
 import { album } from '../../src/test/inspect/pictures.ts'
+import { FIELDS } from '../../src/test/inspect/steps/open.ts'
 import { type Bridge, openBridge } from '../../src/test/ios/bridge.ts'
 import { chooseDevices, KINDS } from '../../src/test/ios/devices.ts'
 import { macPlace } from '../../src/test/ios/mac.ts'
@@ -201,6 +203,27 @@ describe('on a stand-in for the phone', () => {
     await window.click({ x: 40, y: 30 })
     await Bun.sleep(500)
     expect(saved).toBe(0)
+  })
+
+  test('a page asks the system for nothing: its question would lie over the page', async () => {
+    const { window } = hand
+    await window.reload('/ok-lists')
+    expect(await window.run<string>('return Notification.requestPermission()')).toBe('denied')
+  })
+
+  test('a device that does not hear the finger is not green', async () => {
+    const { window } = hand
+    await window.reload('/ok-held')
+    const click = window.click.bind(window)
+    window.click = async () => {}
+    hand.deaf = 0
+    try {
+      const type = async (): Promise<unknown> => typeInto(hand, (await window.call('spot', FIELDS, 0))!)
+      for (let left = 7; left > 0; left -= 1) expect(await type()).toEqual([])
+      await expect(type()).rejects.toThrow('не открыли клавиатуру')
+    } finally {
+      window.click = click
+    }
   })
 
   /** Everything a device does with a page. */

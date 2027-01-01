@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /* Everything a finger presses, each with its neighbours. */
+import SearchField from '@mttzzz/nuxt-stack/search-field'
 import SidebarMenu from '@mttzzz/nuxt-stack/sidebar/menu'
 import SidebarTop from '@mttzzz/nuxt-stack/sidebar/top'
 
@@ -20,6 +21,7 @@ const MENU = [
   },
 ]
 const isOpen = ref(false)
+const sought = ref('177')
 </script>
 
 <template>
@@ -78,6 +80,16 @@ const isOpen = ref(false)
             :items="TABS"
             default-value="Груша"
             size="md"
+          />
+        </UDashboardToolbar>
+        <UDashboardToolbar data-testid="toolbar-own">
+          <SearchField
+            v-model="sought"
+            placeholder="Найти заказ"
+          />
+          <USwitch
+            size="xs"
+            aria-label="Только мои"
           />
         </UDashboardToolbar>
       </template>

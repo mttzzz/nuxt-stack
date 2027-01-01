@@ -79,6 +79,9 @@ function listen(ours: string): void {
       return (event.type === 'click' && this.hasAttribute('download')) || dispatchEvent.call(this, event)
     },
   })
+  /* A question of the system lies over the page and takes every press that is meant for it. */
+  if ('Notification' in globalThis)
+    Notification.requestPermission = (): Promise<NotificationPermission> => Promise.resolve('denied')
   document.addEventListener(
     'click',
     (event) => {

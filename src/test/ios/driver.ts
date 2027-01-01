@@ -66,7 +66,8 @@ export function driverAt(port: number): Driver {
       while (session === '') {
         try {
           const { sessionId } = await ask<{ sessionId: string }>('POST', '/session', {
-            capabilities: { alwaysMatch: {} },
+            /* Whatever else the system asks over the page. */
+            capabilities: { alwaysMatch: { defaultAlertAction: 'dismiss' } },
           })
           session = `/session/${sessionId}`
         } catch (error) {

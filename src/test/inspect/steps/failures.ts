@@ -208,6 +208,9 @@ export async function version(window: InspectWindow): Promise<Finding[] | undefi
     await until(window.isQuiet, 1_000)
   }
   if (!(await isTold())) return undefined
+  /* The notice steps aside for what the page has at its bottom. */
+  await window.skip(1_000)
+  await until(window.isQuiet, 1_000)
   await window.call('finishAnimations')
   const found = (await window.call('measure', 'layout'))
     .filter((finding) => ['накрыто', 'закреплённое закрыло'].includes(finding.rule) && !covered.has(idOf(finding)))

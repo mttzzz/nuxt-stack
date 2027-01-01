@@ -10,7 +10,7 @@ is rolled out with a Helm chart. Each part came out of a real failure; the reaso
 ## Installation
 
 ```sh
-bun add github:mttzzz/nuxt-stack#v3.38.0
+bun add github:mttzzz/nuxt-stack#v3.39.0
 ```
 
 The package is TypeScript sources without a build: the project itself compiles them. It needs Bun ≥ 1.5, Nuxt ≥ 4.7.1 and `nitro` 3 in `dependencies`.
@@ -74,7 +74,7 @@ export default defineNuxtConfig({
 | `stack.requiredEnv`    | [what the server will not start without](docs/boot-check.md): not checked by default                       | —        |
 | `stack.headers`        | [security headers](docs/defaults.md); an app inside a frame needs `frameAncestors`                         | `false`  |
 | `stack.search`         | [whether search engines see the site](docs/defaults.md#search-engines--stacksearch): an answer is required | `true`   |
-| `stack.version`        | [polling for a new build](docs/version.md)                                                                 | `false`  |
+| `stack.version`        | [polling for a new build and the notice of it](docs/version.md)                                            | `false`  |
 | `stack.unknownApi`     | [404 for an unknown `/api/**`](docs/version.md)                                                            | `false`  |
 | `stack.mobile`         | [Nuxt UI shell and modals above the phone keyboard](docs/interface.md#phone-and-tablet)                    | `false`  |
 | `stack.hints`          | [a bare icon says what it does](docs/interface.md#a-bare-icon-says-what-it-does)                           | `false`  |
