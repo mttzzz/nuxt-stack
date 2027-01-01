@@ -267,6 +267,16 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       for (const { isCut, shift } of [start, end]) expect([isCut, shift <= 1]).toEqual([false, true])
     })
 
+    test('the words of other columns are not read through a pinned one', async () => {
+      page = await browser.newPage({ viewport: { width: 390, height: 844 } })
+      await page.goto(`${origin}/table`)
+      const cells = page.getByTestId('с закреплённой').locator('[data-pinned=right]')
+      await cells.last().waitFor()
+      const grounds = await cells.evaluateAll((all) => all.map((cell) => getComputedStyle(cell).backgroundColor))
+      const ground = await page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+      expect(grounds).toEqual([ground, ground])
+    })
+
     test('таблица помещается: вбок не прокручивается, рамка пустого места — во всю ширину, как у Nuxt UI', async () => {
       const { start, canScroll, view } = await placeOf('узкая', 1440)
       expect(canScroll).toBe(false)

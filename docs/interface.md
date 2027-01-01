@@ -151,8 +151,9 @@ async function returnToSelf() {
 
 ## Pitfalls
 
-- `UTable`: `table-fixed` does not hold widths under a grouped header, set them on the leaf columns. The background of pinned cells in the theme
-  is translucent. `virtualize` is read once, on creation.
+- `UTable`: `table-fixed` does not hold widths under a grouped header, set them on the leaf columns. The cells of pinned columns
+  have the ground of the page (Nuxt UI's own is translucent, and the words under them are read through it): a table on another ground gives them its own, `ui: { td: … }` or
+  `meta.class` of the column. `virtualize` is read once, on creation.
 - The package has already neutralized the mouse wheel over a number field: `disableWheelChange` and your own handlers are not needed.
 - `UInput` does not notice a `#trailing` slot that appears later (`<template v-if="query" #trailing>`): it leaves no room for it, and the typed words
   run under the cross. Draw it always and give the cross `:class="{ invisible: !query }"`. A `v-if` inside the slot will not do either: an empty

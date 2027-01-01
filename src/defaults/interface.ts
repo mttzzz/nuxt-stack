@@ -206,7 +206,11 @@ const THEME: Theme = {
   commandPalette: { variants: { ...roomyItems, virtualize: { true: { viewport: NOT_ROOMY } } } },
   selectMenu: comboboxTheme,
   inputMenu: comboboxTheme,
-  table: { slots: { empty: inView, loading: inView } },
+  table: {
+    slots: { empty: inView, loading: inView },
+    /* Nuxt UI has them see-through, and what scrolls under them is read through them. */
+    variants: { pinned: { true: { th: 'bg-default', td: 'bg-default' } } },
+  },
   /* With the package's `/sidebar/top` collapsed inside, the header is a column: taller than its fixed height, and without the side padding,
      which leaves less than a button of 4rem. Other headers stay as they are. Collapsed, the padding of the body and the footer is Nuxt UI's own,
      whatever the project gave the open sidebar: with more of it, often on a wide screen only, the mark of the open page is narrower than its
