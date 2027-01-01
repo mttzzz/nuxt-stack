@@ -929,6 +929,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       ['a computer', { ...phone, userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/150.0.0.0' }, true],
     ])('%s keeps its tag and gets no room', async (_name, options, isInstalled) => {
       await start(options, isInstalled, { memory: MEMORY })
+      await resize(428, HEALTHY)
       await resize(428, LOST)
       await page.waitForTimeout(1500)
       expect(await tag()).toContain('viewport-fit=cover')
@@ -1032,6 +1033,13 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
         async () => traces,
       )
       expect(traces[0]).toMatch(/^\?ios-status-bar=start_[5-9]\d{3}_926_926_926_926_0_0_0_0_1000_926_47$/u)
+    })
+
+    test('a phone with an island: the room is as high as its own bar', async () => {
+      const island = { width: 402, height: 874 }
+      const memory = { '402x874 bar': 62, '402x874 bottom': 34 }
+      await start({ ...phone, viewport: island, screen: island }, true, { memory })
+      await holds({ top: '62px', height: '812px', bottom: '34px' })
     })
 
     test('the numbers of another screen are not taken; a phone with a button has a low bar and nothing at the bottom', async () => {
@@ -1165,6 +1173,9 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await start(starting, true, { path: '/bare', memory: MEMORY })
       await holds(ROOM)
       expect((await edges(page.locator('main'))).top).toBe(BAR)
+      expect(await draggedBy()).toBe(0)
+      await page.addStyleTag({ content: '@layer utilities { .h-svh { height: 100svh } }' })
+      await page.locator('main').evaluate((element) => element.classList.replace('min-h-svh', 'h-svh'))
       expect(await draggedBy()).toBe(0)
 
       /* A field under the clock is not seen. */

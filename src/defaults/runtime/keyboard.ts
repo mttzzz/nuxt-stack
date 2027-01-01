@@ -8,7 +8,6 @@ import {
   rememberKeyboard,
   rememberStatusBar,
   type SeenViewport,
-  SHELL,
   type StatusBar,
   statusBarOf,
   type VisibleArea,
@@ -84,8 +83,9 @@ const ROOM_MS = 500
    with the visible part, which the keyboard shifts. A page as tall as the window would be dragged by the height of the room. */
 const roomStyles = (bar: number): string => `
 :root { --status-room: ${String(bar)}px }
-body:not(:has(.${SHELL})) { padding-top: var(--status-room) }
+body { padding-top: var(--status-room) }
 .min-h-svh, .min-h-dvh, .min-h-screen { min-height: calc(100svh - var(--status-room)) }
+.h-svh, .h-dvh, .h-screen { height: calc(100svh - var(--status-room)) }
 [data-slot=viewport].top-4 { top: calc(var(--view-top) + 1rem) }
 .nuxt-stack-status-strip { top: calc(var(--view-top) - var(--status-room)); height: var(--status-room); background: var(--ui-bg) }`
 

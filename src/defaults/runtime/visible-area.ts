@@ -3,8 +3,6 @@
 
 /** The mark of `UDashboardNavbar`, which has nothing else to be told by. */
 export const NAVBAR = 'nuxt-stack-navbar'
-/** The mark of `UDashboardGroup`: such a page stands on the visible part, any other scrolls itself. */
-export const SHELL = 'nuxt-stack-shell'
 
 export interface VisibleArea {
   /** Where the visible part starts, px from the top of the page. */
