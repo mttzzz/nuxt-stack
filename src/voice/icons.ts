@@ -31,4 +31,3 @@ export const HammerIcon = outline(
   'm15 12-8.37 8.37a1 1 0 1 1-3-3L12 9m6 6 4-4m-.5.5-1.91-1.91A2 2 0 0 1 19 8.17V7l-2.26-2.26a6 6 0 0 0-4.2-1.76L9 2.96l.92.82A6.18 6.18 0 0 1 12 8.4V10l2 2h1.17a2 2 0 0 1 1.42.59L18.5 14.5',
 )
 export const ReplyIcon = outline('m9 17-5-5 5-5m11 11v-2a4 4 0 0 0-4-4H4')
-export const SearchIcon = outline('m21 21-4.34-4.34M3 11a8 8 0 1 0 16 0 8 8 0 1 0-16 0')

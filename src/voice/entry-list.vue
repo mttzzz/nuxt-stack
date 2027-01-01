@@ -6,13 +6,12 @@
 import { useAppConfig } from 'nuxt/app'
 import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 
-import { UAlert, UIcon, UInput } from '#components'
+import { UAlert, UIcon } from '#components'
 
 import { createFailureText } from '../errors/index.ts'
-import { hasKeys } from '../has-keys.ts'
+import SearchField from '../search-field/search-field.vue'
 import { useReachEnd, useVoiceNews } from './data.ts'
 import { dayWords } from './dates.ts'
-import { SearchIcon } from './icons.ts'
 import type { NewsEntry } from './types.ts'
 
 const emit = defineEmits<{ pick: [entry: NewsEntry] }>()
@@ -51,12 +50,10 @@ const retry = (): unknown => (news.isFetchNextPageError.value ? news.fetchNextPa
 
 <template>
   <div class="flex flex-col gap-3">
-    <UInput
+    <SearchField
       v-model="search"
-      :icon="SearchIcon"
       placeholder="Поиск по обновлениям"
-      aria-label="Поиск по обновлениям"
-      :autofocus="hasKeys()"
+      autofocus
       class="w-full"
     />
     <ul
