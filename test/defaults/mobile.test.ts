@@ -417,6 +417,18 @@ describe.each(engines)('$name', ({ launch }) => {
       )
     })
 
+    test('a page that scrolls itself stays where the phone has put it', async () => {
+      await open('/bare', { viewport: { width: 375, height: 300 }, userAgent: IPHONE })
+      await page.addStyleTag({ content: 'main { padding: 320px 0 600px !important }' })
+      await page.evaluate(() => scrollTo(0, 0))
+      await field('код').evaluate((element) => element.focus({ preventScroll: true }))
+      /* Shifted by more than the window is high: seen, and below the window as the page counts it. */
+      await keyboard({ top: 250, height: 250 })
+      await inside(field('код'), { top: 250, height: 250 })
+      await page.waitForTimeout(600)
+      expect(await scrolled()).toBe(0)
+    })
+
     test('an iPad is left alone: it tells of less than is seen and scrolls by itself', async () => {
       await open('/bare', { viewport: { width: 1376, height: 1000 } })
       await page.addStyleTag({ content: 'main { padding-bottom: 900px !important }' })
