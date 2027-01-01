@@ -221,7 +221,19 @@ export const uninvited: PageApi['uninvited'] = () => {
 /** What holds the page together: if it stands where it stood, so does the rest. */
 const PILLARS = `${HEADER},footer,main,nav,aside,[data-slot="body"],[data-slot="footer"],[id^="dashboard-"],[role="tablist"],table,form`
 
+/** What a form says of a field that was left empty: it makes room for the words, and that is no broken page. */
+const COMPLAINTS = '[data-slot="error"]'
+
 export const landmarks: PageApi['landmarks'] = () => {
+  const complaints = [...document.querySelectorAll<HTMLElement>(COMPLAINTS)]
+  const displays = complaints.map(({ style }) => style.display)
+  for (const { style } of complaints) style.display = 'none'
+  const marks = pillars()
+  for (const [index, { style }] of complaints.entries()) style.display = displays[index]!
+  return marks
+}
+
+function pillars(): Landmark[] {
   const from = seenFrom()
   const marks: Landmark[] = []
   for (const element of document.querySelectorAll(PILLARS)) {

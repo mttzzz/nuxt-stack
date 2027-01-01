@@ -157,4 +157,18 @@ export const HELD_CORRECT: Record<string, StandPage> = {
     html: `${shell(`<button id="open">Новая заявка</button>${LOW_FIELD}`, { header: 'Отгрузки' })}<div id="place"></div>`,
     script: follow,
   },
+  /* A form that says what was left empty makes room for the words. */
+  '/ok-held-complaint': {
+    viewport: VIEWPORT,
+    html: shell(
+      `<form><label>Почта <input id="mail" style="${FIELD}"></label><div id="complaint"></div><button type="button">Отмена</button></form>`,
+      {
+        header: 'Новый человек',
+      },
+    ),
+    script: () =>
+      kit.$('mail').addEventListener('blur', () => {
+        document.querySelector('#complaint')!.innerHTML = '<p data-slot="error" style="margin:8px 0">Укажите почту</p>'
+      }),
+  },
 }
