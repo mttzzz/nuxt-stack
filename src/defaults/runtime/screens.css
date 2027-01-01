@@ -1,5 +1,5 @@
-/* A LOW SCREEN AND A FINGER, the one place that says what they are. Tailwind reads this file through `ui.css` (package-classes.ts), so `short:`
-   works in the package and in the project alike.
+/* A LOW SCREEN, A FINGER AND THE HEADER OF A PHONE, the one place that says what they are. Tailwind reads this file through `ui.css`
+   (package-classes.ts), so `short:` works in the package and in the project alike.
 
    The themes take these sizes with the modifiers Nuxt UI has on its own (`py-*`, `sm:py-*`): a class of the project replaces them together with
    those of Nuxt UI, which it would not do with `short:py-*`. */
@@ -35,5 +35,91 @@
 body {
   @variant short {
     --ui-header-height: var(--short-header);
+  }
+}
+
+/* BUTTONS that look as before while the area around them takes the finger. Rules, not arbitrary classes in the themes: those are longer than what
+   they say, and a theme is in the code of every page that has its component. */
+
+/* The element itself. */
+@utility nuxt-stack-press {
+  @variant pointer-coarse {
+    &::after {
+      content: '';
+      position: absolute;
+      inset: min(0px, (100% - var(--press)) / 2);
+    }
+  }
+}
+
+/* The buttons inside. Their areas do not overlap: in a row they grow up and down only, and no further than the project may put a second row. */
+@utility nuxt-stack-press-row {
+  @variant pointer-coarse {
+    & :is(a, button):is([data-slot='base'], [data-slot='item']) {
+      &:not(.absolute, .fixed, .sticky) {
+        position: relative;
+      }
+
+      &::after {
+        content: '';
+        position: absolute;
+        inset: min(0px, max(var(--press-most, -0.25rem), (100% - var(--press)) / 2)) var(--press-side, 0px);
+      }
+    }
+  }
+}
+
+/* Beside the previous one, in the header of a page: it has one row, and the areas take half of the gap to each side. */
+@utility nuxt-stack-press-header {
+  --press-most: calc(var(--press) / -2);
+
+  @variant pointer-coarse {
+    & > :is(a, button) {
+      --press-side: -0.1875rem;
+    }
+
+    & :is(a, button):is([data-slot='base'], [data-slot='item']) {
+      min-width: calc(var(--press) - 0.375rem);
+
+      &:has(> [data-slot='leadingIcon']:only-child) {
+        justify-content: center;
+      }
+    }
+  }
+}
+
+/* A phone header is one row: a button with an icon shows only the icon, its words stay for a screen reader, and the title takes the freed room.
+   What cannot be taken back keeps its words and gives up the icon instead: a button of the `error` colour, a submit, and the one marked
+   `data-worded`. A badge is not a button and keeps its words too. */
+@utility nuxt-stack-icons-only {
+  @variant max-sm {
+    &
+      :is(a, button)[data-slot='base']:not([data-worded], [type='submit'], [class*='-error']):has(
+        > [data-slot='leadingIcon']
+      ) {
+      justify-content: center;
+      /* Words written into the slot are bare text, which no selector reaches: a zero font hides them, and screen readers still read them. */
+      font-size: 0;
+
+      /* A square button has no words and one padding for all sides (`p-*`): narrowed, a round one would become an oval. */
+      &:not([class*=' p-']) {
+        padding-inline: 0.375rem;
+      }
+
+      &:has(> [data-slot='leadingIcon']:last-child) {
+        gap: 0;
+      }
+
+      & > [data-slot='label'] {
+        @apply sr-only;
+      }
+    }
+
+    /* Not the spinner: it stands in the same place. */
+    &
+      :is([data-worded], [type='submit'], [class*='-error']):has(> [data-slot='label'])
+      > [data-slot='leadingIcon']:not(.animate-spin) {
+      display: none;
+    }
   }
 }
