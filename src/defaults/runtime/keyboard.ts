@@ -141,14 +141,20 @@ function noteHealed(kind: 'lost' | 'start', roomNow: () => number): void {
   })
 }
 
+/* `auto` is none. */
+const px = (value: string): number => Number.parseFloat(value) || 0
+
 /** Scrolls what the field lies in as little as it takes to see it. Not the page, as `scrollIntoView` would: iOS has shifted it to the field already, and
- *  counts a scroll from where the page was before the shift, and the field would go back under the keys. */
+ *  counts a scroll from where the page was before the shift, and the field would go back under the keys. `scroll-margin` and `scroll-padding` count as
+ *  they do there: by them a field brings its buttons along. */
 function showWithin(field: Element): void {
+  const { scrollMarginTop, scrollMarginBottom } = getComputedStyle(field)
   for (let box = field.parentElement; box && box !== document.body; box = box.parentElement) {
-    const { overflowY, position } = getComputedStyle(box)
+    const { overflowY, position, scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(box)
     if (/auto|scroll/u.test(overflowY) && box.scrollHeight > box.clientHeight) {
       const [own, frame] = [field.getBoundingClientRect(), box.getBoundingClientRect()]
-      const [above, below] = [own.top - frame.top, own.bottom - frame.bottom]
+      const above = own.top - px(scrollMarginTop) - frame.top - px(scrollPaddingTop)
+      const below = own.bottom + px(scrollMarginBottom) - frame.bottom + px(scrollPaddingBottom)
       if (above < 0 && below < 0) box.scrollTop += Math.max(above, below)
       else if (above > 0 && below > 0) box.scrollTop += Math.min(above, below)
     }

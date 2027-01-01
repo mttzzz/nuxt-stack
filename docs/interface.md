@@ -195,7 +195,7 @@ A toolbar with more than it has room for takes it from somebody. Decide from who
    on the button, `@max-[13rem]:hidden` on the second part.
 3. **Buttons and switches do not shrink** (`shrink-0`): a word cut in a button is worse than a button in the next row.
 4. **What still does not fit goes to the next row** (`flex-wrap`) or into a menu. In a row that wraps nothing shrinks before it has wrapped: give the search `flex-1`
-   there.
+   there, or, where a second row is not wanted, a `w-*` a little above its hint (`max-xl:w-44`).
 
 - A group inside the row has to be allowed to shrink too, or the search in it keeps its full width: `:ui="{ left: 'min-w-0' }"` of a `UDashboardToolbar`.
 - **On a phone a hint has about 300 px, 35 letters, in a row of its own.** A longer one ends with dots. Say less there: the hint tells what to type, and a list of everything
