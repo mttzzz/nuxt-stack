@@ -214,7 +214,9 @@ a map is found by its debug id. The address is the public one the store knows it
 
 A chunk went missing after a rollout or did not arrive from the CDN:
 
-- before the app starts: one automatic retry, during which assets come from the app's own address, not from the CDN; if that did not help, a screen with a button;
+- before the app starts: one automatic retry, during which assets come from the app's own address, not from the CDN; if that did not help, a screen with a button. The screen also loads the
+  page again by itself when the network is back or the tab is on the screen again: no more than once in 15 seconds, and only if the server answers (`?sdg-retry=back` in the log of requests).
+  It is not reported a second time;
 - in a running app: the tab reloads only if the chunk really no longer exists, and no more than three times in five minutes;
 - the user clicked and the page code did not arrive: the tab opens the page with a full load. If there is no network or the server does not respond, the tab and everything typed stay in place,
   and on Nuxt UI «Страница не открылась» pops up with a «Повторить» button. Without Nuxt UI, tell the user yourself: the window event `app:page-unreachable`, retry with

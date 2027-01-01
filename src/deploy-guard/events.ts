@@ -52,7 +52,8 @@ interface UnsupportedBrowserDetail {
 /** What failed to load: a chunk (dynamic import) or the entry (`<script type="module">`). */
 type RetryFailedKind = 'chunk' | 'entry'
 
-/** The page failed to load even after the auto-retry: the «Страница не загрузилась» screen is shown. Once per document. */
+/** The page failed to load even after the auto-retry: the «Страница не загрузилась» screen is shown. Once per document; one that the screen
+ * opened by itself is silent, its failure has been told. */
 interface RetryFailedDetail {
   reason: 'retry-failed'
   kind: RetryFailedKind
