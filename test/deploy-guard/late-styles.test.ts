@@ -134,6 +134,37 @@ describe.each(engines)('$name', ({ launch }) => {
     expect(await mediaOf(tab)).toBe('')
   })
 
+  test('styles the project itself brings in late are not touched', async () => {
+    const tab = await visit()
+    const answer = Promise.withResolvers<void>()
+    cleanups.push(answer.resolve)
+    await tab.page.route('**/deferred.css', async (route) => {
+      await answer.promise
+      await route.fulfill({ contentType: 'text/css', body: 'p{}' }).catch(() => {})
+    })
+    await late(tab, stylesheet)
+    await tab.page.addInitScript(() => {
+      const link = Object.assign(document.createElement('link'), {
+        rel: 'stylesheet',
+        href: '/deferred.css',
+        media: 'print',
+      })
+      link.addEventListener('load', () => (link.media = 'all'))
+      new MutationObserver((_, observer) => {
+        if (!document.head) return
+        observer.disconnect()
+        document.head.append(link)
+      }).observe(document, { childList: true, subtree: true })
+    })
+    await tab.open('/')
+    await dots(tab).waitFor()
+    const media = () =>
+      tab.page.evaluate(() => document.querySelector<HTMLLinkElement>('link[href="/deferred.css"]')!.media)
+    expect(await media()).toBe('print')
+    answer.resolve()
+    await until(async () => (await media()) === 'all', 'the styles of the project are off')
+  })
+
   test('a page without our loading screen stays as it is: it would be seen without its look', async () => {
     const tab = await visit()
     await late(tab, stylesheet)

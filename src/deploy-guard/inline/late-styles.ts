@@ -5,6 +5,7 @@
      page would be seen without its look (runtime/first-screen.client.ts).
    - Only under our loading screen. It brings its styles with it; a page drawn by the server or a template of the project may not.
    - The request goes on: with another `media` it is neither repeated nor dropped.
+   - One whose `media` does not match holds nothing already: a project that brings styles in late by `onload` keeps its own way.
    - `sheet` is there as soon as the answer is, a failure too: what is over says nothing more, and waiting for it would last forever. */
 
 /** A stylesheet still on its way that holds nothing. The watchdog counts it among what the app waits for. */
@@ -19,16 +20,18 @@ export function buildLateStylesScript(): string {
       return;
     }
     var late = [].filter.call(document.querySelectorAll('link[rel="stylesheet"]'), function (link) {
-      return !link.sheet;
+      return !link.sheet && (!link.media || matchMedia(link.media).matches);
     });
     state.styled = Promise.all(late.map(function (link) {
       var media = link.media;
       link.media = '${HELD_MEDIA}';
       return new Promise(function (done) {
-        link.onload = link.onerror = function () {
+        function over() {
           link.media = media;
           done();
-        };
+        }
+        link.addEventListener('load', over);
+        link.addEventListener('error', over);
       });
     }));
   }, ${String(PATIENCE_MS)});
