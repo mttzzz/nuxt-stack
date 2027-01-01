@@ -92,6 +92,7 @@
     "./logger/client": "./src/sentry/runtime/client-logger.ts",
     "./sentry/task": "./src/sentry/runtime/define-sentry-task.ts",
     "./server/shutdown": "./src/server/shutdown.ts",
+    "./server/deployed": "./src/server/deployed.ts",
     "./server/readiness": "./src/server/readiness.ts",
     "./server/requests": "./src/server/requests.ts",
     "./server/process-errors": "./src/server/process-errors.ts",

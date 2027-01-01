@@ -57,7 +57,7 @@ async function personsOf(on: TelegramDatabase, chat: string): Promise<string[]> 
 
 export function createWebhook<Db extends TelegramDatabase>(
   { db, bot, save, words: own }: TelegramLinkOptions<Db>,
-  { signal, report, post }: Sender,
+  { signal, report, writer, post }: Sender,
   { connect }: Store<Db>,
 ): Webhook {
   type Tx = TransactionOf<Db>
@@ -65,7 +65,7 @@ export function createWebhook<Db extends TelegramDatabase>(
 
   async function reply(chat: string, said: () => string | Promise<string>): Promise<void> {
     try {
-      const { token } = bot()
+      const token = writer()
       if (token) await post(token, chat, await said())
     } catch (error) {
       logger.warn('ответ бота не отправлен', { error: kindOf(error) })
@@ -167,8 +167,9 @@ export function createWebhook<Db extends TelegramDatabase>(
 
   async function register(attempt = 0): Promise<void> {
     try {
-      const { token, site } = bot()
-      if (!token || !site) return
+      const { site } = bot()
+      const token = site && writer()
+      if (!token) return
       await callBotApi(
         token,
         'setWebhook',

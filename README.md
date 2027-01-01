@@ -504,7 +504,10 @@ import { createRedisClient } from '@mttzzz/nuxt-stack/redis'
   longer (`BLPOP`, `XREAD BLOCK`), set your own `socketTimeout` and `commandTimeout`. `closeRedisClients` closes them all.
 - `retryOnFreshConnection` retries a request exactly once when the server closed a keep-alive connection without responding. Whether it received the request cannot be
   seen, so the request must tolerate a repeat.
-- `createMailer(() => gatewayTransport(…))` or `smtpTransport(…)`: the first send reads the settings.
+- `createMailer(() => gatewayTransport(…))` or `smtpTransport(…)`: the first send reads the settings. A server that is not deployed
+  ([the sign](docs/telegram.md#only-a-deployed-server-writes)) sends only to a mail server beside it, such as the mail catcher of a lane:
+  loopback, a private address, a name of one word (`mailpit`) or one ending in `.svc`, `.local`, `.internal`, `.localhost`, `.test`, `.invalid`.
+  With any other host `send` throws before it connects.
 - `portal({ open })` is a Better Auth plugin: from outside only sign-in and the named endpoints respond, and the client address is taken from the part of
   `X-Forwarded-For` that the gateway writes, not the client ([docs/sign-in.md](docs/sign-in.md#what-responds-to-the-outside--portal)).
 

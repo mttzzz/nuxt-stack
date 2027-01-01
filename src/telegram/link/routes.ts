@@ -29,36 +29,35 @@ const own = <Result>(handler: (person: string) => Promise<Result>) =>
     return handler(event.context.user.id)
   })
 
+function required(found: string | undefined): string {
+  if (!found) throw conflictAppError('Telegram здесь не настроен')
+  return found
+}
+
 export function createRoutes<Db extends TelegramDatabase>(
   { bot }: TelegramLinkOptions<Db>,
-  { post }: Sender,
+  { writer, post }: Sender,
   { read, invite, unlink, takeTrial }: Store<Db>,
   { isFromTelegram, handle, answer, farewell, words }: Webhook,
 ): Record<RouteName, EventHandler> {
-  /* What a person is offered: without the name there is no link to make, without the token nothing comes. */
-  function offered(): { token: string; name: string } | undefined {
+  /* The name of the bot a person is offered: without it there is no link to make, without the token nothing comes. */
+  function offered(): string | undefined {
     const { token, name } = bot()
-    return token && name ? { token, name: name.replace(/^@/u, '') } : undefined
-  }
-
-  function required(): { token: string; name: string } {
-    const found = offered()
-    if (!found) throw conflictAppError('Telegram здесь не настроен')
-    return found
+    return token && name ? name.replace(/^@/u, '') : undefined
   }
 
   const stateOf = async (person: string): Promise<TelegramLinkState> => ({
     ...(await read(person)),
-    bot: offered()?.name,
+    bot: offered(),
   })
 
   return {
     state: signedIn((event) => stateOf(event.context.user.id)),
 
-    invite: own(async (person) => invite(person, required().name)),
+    invite: own(async (person) => invite(person, required(offered()))),
 
     trial: own(async (person) => {
-      const { token } = required()
+      const token = required(offered() && writer())
       const chat = await takeTrial(person)
       return TRIAL[await post(token, chat, await words.trial(person))]
     }),

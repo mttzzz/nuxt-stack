@@ -28,10 +28,18 @@ export async function ask<Name extends keyof GateCalls>(
   return { status: response.status, body: await response.json() }
 }
 
-export async function until(done: () => boolean | Promise<boolean>, what: string, ms = 10_000): Promise<void> {
+/** `seen`: what there is instead, for the message. */
+export async function until(
+  done: () => boolean | Promise<boolean>,
+  what: string,
+  ms = 10_000,
+  seen?: () => unknown,
+): Promise<void> {
   const deadline = Date.now() + ms
   while (!(await done())) {
-    if (Date.now() > deadline) throw new Error(`не дождались: ${what}`)
+    if (Date.now() > deadline) {
+      throw new Error(`не дождались: ${what}${seen ? `, а есть ${JSON.stringify(await seen())}` : ''}`)
+    }
     await Bun.sleep(10)
   }
 }
