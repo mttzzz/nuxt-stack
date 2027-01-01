@@ -102,6 +102,8 @@ describe.each(engines)('$name', ({ launch }) => {
     expect(await buttons(part('header')).count()).toBe(5)
     expect(await missed(buttons(part('header')))).toEqual([])
     expect(await missed(buttons(part('toolbar')))).toEqual([])
+    expect(await buttons(part('toolbar-own')).count()).toBe(2)
+    expect(await missed(buttons(part('toolbar-own')))).toEqual([])
     expect((await sizeOf(page.getByRole('button', { name: 'Сегодня' })))[1]).toBe(32)
     expect((await sizeOf(page.getByRole('button', { name: 'Скачать' })))[1]).toBe(28)
     /* The picture stays in the middle of a button made wider, beside words hidden on a phone too. */
