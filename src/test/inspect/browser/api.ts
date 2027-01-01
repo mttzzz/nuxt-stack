@@ -81,10 +81,10 @@ export interface Landmark {
 export interface PageApi {
   /**
    * `test`: the page as the test left it, notifications and loading on it are legitimate; `open`: an opened and ready page;
-   * `layout`: only the placement on screen, `widths`: the same together with broken labels. `unmarked`: what the server has said without
-   * `data.code`, looked for on a page with languages.
+   * `layout`: only the placement on screen, `widths`: the same together with broken labels, `hints`: only the hints of empty fields
+   * in what has opened over the page. `unmarked`: what the server has said without `data.code`, looked for on a page with languages.
    */
-  measure: (what: 'test' | 'open' | 'layout' | 'widths', unmarked?: readonly string[]) => Finding[]
+  measure: (what: 'test' | 'open' | 'layout' | 'widths' | 'hints', unmarked?: readonly string[]) => Finding[]
   /** The language of a page with `@nuxtjs/i18n`; `undefined`: a portal without the module, in Russian. */
   language: () => string | undefined
   /** Contrast and names, axe; `inside`: only the last opened dialog matching this selector. */

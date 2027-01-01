@@ -10,6 +10,7 @@ sortable header on Nuxt UI, a search in a form select and date presets. The pack
 
 ```vue
 <script setup lang="ts">
+import SearchField from '@mttzzz/nuxt-stack/search-field'
 import { actionsColumn, type FilterDefinition, useList } from '@mttzzz/nuxt-stack/tables'
 import DataTable, { type DataTableColumn } from '@mttzzz/nuxt-stack/tables/data-table'
 import FilterBar from '@mttzzz/nuxt-stack/tables/filter-bar'
@@ -37,18 +38,14 @@ const columns: DataTableColumn<OrderRow>[] = [
   actionsColumn(1), // the buttons of a row: how many
 ]
 const selected = ref<OrderRow[]>([])
-
-/* The typed text stays here until it is sent: with `v-model.lazy` on `list.search` any rerender — an answer, the spinner — would erase it. */
-const typed = ref(list.search.value)
-watch(list.search, (value) => (typed.value = value))
 </script>
 
 <template>
-  <UInput
-    v-model="typed"
+  <!-- `lazy`: searches on Enter or on leaving the field. -->
+  <SearchField
+    v-model.lazy="list.search.value"
     :loading="list.isLoading.value"
-    aria-label="Поиск"
-    @change="list.search.value = typed"
+    placeholder="Номер или клиент"
   />
   <FilterBar :filters="list.filters" />
   <DataTable
@@ -73,6 +70,9 @@ watch(list.search, (value) => (typed.value = value))
   </DataTable>
 </template>
 ```
+
+[`SearchField`](interface.md#the-search-field) keeps what is typed until it is sent. A `UInput` with `v-model.lazy` on `list.search` would lose it: any rerender,
+an answer or the spinner, writes the former search back.
 
 It needs `@nuxt/ui` and an `id` on every row. What limits the list by the page rather than the person (`partnerId`, `limit`) goes in
 `scope: () => ({ … })`: into the request, not into the address or filters.

@@ -8,6 +8,7 @@ import { wordsOf } from '../words.ts'
 import { TECHNICAL } from './failures.ts'
 import { at } from './finding.ts'
 import { numbers, retype, years } from './input.ts'
+import { atWidths } from './look.ts'
 
 const MAX_FIELDS = 14
 const MAX_PICKS = 8
@@ -200,6 +201,14 @@ async function inspectDialog(window: InspectWindow, name: string, usual: Readonl
   return [...own, ...((await form(window, { inside: DIALOG, where: name })) ?? [])]
 }
 
+/** A window is as wide as the screen lets it be: the hint of its search is whole on a computer and cut on a phone. */
+async function hintsInside(window: InspectWindow, name: string): Promise<Finding[]> {
+  const size = await window.size()
+  const found = await atWidths(window, 'hints')
+  await window.page.setViewportSize(size)
+  return found.map((finding) => ({ ...finding, where: `${name} → ${finding.where}` }))
+}
+
 /** Presses every button. `pressed`: already pressed; menu and header buttons are pressed once per portal. */
 export async function buttons(
   window: InspectWindow,
@@ -220,8 +229,11 @@ export async function buttons(
     tried += 1
     window.faults = {}
     if (isTouched) await window.open(path)
-    const index = (await window.call('names', BUTTONS)).findIndex((other) => other.name === name)
-    const button = index === -1 ? undefined : await window.call('spot', BUTTONS, index)
+    const find = async (): Promise<Spot | undefined> => {
+      const index = (await window.call('names', BUTTONS)).findIndex((other) => other.name === name)
+      return index === -1 ? undefined : window.call('spot', BUTTONS, index)
+    }
+    const button = await find()
     if (!button) continue
 
     const [lines, from, start, opened] = [
@@ -241,7 +253,15 @@ export async function buttons(
       found.push(...(await wordsVerdict(window, { rule: 'отказ записи', button, said, request })))
     } else if ((await countDialogs()) > opened) {
       await window.call('finishAnimations')
+      const hasHints = (await window.call('names', `${DIALOG} input:placeholder-shown`)).length > 0
       found.push(...(await inspectDialog(window, name, usual)))
+      if (!hasHints) continue
+      /* Anew: the form has been filled in, and a narrower window may close what has opened. */
+      await window.open(path)
+      const again = await find()
+      if (again) await window.click(again)
+      if (again && (await until(async () => (await countDialogs()) > opened, 1_000)))
+        found.push(...(await hintsInside(window, name)))
     }
   }
   return tried === 0 ? undefined : found
