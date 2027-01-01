@@ -18,6 +18,7 @@ A custom element also means keyboard, focus, screen reader, dark theme and phone
 | a field with «+» and «−», `<input type="number">`         | `UInputNumber`                                                                                                   |
 | `<input type="date">`, a custom calendar                  | `UInputDate`, `UCalendar`                                                                                        |
 | `<input type="range">`, `role="slider"`                   | `USlider`                                                                                                        |
+| a field of a search, with its magnifier and cross         | [`/search-field`](#the-search-field)                                                                             |
 | tags in a field                                           | `UInputTags`                                                                                                     |
 | a hidden `<input type="file">` and a file drop area       | `UFileUpload`: for your own button — the slot with `open()`, for the drop area, use the component's built-in one |
 | `<details>`, «Показать ещё»                               | `UCollapsible`, `UAccordion`                                                                                     |
@@ -149,6 +150,58 @@ async function returnToSelf() {
 - **The footer has the padding of the body above it**, or the picture stands beside the line of the icons: of itself both have the same. Where you gave the body `p-2`, give the footer `p-2` too.
 - The page `to` leads to is marked as an entry of the menu is, for a screen reader too.
 
+## The search field
+
+`UInput` with a magnifier and a cross, for a list, a page or a window. Its hint is never cut by the cross or by the neighbours.
+
+```vue
+<script setup lang="ts">
+import SearchField from '@mttzzz/nuxt-stack/search-field'
+</script>
+
+<template>
+  <SearchField
+    v-model="search"
+    placeholder="Имя или телефон"
+    :loading="isReading"
+    class="w-80"
+  />
+</template>
+```
+
+- **`placeholder` is the hint and the name for a screen reader:** say what can be searched for. Without one it is «Поиск». Another name goes into `aria-label`.
+- **The cross** is there only with text and takes no room before that. It clears the field and sends at once; a finger gets 40 px around it.
+- **Escape** clears too, and only the next press closes the window around the field.
+- **`/`** brings the focus here, by the place of the key, so in a Russian layout too. Not while something is typed elsewhere, and not from under an open window.
+  `:slash="false"` switches it off: for a second field of a page, or where the portal has given the key to something else.
+- **`v-model.lazy`** sends on Enter or on leaving the field. Until then the text stays in the field whatever is drawn anew around it, so a list's search needs no copy
+  of your own. Without `lazy` every letter is sent: put the delay on the request (`refDebounced`), not on the field.
+- **`autofocus`** works where there are keys; on a finger's screen it would raise the keyboard over the list. `loading` turns the magnifier into a spinner,
+  only while something is searched for.
+- The rest is `UInput`: `size`, `variant`, `:ui`, `maxlength`, `@keydown`, and `inputRef` of a template ref. It is `type="search"`: a test finds it by
+  `getByRole('searchbox', { name: 'Имя или телефон' })`.
+
+**A `UInput` or `UInputMenu` of your own** keeps the room of `#trailing`, 36 of its pixels and more, whether the slot shows anything or not. Where the slot is empty until something is
+typed, or hidden (`trailing: 'hidden'`), give the room back while the hint is seen: `:ui="{ base: 'placeholder-shown:pe-2.5' }"`. Not where the slot always shows something (a unit, an
+eye, an arrow), or the hint goes under it.
+
+### A full row
+
+A toolbar with more than it has room for takes it from somebody. Decide from whom, or the browser takes it from everybody at once, and words are cut that had room a moment ago.
+
+1. **The search gives way first,** down to its hint and no further: `SearchField` does so by itself, whatever `w-*` you gave it. That width is where it starts. A width of your own
+   smaller than the hint stays as you wrote it, and a `min-w-0` takes the limit off.
+2. **Then a label with two parts loses the second:** «5 января · сегодня» becomes «5 января». A container query does it without a script: `@container` and a least width
+   on the button, `@max-[13rem]:hidden` on the second part.
+3. **Buttons and switches do not shrink** (`shrink-0`): a word cut in a button is worse than a button in the next row.
+4. **What still does not fit goes to the next row** (`flex-wrap`) or into a menu. In a row that wraps nothing shrinks before it has wrapped: give the search `flex-1`
+   there.
+
+- A group inside the row has to be allowed to shrink too, or the search in it keeps its full width: `:ui="{ left: 'min-w-0' }"` of a `UDashboardToolbar`.
+- **On a phone a hint has about 300 px, 35 letters, in a row of its own.** A longer one ends with dots. Say less there: the hint tells what to type, and a list of everything
+  that can be found belongs into the empty list under the field. `UDashboardSearch` takes it from `placeholder`.
+- `nuxt-stack inspect` names every hint that is cut: [«подсказка обрезана»](inspect.md#what-it-sees).
+
 ## Pitfalls
 
 - `UTable`: `table-fixed` does not hold widths under a grouped header, set them on the leaf columns. The cells of pinned columns
@@ -156,8 +209,8 @@ async function returnToSelf() {
   `meta.class` of the column. `virtualize` is read once, on creation.
 - The package has already neutralized the mouse wheel over a number field: `disableWheelChange` and your own handlers are not needed.
 - `UInput` does not notice a `#trailing` slot that appears later (`<template v-if="query" #trailing>`): it leaves no room for it, and the typed words
-  run under the cross. Draw it always and give the cross `:class="{ invisible: !query }"`. A `v-if` inside the slot will not do either: an empty
-  slot shows the field's `icon` a second time.
+  run under the cross. For a search take [`SearchField`](#the-search-field). In another field keep the slot there always, with a `v-if` on what is inside it and
+  `leading-icon` in place of `icon`, which an empty slot would show a second time; `placeholder-shown:pe-2.5` gives its room back to the hint.
 - The package makes `UTooltip` a narrow column. The text must be a phrase, not a paragraph: a long explanation belongs in `UPopover`, which also opens on tap.
   On a phone the tooltip does not appear at all, so show important things on the page.
 - `UToggleGroup`: a second click on the selected item clears the selection, and `required` does not change that. Where something is always selected, use
