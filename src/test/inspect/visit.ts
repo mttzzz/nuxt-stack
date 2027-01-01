@@ -4,6 +4,7 @@ import type { Finding } from './browser/api.ts'
 import type { Seen } from './findings.ts'
 import { failures, idle, version } from './steps/failures.ts'
 import { ofPage } from './steps/finding.ts'
+import { hints } from './steps/hints.ts'
 import { input, search } from './steps/input.ts'
 import { dates, look, lookStretched, widths } from './steps/look.ts'
 import { keyboard, popups, tabs, underKeyboard } from './steps/open.ts'
@@ -23,7 +24,7 @@ export type WindowKind = keyof typeof WINDOWS
 
 interface StepTools {
   path: string
-  /** Menu and header buttons pressed on earlier pages. */
+  /** Menu and header buttons pressed on earlier pages, and icons hovered there. */
   pressed: Set<string>
   window: (kind: WindowKind) => Promise<InspectWindow>
 }
@@ -73,7 +74,11 @@ export const STEPS: readonly Step[] = [
   { name: 'простой', window: 'телефон с часами', run: idle },
   { name: 'сбои чтения', window: 'телефон с часами', run: (window, { path }) => failures(window, path) },
   { name: 'новая версия', window: 'телефон с часами', run: version },
-  { name: 'компьютер', window: 'компьютер', run: look },
+  {
+    name: 'компьютер',
+    window: 'компьютер',
+    run: async (window, { pressed }) => [...(await look(window)), ...(await hints(window, pressed))],
+  },
   { name: 'компьютер, длинные данные', window: 'компьютер', data: 'длинно', run: lookStretched },
   { name: 'ширины', window: 'компьютер', run: widths },
   { name: 'кнопки', window: 'компьютер', run: (window, { path, pressed }) => buttons(window, path, pressed) },

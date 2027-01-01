@@ -569,6 +569,26 @@ const INPUTS: Record<string, Acted> = {
   },
 }
 
+const HINTS: Record<string, Acted> = {
+  '/icon-mute': {
+    step: 'компьютер',
+    rule: 'значок без подсказки',
+    html: page('Заказы склада', `<button aria-label="Выгрузить заказы">${ICON}</button>`),
+  },
+  /* The words of the button are there, and nobody sees them. */
+  '/icon-words-hidden': {
+    step: 'компьютер',
+    rule: 'значок без подсказки',
+    html: page('Заказы города', `<button>${ICON}<span style="display:none">Выгрузить заказы</span></button>`),
+  },
+  '/icon-twice': {
+    step: 'компьютер',
+    rule: 'две подсказки у значка',
+    html: page('Заказы области', `<button title="Выгрузить" aria-label="Выгрузить заказы">${ICON}</button>`),
+    script: () => kit.hints(),
+  },
+}
+
 const POPUPS: Record<string, Acted> = {
   '/list-leaves': {
     step: 'списки',
@@ -682,7 +702,7 @@ const POPUPS: Record<string, Acted> = {
   },
 }
 
-export const ACTED: Record<string, Acted> = { ...READS, ...WRITES, ...INPUTS, ...POPUPS }
+export const ACTED: Record<string, Acted> = { ...READS, ...WRITES, ...INPUTS, ...HINTS, ...POPUPS }
 
 /** Writes that leave after the walk has given their button its half second: a sign-out that ends something else first. */
 export const LATE_WRITES: Record<string, { html: string; script: () => unknown }> = {
@@ -706,8 +726,44 @@ export const LATE_WRITES: Record<string, { html: string; script: () => unknown }
   },
 }
 
+/** Sixty rows with the same two icons, and a note of what the mouse has done to them. */
+export const ICON_ROWS: Record<string, { html: string; script: () => unknown }> = {
+  '/icon-rows': {
+    html: page(
+      'Заказы года',
+      `<table><tbody>${Array.from(
+        { length: 60 },
+        (_, row) =>
+          `<tr><td>Заказ</td><td><button aria-label="Изменить ${row + 1}">${ICON}</button></td><td><button aria-label="Удалить ${row + 1}">${ICON.replace('M2', 'M3')}</button></td></tr>`,
+      ).join('')}</tbody></table>`,
+    ),
+    script: () => {
+      const hovered: (string | null)[] = []
+      const seen = { hovered, pressed: 0 }
+      Object.assign(globalThis, seen)
+      kit.hints()
+      document.addEventListener('pointerover', ({ target }) => {
+        const icon = (target as Element).closest('button')
+        if (icon && hovered.at(-1) !== icon.ariaLabel) hovered.push(icon.ariaLabel)
+      })
+      document.addEventListener('pointerdown', () => Object.assign(globalThis, { pressed: (seen.pressed += 1) }))
+    },
+  },
+}
+
 /** Correct pages: all steps must be silent on them. */
 export const ACTED_CORRECT: Record<string, { html: string; script?: () => unknown }> = {
+  /* Icons of a row that say what they do, one the project wants silent, and icons with words. */
+  '/ok-icons': {
+    html: page(
+      'Заказы недели',
+      `<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center">
+        <button aria-label="Изменить заказ">${ICON}</button><button aria-label="Открыть карту">${ICON}</button>
+        <button aria-label="Красный" data-hint="">${ICON}</button><button>${ICON} Печать</button>
+        <span>Письма</span><button role="switch" aria-checked="true" aria-label="Присылать письма" style="width:40px"></button>
+      </div>`,
+    ),
+  },
   '/ok-list-address': {
     html: page('Заказы в работе', '<button id="open" aria-haspopup="menu">Действия</button><div id="place"></div>'),
     script: () => {

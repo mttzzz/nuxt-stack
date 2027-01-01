@@ -78,6 +78,16 @@ export interface Landmark {
   box: [left: number, top: number, width: number, height: number]
 }
 
+/** A button or a link of a bare icon that has a name. */
+export interface BareIcon {
+  /** Its place in the markup and its icon: the same one in another row is no news. */
+  look: string
+  kind: string
+  /** In the menu or the header, the same on every page. */
+  isShell: boolean
+  spot: number
+}
+
 export interface PageApi {
   /**
    * `test`: the page as the test left it, notifications and loading on it are legitimate; `open`: an opened and ready page;
@@ -176,6 +186,15 @@ export interface PageApi {
   header: () => string | undefined
   /** With the keyboard open: the focused field, its window, the button that sends it, the header. `bottom`: where the keyboard begins. */
   typing: (bottom: number, header: string | undefined) => Finding[]
+  /** Bare icons that can be seen, one of each look, without those the project wants silent (`data-hint=""`). */
+  bareIcons: () => BareIcon[]
+  /** Scrolls to the element and says where its middle is; `undefined`: it is gone or lies under something. */
+  aimAt: (spot: number) => { x: number; y: number } | undefined
+  /** Tooltips that stand on the page now. */
+  countTooltips: () => number
+  /** The mouse is on this icon and has called up so many tooltips: what is wrong with that. */
+  verdictOnHint: (spot: number, count: number) => Finding | undefined
+
   /** Presses the element from a script, where a finger would take a second. */
   poke: (selector: string, index: number) => void
 

@@ -1,6 +1,6 @@
 /* TEST STAND WITH DELIBERATE DEFECTS: a single server without Nuxt. The pages are given a stand-in router:
    the inspection learns the addresses from it. */
-import { ACTED, ACTED_CORRECT, LATE_WRITES } from './act.ts'
+import { ACTED, ACTED_CORRECT, ICON_ROWS, LATE_WRITES } from './act.ts'
 import { HELD, HELD_CORRECT } from './held.ts'
 import { installKit } from './kit.ts'
 import { CORRECT, DEFECTS, PHONE_ONLY } from './look.ts'
@@ -11,15 +11,20 @@ export interface StandPage {
   html: string
   viewport?: string
   script?: () => unknown
+  /** Its bare icons say what they do. */
+  hasHints?: boolean
 }
+const told = (pages: Record<string, StandPage>): Record<string, StandPage> =>
+  Object.fromEntries(Object.entries(pages).map(([path, page]) => [path, { ...page, hasHints: true }]))
 
 const PAGES: Record<string, StandPage> = {
   ...DEFECTS,
   ...PHONE_ONLY,
-  ...Object.fromEntries(Object.entries(CORRECT).map(([path, html]) => [path, { html }])),
+  ...told(Object.fromEntries(Object.entries(CORRECT).map(([path, html]) => [path, { html }]))),
   ...ACTED,
-  ...ACTED_CORRECT,
+  ...told(ACTED_CORRECT),
   ...LATE_WRITES,
+  ...ICON_ROWS,
   ...PORTAL,
   ...PHONE_PASS,
   ...HELD,
@@ -34,7 +39,7 @@ const STYLE = `
   .animate-spin { display: inline-block; width: 16px; height: 16px; border: 2px solid }`
 
 const documentOf = (
-  { html, script, viewport = 'width=device-width' }: StandPage,
+  { html, script, hasHints, viewport = 'width=device-width' }: StandPage,
   routes: readonly string[],
 ): string => `<!doctype html>
 <html lang="ru" class="light">
@@ -43,7 +48,7 @@ const documentOf = (
   <style>${STYLE}</style>
   <script>(${installKit.toString()})(${JSON.stringify(routes)})</script>
 </head>
-<body>${html}${script === undefined ? '' : `<script>(${script.toString()})()</script>`}</body>
+<body>${html}${hasHints ? '<script>kit.hints()</script>' : ''}${script === undefined ? '' : `<script>(${script.toString()})()</script>`}</body>
 </html>`
 
 const GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64')
