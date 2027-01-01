@@ -25,10 +25,44 @@ const LEAST_PX = 100
 /* If the keyboard was not opened before the rotation. With a margin: a gap above the keys is better than a covered field. */
 const KEYBOARD_PX = { upright: 400, sideways: 240 }
 
+/* What the status bar of an iPhone may take: 20 with a button, 62 with an island. Anything else is a window caught on its way. */
+const BAR_PX = { least: 20, most: 80 }
+
 export type SeenViewport = Pick<VisualViewport, 'width' | 'height' | 'offsetTop' | 'scale'>
 
 /** How many px the keyboard covered at this window width. */
 export type KeyboardMemory = Readonly<Record<string, number>>
+
+/** The status bar and the inset at the bottom, px, as they are while the phone gives both. */
+export interface StatusBar {
+  bar: number
+  bottom: number
+}
+/** The same by the size of the screen: a backup may bring the storage to another phone. */
+export type StatusBarMemory = Readonly<Record<string, number>>
+
+export function statusBarOf(memory: StatusBarMemory, screenSize: string): StatusBar | undefined {
+  const [bar, bottom] = [memory[`${screenSize} bar`], memory[`${screenSize} bottom`]]
+  return bar === undefined || bottom === undefined ? undefined : { bar, bottom }
+}
+
+/** For a phone not seen with its bar yet. Of those without a button the least is taken: with an island the bar is 12-15 px higher, and the header of
+ *  a page has that much above its words, while on the others more would be a blank strip. */
+export function likelyStatusBar({ width, height }: Pick<Screen, 'width' | 'height'>): StatusBar {
+  return Math.max(width, height) >= 2 * Math.min(width, height) ? { bar: 47, bottom: 34 } : { bar: 20, bottom: 0 }
+}
+
+/** The memory with the new numbers; the previous one if they are the same or the bar cannot be one. */
+export function rememberStatusBar(
+  memory: StatusBarMemory,
+  screenSize: string,
+  { bar, bottom }: StatusBar,
+): StatusBarMemory {
+  if (bar < BAR_PX.least || bar > BAR_PX.most) return memory
+  const known = statusBarOf(memory, screenSize)
+  if (known?.bar === bar && known.bottom === bottom) return memory
+  return { ...memory, [`${screenSize} bar`]: bar, [`${screenSize} bottom`]: bottom }
+}
 
 const coveredOf = (viewport: SeenViewport, pageHeight: number): number => pageHeight - Math.round(viewport.height)
 

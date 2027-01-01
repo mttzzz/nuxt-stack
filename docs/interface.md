@@ -395,11 +395,17 @@ your own that fakes `visualViewport` needs `hasTouch: true` and a quiet network 
 - Your own `compoundVariants` in the `modal`, `slideover` and `toaster` theme come before the default ones. Change position and height in `:ui` in place.
 - **If the project handles the insets itself** (an app inside a messenger, its own shell), set `stack: { mobile: false }`.
 - **An installed app on iPhone and iPad stands still:** a finger on the header no longer drags the page (`overscroll-behavior: none` on `html`, only there). iOS sometimes brings such
-  an app back from the background without its status bar: the page is as tall as the screen, scrolls, and is blurred under the clock. The package notices it and gives up
+  an app back from the background without its status bar, or starts it so: the page is as tall as the screen, scrolls, and is blurred under the clock. The package notices it and gives up
   `viewport-fit=cover` until the next start; `--safe-bottom` keeps its value, so take the insets from the variables, never from `env()`. A start is no loss: every
-  app takes the whole screen without insets until the bar comes. How often it happens stands in the log of requests, two lines each time:
-  `/robots.txt?ios-status-bar=<lost|start>_<ms since the start>_<screen>_<document>_<window>_<visible>_<top>_<right>_<bottom>_<left>_<looked after, ms>_<window then>`;
-  `start`: the bar had not come for five seconds.
+  app takes the whole screen without insets until the bar comes.
+- **Where that does not bring the bar back, the page makes the room itself**, half a second later, or 1.5 seconds after a start. `--view-top` is the height of the bar then,
+  `--view-h` the rest of the window, `--safe-bottom` the inset the phone does not tell of; `body` gets a padding at its top for a page without `UDashboardGroup`.
+  It is given back as soon as the bar comes, and on its side. The numbers are those of an earlier start that was in order (`nuxt-stack:status-bars` in `localStorage`), and the usual ones until there was one: 47 and 34, 20 and 0 with a button.
+  What you pin to the top yourself stands on `--view-top`, not on `0`; a page as tall as the window (`100svh`) takes `var(--status-room, 0px)` off, or it scrolls by that. The classes `h-*` and `min-h-*` with `svh`, `dvh` and `screen` do so by themselves.
+- **How often it happens** stands in the log of requests, two lines each time:
+  `/robots.txt?ios-status-bar=<lost|start>_<ms since the start>_<screen>_<document>_<window>_<visible>_<top>_<right>_<bottom>_<left>_<looked after, ms>_<window then>_<room the page made then, px>`;
+  `start`: the bar had not come for five seconds. A start in order leaves one line until the app is closed, `ok_<ms until the bar was there>_<bar>_<bottom inset>`, with `_seen` at the end
+  if it was there before the page looked. The looks of the other two are after 1000 and 5000 ms; a person who leaves sooner sends the last one then, with its own time.
 - The status bar of the Home Screen app follows the theme. A known leftover: on an iPad where someone typed before the theme change, it keeps the previous color until restart.
 - Headless Chromium can show the system zones too: `Emulation.setSafeAreaInsetsOverride({ insets: { left, right, bottom } })` over CDP. Only real WebKit
   shows the keyboard.
