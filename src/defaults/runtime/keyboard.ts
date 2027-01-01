@@ -87,11 +87,19 @@ function noteHealed(kind: 'lost' | 'start'): void {
     }, after)
 }
 
-/** In the shell or in a window, which are held to the visible part, and not on a page that scrolls itself. */
-function isHeld(field: Element | null): boolean {
-  for (let element = field; element; element = element.parentElement)
-    if (getComputedStyle(element).position === 'fixed') return true
-  return false
+/** Scrolls what the field lies in as little as it takes to see it. Not the page, as `scrollIntoView` would: iOS has shifted it to the field already, and
+ *  counts a scroll from where the page was before the shift, and the field would go back under the keys. */
+function showWithin(field: Element): void {
+  for (let box = field.parentElement; box && box !== document.body; box = box.parentElement) {
+    const { overflowY, position } = getComputedStyle(box)
+    if (/auto|scroll/u.test(overflowY) && box.scrollHeight > box.clientHeight) {
+      const [own, frame] = [field.getBoundingClientRect(), box.getBoundingClientRect()]
+      const [above, below] = [own.top - frame.top, own.bottom - frame.bottom]
+      if (above < 0 && below < 0) box.scrollTop += Math.max(above, below)
+      else if (above > 0 && below > 0) box.scrollTop += Math.min(above, below)
+    }
+    if (position === 'fixed') return
+  }
 }
 
 const isInField = (): boolean => document.activeElement?.matches(FIELD) === true
@@ -245,10 +253,7 @@ export function followKeyboard(viewport: VisualViewport, { isPhone, isInstalled,
     healStatusBar()
     read()
     const height = root.style.getPropertyValue('--view-h')
-    /* Not on a page that scrolls itself: iOS has shifted it to the field already, and counts this scroll from where the page was before the shift.
-       The field went back under the keys. */
-    if (height !== '' && height !== shownHeight && isHeld(document.activeElement))
-      document.activeElement?.scrollIntoView({ block: 'nearest' })
+    if (height !== '' && height !== shownHeight && document.activeElement) showWithin(document.activeElement)
     shownHeight = height
     if (isTurned) revealField()
     if (isPhone) showField()
