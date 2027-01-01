@@ -351,6 +351,18 @@ your own that fakes `visualViewport` needs `hasTouch: true` and a quiet network 
 - Headless Chromium can show the system zones too: `Emulation.setSafeAreaInsetsOverride({ insets: { left, right, bottom } })` over CDP. Only real WebKit
   shows the keyboard.
 
+## Notices
+
+Toasts of Nuxt UI, the package's and yours alike, stand where Nuxt UI puts them, 16 px from the bottom edge. If something is there, the package makes way, with no class of yours:
+
+- **What stands by itself** (the field of a chat and its button, a bar of tabs, the buttons of a form or of a window) has the toast 16 px above it. It is found by where buttons,
+  links and fields are on the screen, so there is nothing to declare. It follows the page: another route, a field that grows, a window, the keyboard of a phone.
+- **What scrolls** stays under the toast. While one waits to be closed (`duration: 0`), the scroll area gets room at its end, so that its last row comes out. A chat read to its end
+  stays at the end.
+- Take away your own lifts (`mb-*`, `bottom-*` in `ui.toaster`, `ui.root` of one toast): the package adds its own to them.
+- A bar inside a scroll area is known by Tailwind's `sticky bottom-*`. A button or a field taller than half the window is not stepped over.
+- Toasts at the top of the window (`position: 'top-…'`) are left alone.
+
 ## Agreed exceptions
 
 What is not on the list is not an exception: custom work only after the project owner agrees.

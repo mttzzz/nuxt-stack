@@ -73,7 +73,7 @@ export default defineNuxtConfig({
 | `stack.requiredEnv`    | [what the server will not start without](docs/boot-check.md): not checked by default                       | —        |
 | `stack.headers`        | [security headers](docs/defaults.md); an app inside a frame needs `frameAncestors`                         | `false`  |
 | `stack.search`         | [whether search engines see the site](docs/defaults.md#search-engines--stacksearch): an answer is required | `true`   |
-| `stack.version`        | [polling for a new build](docs/version.md)                                                                 | `false`  |
+| `stack.version`        | [polling for a new build and the notice of it](docs/version.md)                                            | `false`  |
 | `stack.unknownApi`     | [404 for an unknown `/api/**`](docs/version.md)                                                            | `false`  |
 | `stack.mobile`         | [Nuxt UI shell and modals above the phone keyboard](docs/interface.md#phone-and-tablet)                    | `false`  |
 | `stack.keepFetchRetry` | [`$fetch` without retries](docs/errors.md)                                                                 | `true`   |
