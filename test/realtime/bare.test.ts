@@ -384,6 +384,12 @@ describe('a page of another origin', () => {
     await until(
       async () => count(passes, 'mover') === 2 && (await page.evaluate('window.state()')) === 'connected',
       'соединение с новым пропуском',
+      10_000,
+      async () => ({
+        passes: count(passes, 'mover'),
+        reads: count(reads, 'mover'),
+        state: await page.evaluate('window.state()'),
+      }),
     )
     await until(() => count(reads, 'mover') > 2, 'чтение после смены кругов')
     await tell('group/a', 'left')
