@@ -17,6 +17,8 @@ const FRAMEWORK_NOISE: readonly RegExp[] = [
   /^\[NUXT_E5002\]$/u,
   /* A bare code with no reason following a startup error. The `app:error` hook sends the error itself, with a stack. */
   /^\[NUXT_E1005\]$/u,
+  /* The same said of a crawler: it keeps the server's HTML in place of the error page. */
+  /^\[NUXT_E1012\]$/u,
   /* A password manager or a translator has touched the ready-made HTML before the app started. Vue rebuilds the place, and a mismatch of the
      project's own shows in a test. */
   /^Hydration completed but contains mismatches\.$/u,

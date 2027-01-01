@@ -23,6 +23,7 @@ describe('шум фреймворка молчит у всех', () => {
     'FetchError: [GET] "/_nuxt/builds/latest.json": 404 Not Found',
     'console.error: [NUXT_E5002]',
     'console.error: [NUXT_E1005]',
+    'console.error: [NUXT_E1012]',
     'console.error: Hydration completed but contains mismatches.',
     'console.warn: [Icon] failed to load icon `circle-flags:by`',
     'SecurityError: The operation is insecure.',
