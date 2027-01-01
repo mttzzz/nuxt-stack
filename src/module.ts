@@ -9,6 +9,7 @@ import { defaultsDependencies, setupDefaults } from './defaults/setup.ts'
 import { setupDeployGuard } from './deploy-guard/setup.ts'
 import type { DeployGuardOptions } from './deploy-guard/types.ts'
 import { setupFetch } from './errors/setup.ts'
+import { HINTS_BY_DEFAULT, setupHints } from './hints/setup.ts'
 import { type OpenPages, setupOpenPages } from './open-pages/setup.ts'
 import { setupReadNotice } from './query/setup.ts'
 import { setupRealtime } from './realtime/setup.ts'
@@ -55,6 +56,8 @@ export interface ModuleOptions {
   mobile?: false
   /** Where the browser draws classic scrollbars, thumbs over the content replace them and take no room. `false` — the thin native bars. */
   scrollbar?: false
+  /** A button or a link of a bare icon says its `aria-label` in a tooltip, and anything with `data-hint` its words. See `docs/interface.md`. */
+  hints?: boolean
   /** An unknown `/api/**` — JSON 404 `ROUTE_NOT_FOUND` instead of the app page. `false` — turn off. */
   unknownApi?: false
   /** Public pages rendered by the server: `'document'` — ready HTML without a single script, `'form'` — a form in the HTML, with the app
@@ -92,13 +95,16 @@ export default defineNuxtModule<ModuleOptions>({
     }
     setupDefaults(nuxt)
     setupWords(nuxt)
+    const hasHints = options.hints ?? HINTS_BY_DEFAULT
     setupInterface(nuxt, {
       hasThumbs: options.scrollbar !== false,
-      without: (['avatars', 'voice', 'profile'] as const).filter(
+      without: (['avatars', 'voice', 'profile', 'hints'] as const).filter((part) => {
+        if (part === 'hints') return !hasHints
         /* The head of the profile draws the pictures of people, with `stack.avatars` or without. */
-        (part) => !options[part] && !(part === 'avatars' && options.profile),
-      ),
+        return !options[part] && !(part === 'avatars' && options.profile)
+      }),
     })
+    if (hasHints) setupHints(nuxt)
     /* The chat tile of the profile is all that asks for `/voice` and its dependencies. */
     nuxt.options.alias['#nuxt-stack/profile-chat'] = createResolver(import.meta.url).resolve(
       options.voice ? './profile/chat-tile.vue' : './profile/chat-none.ts',
