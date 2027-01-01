@@ -53,8 +53,10 @@ describe.each(engines)('$name', ({ launch }) => {
   /* A tooltip that is going away is not one any more. */
   const hints = (): Promise<string[]> =>
     page
-      .locator('[data-dismissable-layer]:not([data-state=closed]) > [role=tooltip]')
-      .evaluateAll((all) => all.map((one) => one.textContent))
+      .locator('[role=tooltip]')
+      .evaluateAll((all) =>
+        all.filter((one) => !one.closest('[data-state=closed]')).map((one) => one.textContent.trim()),
+      )
   const says = (words: string) => expect.poll(hints, { timeout: 3_000 }).toEqual([words])
   /** Longer than any delay of the page. */
   const isSilent = async (): Promise<void> => {
@@ -64,6 +66,17 @@ describe.each(engines)('$name', ({ launch }) => {
   async function middleOf(id: string): Promise<[x: number, y: number]> {
     const { x, y, width, height } = (await at(id).boundingBox())!
     return [x + width / 2 + 1, y + height / 2 + 1]
+  }
+  /** Every tooltip there has been since, a flash of one too. */
+  async function watch(): Promise<() => Promise<string[]>> {
+    await page.evaluate(() => {
+      const seen = new Set<string>()
+      Object.assign(globalThis, { seen })
+      new MutationObserver(() => {
+        for (const { textContent } of document.querySelectorAll('[role=tooltip]')) seen.add(textContent)
+      }).observe(document.body, { subtree: true, childList: true, characterData: true })
+    })
+    return () => page.evaluate('[...seen]')
   }
   const away = (): Promise<void> => page.mouse.move(1, 1)
 
@@ -119,14 +132,14 @@ describe.each(engines)('$name', ({ launch }) => {
       await says('Карточками')
     })
 
-    test('the cross of a window, over the window', async () => {
+    test.each(['window', 'late-window'])('the cross of a window, over it: %s', async (id) => {
       await open()
-      await at('window').click()
+      await at(id).click()
       await page.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).hover()
       await says('Закрыть')
       /* Nothing is painted over it. The hint lets the mouse through, so the question is asked with that taken away. */
       const isOnTop = await page.evaluate(() => {
-        const box = document.querySelector<HTMLElement>('[data-dismissable-layer]:has(> [role=tooltip])')!
+        const box = document.querySelector<HTMLElement>('[data-slot=content][role=tooltip]')!
         box.style.pointerEvents = 'auto'
         const { left, top, width, height } = box.getBoundingClientRect()
         return box.contains(document.elementFromPoint(left + width / 2, top + height / 2))
@@ -138,21 +151,31 @@ describe.each(engines)('$name', ({ launch }) => {
       await open()
       await at('long').hover()
       await expect.poll(hints).toHaveLength(1)
-      const box = await page.locator('[data-slot=content]:has(> [role=tooltip])').boundingBox()
+      const box = await page.locator('[data-slot=content][role=tooltip]').boundingBox()
       expect(box!.width).toBeLessThanOrEqual(256)
       expect(box!.height).toBeGreaterThan(40)
     })
   })
 
   describe('who is silent', () => {
-    test.each(['words', 'hushed', 'title', 'link', 'avatar', 'switch', 'checkbox', 'cover', 'fits'])(
-      '%s',
-      async (id) => {
-        await open()
-        await at(id).hover({ position: id === 'link' ? { x: 5, y: 8 } : undefined, force: true })
-        await isSilent()
-      },
-    )
+    test.each([
+      'words',
+      'hushed',
+      'hushed-around',
+      'block-hushed',
+      'picture',
+      'title',
+      'link',
+      'avatar',
+      'switch',
+      'checkbox',
+      'cover',
+      'fits',
+    ])('%s', async (id) => {
+      await open()
+      await at(id).hover({ position: id === 'link' ? { x: 5, y: 8 } : undefined, force: true })
+      await isSilent()
+    })
 
     test('the arrow of a field with a list, and a menu that is open', async () => {
       await open()
@@ -164,6 +187,29 @@ describe.each(engines)('$name', ({ launch }) => {
       await at('menu').hover({ force: true })
       await isSilent()
     })
+  })
+
+  test('beside a tooltip of the project it does not even flash', async () => {
+    await open('/?delay=0')
+    const everSaid = await watch()
+    await at('own').hover()
+    await says('Своя подсказка')
+    await page.waitForTimeout(200)
+    expect(await everSaid()).toEqual(['Своя подсказка'])
+  })
+
+  test('nor under a finger on a laptop that has a mouse too', async () => {
+    await open('/?delay=0', { hasTouch: true })
+    const everSaid = await watch()
+    await at('words').tap()
+    await at('fold').tap()
+    /* Chromium says that a button is down while a finger is on the glass; not every engine has to. */
+    await at('plain').evaluate((button) => {
+      for (const type of ['pointerover', 'pointermove'])
+        button.dispatchEvent(new PointerEvent(type, { pointerType: 'touch', bubbles: true }))
+    })
+    await page.waitForTimeout(200)
+    expect(await everSaid()).toEqual([])
   })
 
   test('the delay is that of the project, and there is none along a row', async () => {
@@ -213,7 +259,7 @@ describe.each(engines)('$name', ({ launch }) => {
     const box = (await at('block').boundingBox())!
     await page.mouse.move(box.x + 330, box.y + 30)
     await says('Занято с 10 до 12')
-    const hint = (await page.locator('[data-slot=content]:has(> [role=tooltip])').boundingBox())!
+    const hint = (await page.locator('[data-slot=content][role=tooltip]').boundingBox())!
     expect(Math.abs(hint.x + hint.width / 2 - (box.x + 330))).toBeLessThan(3)
     expect(hint.y - (box.y + 30)).toBeLessThan(40)
   })
@@ -244,8 +290,9 @@ describe.each(engines)('$name', ({ launch }) => {
       await open()
       await at('row-1').hover()
       await says('Убрать строку 1')
-      await at('rows').evaluate((list) => list.scrollBy(0, 30))
-      await expect.poll(hints).not.toEqual(['Убрать строку 1'])
+      /* So little that the mouse is still on the icon. */
+      await at('rows').evaluate((list) => list.scrollBy(0, 6))
+      await expect.poll(hints).toEqual([])
       await away()
       await at('fold').hover()
       await says('Свернуть')
@@ -260,6 +307,35 @@ describe.each(engines)('$name', ({ launch }) => {
     await page.mouse.down()
     await page.mouse.up()
     await isSilent()
+  })
+
+  test('a name that changes before the delay is over is the one that is said', async () => {
+    await open('/?delay=600')
+    await at('fold').hover()
+    await page.evaluate('page.isFolded.value = true')
+    await says('Развернуть')
+  })
+
+  test('something dragged over an icon calls nothing up', async () => {
+    await open()
+    await at('words').hover()
+    await page.mouse.down()
+    await page.mouse.move(...(await middleOf('plain')), { steps: 5 })
+    await isSilent()
+    await page.mouse.up()
+  })
+
+  /* The hint lies over the next row of icons. */
+  test('the mouse goes through the hint to what is under it', async () => {
+    await open()
+    await at('plain').hover()
+    await says('Удалить заявку')
+    const isThrough = await page.locator('[data-slot=content][role=tooltip]').evaluate((hint) => {
+      const { left, top, width, height } = hint.getBoundingClientRect()
+      const under = document.elementFromPoint(left + width / 2, top + height / 2)
+      return under !== null && !hint.contains(under)
+    })
+    expect(isThrough).toBe(true)
   })
 
   describe('the keyboard', () => {
@@ -278,6 +354,7 @@ describe.each(engines)('$name', ({ launch }) => {
 
     test('a menu that gives the focus back is no reason to speak', async () => {
       await open()
+      const everSaid = await watch()
       await at('menu').focus()
       await page.keyboard.press('Enter')
       await page.getByRole('menu').waitFor()
@@ -285,6 +362,7 @@ describe.each(engines)('$name', ({ launch }) => {
       await expect.poll(() => page.getByRole('menu').count()).toBe(0)
       expect(await at('menu').evaluate((button) => button === document.activeElement)).toBe(true)
       await isSilent()
+      expect(await everSaid()).toEqual([])
     })
   })
 
@@ -350,7 +428,10 @@ describe.each(engines)('$name', ({ launch }) => {
     /* The icon the mouse has come to rest on has waited for the code. */
     await at('plain').hover()
     await says('Удалить заявку')
-    expect(asked.length).toBeGreaterThan(before)
+    const late = asked.slice(before)
+    expect(late).not.toEqual([])
+    /* Nor did the browser fetch it beforehand, for a day when it may be needed. */
+    expect(asked.slice(0, before).filter((url) => late.includes(url))).toEqual([])
   })
 
   test('without a connection at the first move it asks again later', async () => {

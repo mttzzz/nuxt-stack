@@ -2,14 +2,14 @@
 /* Who speaks and who does not. */
 const isFolded = ref(false)
 const isOpen = ref(false)
-const isOver = ref(false)
+const isLate = ref(false)
 const isOn = ref(true)
 const view = ref('table')
 const country = ref('Минск')
 const count = ref(7)
 const rows = ref([1, 2, 3])
 /* What a test changes without touching the page. */
-onMounted(() => Object.assign(globalThis, { page: { isFolded, rows, isOver } }))
+onMounted(() => Object.assign(globalThis, { page: { isFolded, rows } }))
 </script>
 
 <template>
@@ -63,6 +63,13 @@ onMounted(() => Object.assign(globalThis, { page: { isFolded, rows, isOver } }))
         data-hint=""
         data-testid="hushed"
       />
+      <span data-hint="">
+        <UButton
+          icon="i-lucide-x"
+          aria-label="Молчит вместе с соседями"
+          data-testid="hushed-around"
+        />
+      </span>
       <button
         title="Подсказка браузера"
         aria-label="С подсказкой браузера"
@@ -152,6 +159,23 @@ onMounted(() => Object.assign(globalThis, { page: { isFolded, rows, isOver } }))
           data-testid="cover"
         />
       </div>
+      <UButton
+        aria-label="Открыть снимок"
+        color="neutral"
+        variant="outline"
+        data-testid="picture"
+      >
+        <svg
+          width="120"
+          height="100"
+        >
+          <circle
+            cx="60"
+            cy="50"
+            r="40"
+          />
+        </svg>
+      </UButton>
     </div>
 
     <div class="flex items-center gap-4">
@@ -165,6 +189,12 @@ onMounted(() => Object.assign(globalThis, { page: { isFolded, rows, isOver } }))
           icon="i-lucide-x"
           aria-label="Убрать встречу"
           data-testid="block-button"
+        />
+        <UButton
+          icon="i-lucide-x"
+          aria-label="Молчит в блоке"
+          data-hint=""
+          data-testid="block-hushed"
         />
       </div>
       <span
@@ -212,6 +242,11 @@ onMounted(() => Object.assign(globalThis, { page: { isFolded, rows, isOver } }))
         data-testid="window"
         @click="isOpen = true"
       />
+      <UButton
+        label="Новое окно"
+        data-testid="late-window"
+        @click="isLate = true"
+      />
     </div>
 
     <div
@@ -244,5 +279,11 @@ onMounted(() => Object.assign(globalThis, { page: { isFolded, rows, isOver } }))
         />
       </template>
     </UModal>
+    <!-- Not on the page before it is needed: its place in the document comes after that of the hints. -->
+    <UModal
+      v-if="isLate"
+      default-open
+      title="Новое окно"
+    />
   </main>
 </template>
