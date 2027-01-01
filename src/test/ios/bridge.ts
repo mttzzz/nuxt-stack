@@ -67,6 +67,23 @@ function listen(ours: string): void {
   const post = (path: string, body: unknown): Promise<Response> =>
     send(`${ours}/${path}`, { method: 'POST', body: JSON.stringify(body) })
   const later = setTimeout.bind(globalThis)
+  /* iOS shows a file that is saved instead of the app, over the whole screen, and the page stops to listen: nothing is saved here. */
+  const { click, dispatchEvent } = HTMLElement.prototype
+  Object.assign(HTMLAnchorElement.prototype, {
+    click(this: HTMLAnchorElement): void {
+      if (!this.hasAttribute('download')) click.call(this)
+    },
+    dispatchEvent(this: HTMLAnchorElement, event: Event): boolean {
+      return (event.type === 'click' && this.hasAttribute('download')) || dispatchEvent.call(this, event)
+    },
+  })
+  document.addEventListener(
+    'click',
+    (event) => {
+      if (event.target instanceof Element && event.target.closest('a[download]')) event.preventDefault()
+    },
+    true,
+  )
   const next = async (): Promise<void> => {
     try {
       const response = await post('next', {

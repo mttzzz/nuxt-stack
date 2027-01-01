@@ -168,7 +168,17 @@ export async function walkHeld<Who>(
     const how = (orientation = window.orientation()): string =>
       `${name}, ${window.mode()}${orientation === 'LANDSCAPE' ? ', лёжа' : ''}`
     let failures = 0
+    let shots = 0
 
+    /** What the system shows instead of the page, or over it, is seen only on the screen. */
+    async function shot(): Promise<string> {
+      shots += 1
+      const picture = join(pictures, `${kind.id}-${String(shots)}.png`)
+      return window.driver.screenshot().then(
+        (screen) => Bun.write(picture, screen).then(() => ` (${picture})`),
+        () => '',
+      )
+    }
     const restart = async (visitor: Visitor): Promise<void> => {
       await window.start(mode, hold === 'PORTRAIT' ? ['LANDSCAPE', 'PORTRAIT'] : ['PORTRAIT', 'LANDSCAPE'])
       await window.enter(visitor, addresses[0]!.path)
@@ -179,7 +189,7 @@ export async function walkHeld<Who>(
         failures = 0
       } catch (error) {
         failures += 1
-        troubles.push(`${page}, ${how()}, ${step}: ${reasonOf(error)}`)
+        troubles.push(`${page}, ${how()}, ${step}: ${reasonOf(error)}${await shot()}`)
         if (failures > 2) throw new Error('устройство не отвечает', { cause: error })
         /* What was open stays open, and the next step would begin in the middle of it. */
         await within(STEP_MS, window.reload(path)).catch(async () => restart(await visitorFor(main)))
@@ -242,14 +252,8 @@ export async function walkHeld<Who>(
       }
     } catch (error) {
       const rest = addresses.slice(index).map(({ page }) => page)
-      /* What the system says instead of the page is seen only on the screen. */
-      const picture = join(pictures, `${kind.id}.png`)
-      const isTaken = await window.driver.screenshot().then(
-        (screen) => Bun.write(picture, screen).then(() => true),
-        () => false,
-      )
       troubles.push(
-        `${name}: ${reasonOf(error)}${isTaken ? ` (${picture})` : ''}; не дошёл до ${rest.length === 0 ? 'страниц гостя' : rest.join(', ')}`,
+        `${name}: ${reasonOf(error)}${await shot()}; не дошёл до ${rest.length === 0 ? 'страниц гостя' : rest.join(', ')}`,
       )
       return
     }

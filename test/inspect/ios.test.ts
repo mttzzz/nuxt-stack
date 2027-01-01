@@ -186,6 +186,23 @@ describe('on a stand-in for the phone', () => {
     expect(await save()).toBe(200)
   })
 
+  test('no file is saved: iOS would show it instead of the page', async () => {
+    const { window } = hand
+    await window.reload('/ok-lists')
+    let saved = 0
+    device.page.on('download', () => (saved += 1))
+    await window.run(`
+      const link = document.createElement('a')
+      Object.assign(link, { href: URL.createObjectURL(new Blob(['1'])), download: 'report.txt', textContent: 'Скачать' })
+      link.click()
+      link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      document.body.prepend(link)
+      link.style.cssText = 'position:fixed;left:0;top:0;width:90px;height:60px;z-index:99;background:#fff'`)
+    await window.click({ x: 40, y: 30 })
+    await Bun.sleep(500)
+    expect(saved).toBe(0)
+  })
+
   /** Everything a device does with a page. */
   async function inspect(path: string) {
     const { window } = hand
