@@ -74,11 +74,14 @@ export async function popups(
   {
     raise,
     tried = new Set(),
+    hasKeys = true,
   }: {
     /** What typing into a field of what has opened shows. */
     raise?: (field: Spot) => Promise<Finding[]>
     /** Names of the buttons pressed already. */
     tried?: Set<string>
+    /** Whoever holds the device has an Escape to press: without one it is only our way to close what has opened. */
+    hasKeys?: boolean
   } = {},
 ): Promise<Finding[] | undefined> {
   const found: Finding[] = []
@@ -117,7 +120,7 @@ export async function popups(
 
     await window.press('Escape')
     if (await until(async () => (await countOpen()) <= before, 1_000)) continue
-    found.push(at('список не закрыть клавишей Escape', trigger))
+    if (hasKeys) found.push(at('список не закрыть клавишей Escape', trigger))
     await window.press('Escape')
     await window.click({ x: 2, y: 2 })
     await delay(300)

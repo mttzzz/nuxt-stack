@@ -142,7 +142,21 @@ describe('on a stand-in for the phone', () => {
   })
 
   test('the ruler finds where the page lies on the screen and where the keyboard begins', () => {
-    expect(hand.window.frame()).toEqual({ screen: { width: 400, height: 850 }, left: 0, top: 50, keyboard: 490 })
+    expect(hand.window.frame()).toEqual({
+      screen: { width: 400, height: 850 },
+      left: 0,
+      top: 50,
+      keyboard: 490,
+      areas: { top: 0, right: 0, bottom: 34, left: 0 },
+    })
+  })
+
+  test('after a turn the areas of the notch are waited for', async () => {
+    const { window } = hand
+    await window.reload('/ok-held')
+    await window.turn('LANDSCAPE')
+    expect((await window.held()).areas).toMatchObject({ left: 60, right: 60 })
+    await window.turn('PORTRAIT')
   })
 
   test('the page is opened as somebody: cookies and storage of the sign-in, none of whoever was here before', async () => {
@@ -170,6 +184,23 @@ describe('on a stand-in for the phone', () => {
     expect(stand.writes).toEqual(['POST /api/save'])
     await window.open('/clients')
     expect(await save()).toBe(200)
+  })
+
+  test('no file is saved: iOS would show it instead of the page', async () => {
+    const { window } = hand
+    await window.reload('/ok-lists')
+    let saved = 0
+    device.page.on('download', () => (saved += 1))
+    await window.run(`
+      const link = document.createElement('a')
+      Object.assign(link, { href: URL.createObjectURL(new Blob(['1'])), download: 'report.txt', textContent: 'Скачать' })
+      link.click()
+      link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      document.body.prepend(link)
+      link.style.cssText = 'position:fixed;left:0;top:0;width:90px;height:60px;z-index:99;background:#fff'`)
+    await window.click({ x: 40, y: 30 })
+    await Bun.sleep(500)
+    expect(saved).toBe(0)
   })
 
   /** Everything a device does with a page. */

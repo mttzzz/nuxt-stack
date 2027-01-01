@@ -93,12 +93,15 @@ export async function look({ window, radius }: Hand): Promise<Finding[]> {
 export async function drag({ window }: Hand): Promise<Finding[] | undefined> {
   if (window.mode() !== 'приложение' || !(await window.held()).isShell) return undefined
   const grip = await window.call('grip')
-  if (grip === undefined) return undefined
+  /* A window left open would be dragged in its place. */
+  if (grip === undefined || (await window.call('popups')).length > 0) return undefined
+  /* A sheet over the page may begin under its header. */
+  const usual = await window.call('moved')
   const { left, top } = window.frame()
   const from = { x: left + grip.x, y: top + grip.y }
   const moved = await window.driver.hold(from, { x: from.x, y: from.y + 180 }, async () => {
     let most = 0
-    await until(async () => (most = Math.max(most, await window.call('moved'))) > 200, 1_300)
+    await until(async () => (most = Math.max(most, Math.abs((await window.call('moved')) - usual))) > 200, 1_300)
     return most
   })
   await window.still()
@@ -197,7 +200,7 @@ export function lists(hand: Hand): Promise<Finding[] | undefined> {
     ...args: Parameters<PageApi[Name]>
   ): Promise<Awaited<ReturnType<PageApi[Name]>>> =>
     name === 'measure' && (await isTyping(window)) ? ([] as never) : window.call(name, ...args)
-  return popups({ ...window, call }, { raise: (field) => typeInto(hand, field), tried: hand.pressed })
+  return popups({ ...window, call }, { raise: (field) => typeInto(hand, field), tried: hand.pressed, hasKeys: false })
 }
 
 const MOST_WINDOWS = 6

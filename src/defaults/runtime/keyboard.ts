@@ -87,6 +87,13 @@ function noteHealed(kind: 'lost' | 'start'): void {
     }, after)
 }
 
+/** In the shell or in a window, which are held to the visible part, and not on a page that scrolls itself. */
+function isHeld(field: Element | null): boolean {
+  for (let element = field; element; element = element.parentElement)
+    if (getComputedStyle(element).position === 'fixed') return true
+  return false
+}
+
 const isInField = (): boolean => document.activeElement?.matches(FIELD) === true
 
 /* Where it is typed, for the styles of a low screen: the header of a page goes away there. Not under what is typed into itself, nor under a
@@ -238,7 +245,10 @@ export function followKeyboard(viewport: VisualViewport, { isPhone, isInstalled,
     healStatusBar()
     read()
     const height = root.style.getPropertyValue('--view-h')
-    if (height !== '' && height !== shownHeight) document.activeElement?.scrollIntoView({ block: 'nearest' })
+    /* Not on a page that scrolls itself: iOS has shifted it to the field already, and counts this scroll from where the page was before the shift.
+       The field went back under the keys. */
+    if (height !== '' && height !== shownHeight && isHeld(document.activeElement))
+      document.activeElement?.scrollIntoView({ block: 'nearest' })
     shownHeight = height
     if (isTurned) revealField()
     if (isPhone) showField()

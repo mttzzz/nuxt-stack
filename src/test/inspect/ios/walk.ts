@@ -92,7 +92,7 @@ export interface HeldWalkOptions {
 /** On the Mac, for WebDriverAgent. */
 const DRIVER_PORT = 47_100
 const STEP_MS = 90_000
-const START_MS = 120_000
+const START_MS = 180_000
 
 const GUEST: Visitor = { cookies: [], storage: [] }
 
@@ -157,6 +157,9 @@ export async function walkHeld<Who>(
     )
   }
 
+  /** Which role a page lets in that the first one may not see; an empty name: none. */
+  const hosts = new Map<string, string>()
+
   /** Goes through the pages on one device; whatever happens to it, the others go on. */
   async function patrol({ device, window }: Post, addresses: readonly Address[]): Promise<void> {
     const { kind, name } = device
@@ -165,10 +168,22 @@ export async function walkHeld<Who>(
     const hand: Hand = { window, radius, pressed: new Set() }
     const left = new Set(Object.keys(ONCE))
     const forGuest: (Address & { ledTo: string })[] = []
+    const strays: typeof forGuest = []
+    let as = ''
     const how = (orientation = window.orientation()): string =>
-      `${name}, ${window.mode()}${orientation === 'LANDSCAPE' ? ', лёжа' : ''}`
+      `${name}, ${window.mode()}${orientation === 'LANDSCAPE' ? ', лёжа' : ''}${as}`
     let failures = 0
+    let shots = 0
 
+    /** What the system shows instead of the page, or over it, is seen only on the screen. */
+    async function shot(): Promise<string> {
+      shots += 1
+      const picture = join(pictures, `${kind.id}-${String(shots)}.png`)
+      return window.driver.screenshot().then(
+        (screen) => Bun.write(picture, screen).then(() => ` (${picture})`),
+        () => '',
+      )
+    }
     const restart = async (visitor: Visitor): Promise<void> => {
       await window.start(mode, hold === 'PORTRAIT' ? ['LANDSCAPE', 'PORTRAIT'] : ['PORTRAIT', 'LANDSCAPE'])
       await window.enter(visitor, addresses[0]!.path)
@@ -179,7 +194,7 @@ export async function walkHeld<Who>(
         failures = 0
       } catch (error) {
         failures += 1
-        troubles.push(`${page}, ${how()}, ${step}: ${reasonOf(error)}`)
+        troubles.push(`${page}, ${how()}, ${step}: ${reasonOf(error)}${await shot()}`)
         if (failures > 2) throw new Error('устройство не отвечает', { cause: error })
         /* What was open stays open, and the next step would begin in the middle of it. */
         await within(STEP_MS, window.reload(path)).catch(async () => restart(await visitorFor(main)))
@@ -234,22 +249,37 @@ export async function walkHeld<Who>(
       }
       /* A sign-in page sends away whoever is signed in. */
       for (const address of forGuest) {
-        const { page, path, ledTo } = address
+        const { page, path } = address
         await attempt(page, 'открытие гостем', path, async () => {
           if (await window.enter(GUEST, path)) await inspect(address)
-          else note(page, how(), [ofPage('увело со страницы', '', `${path} → ${ledTo}`)])
+          else strays.push(address)
         })
+      }
+      /* A page of another role: whoever it lets in looks at all of it, as the first role would. */
+      for (const address of strays) {
+        const { page, path, ledTo } = address
+        const host = hosts.get(page)
+        const candidates = host === undefined ? others : others.filter(([role]) => role === host)
+        let isOpen = false
+        for (const [role, who] of candidates) {
+          await attempt(page, `открытие, роль ${role}`, path, async () => {
+            isOpen = await window.enter(await visitorFor(who), path)
+          })
+          if (!isOpen) continue
+          hosts.set(page, role)
+          as = `, роль ${role}`
+          await inspect(address)
+          as = ''
+          break
+        }
+        if (isOpen) continue
+        hosts.set(page, '')
+        note(page, how(), [ofPage('увело со страницы', '', `${path} → ${ledTo}`)])
       }
     } catch (error) {
       const rest = addresses.slice(index).map(({ page }) => page)
-      /* What the system says instead of the page is seen only on the screen. */
-      const picture = join(pictures, `${kind.id}.png`)
-      const isTaken = await window.driver.screenshot().then(
-        (screen) => Bun.write(picture, screen).then(() => true),
-        () => false,
-      )
       troubles.push(
-        `${name}: ${reasonOf(error)}${isTaken ? ` (${picture})` : ''}; не дошёл до ${rest.length === 0 ? 'страниц гостя' : rest.join(', ')}`,
+        `${name}: ${reasonOf(error)}${await shot()}; не дошёл до ${rest.length === 0 ? 'страниц гостя и других ролей' : rest.join(', ')}`,
       )
       return
     }

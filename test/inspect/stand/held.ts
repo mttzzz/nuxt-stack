@@ -157,4 +157,30 @@ export const HELD_CORRECT: Record<string, StandPage> = {
     html: `${shell(`<button id="open">Новая заявка</button>${LOW_FIELD}`, { header: 'Отгрузки' })}<div id="place"></div>`,
     script: follow,
   },
+  /* A page that scrolls itself: its bar sticks, its lines pass the corners of the screen on their way, a column at the side is as high as the window. */
+  '/ok-held-page': {
+    viewport: VIEWPORT,
+    html: `<style>body{margin:0}p{margin:0;line-height:20px}</style>
+      <header style="position:sticky;top:0;box-sizing:border-box;padding:12px max(24px, env(safe-area-inset-right)) 12px max(24px, env(safe-area-inset-left));background:#fff"><h1 style="margin:0;font-size:20px">Компания</h1></header>
+      <main style="display:flex;gap:8px;padding:0 env(safe-area-inset-right) 60px max(4px, env(safe-area-inset-left))">
+        <div style="flex:1;font-size:14px"><label>Поиск <input style="width:150px;font-size:16px"></label>${LINES}${LINES}${LINES}</div>
+        <nav style="position:sticky;top:60px;align-self:flex-start;width:110px;height:80vh;background:#eef">Разделы</nav>
+      </main>`,
+    /* As a phone may leave it: the bar stands where it stood, and the page does not. */
+    script: () => document.addEventListener('focusout', () => scrollTo(0, 300)),
+  },
+  /* A form that says what was left empty makes room for the words. */
+  '/ok-held-complaint': {
+    viewport: VIEWPORT,
+    html: shell(
+      `<form><label>Почта <input id="mail" style="${FIELD}"></label><div id="complaint"></div><button type="button">Отмена</button></form>`,
+      {
+        header: 'Новый человек',
+      },
+    ),
+    script: () =>
+      kit.$('mail').addEventListener('blur', () => {
+        document.querySelector('#complaint')!.innerHTML = '<p data-slot="error" style="margin:8px 0">Укажите почту</p>'
+      }),
+  },
 }

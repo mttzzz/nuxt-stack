@@ -98,6 +98,11 @@ const THEME: Theme = {
     },
   },
   dashboardToolbar: { slots: { root: 'nuxt-stack-press-row' } },
+  /* The body of a panel is a column, and in a low window a card or an alert, which cuts what does not fit, was squeezed there: its last button
+     could not be reached, as there was nothing to scroll. One with a scroller inside is meant to shrink. */
+  dashboardPanel: {
+    slots: { body: `[:where(&>[data-slot=root].overflow-hidden:not(:has(${SCROLLER})))]:shrink-0` },
+  },
   /* As the buttons beside it. */
   dashboardSidebarToggle: {
     base: 'relative justify-center nuxt-stack-press pointer-coarse:min-w-[calc(var(--press)_-_0.375rem)]',

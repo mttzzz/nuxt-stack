@@ -35,6 +35,8 @@ export interface Bridge {
   visitor: Visitor
   /** From now on writes are refused, as in the other walk. */
   isHeld: boolean
+  /** What the device has asked for so far, for a page that does not open: has it asked at all? */
+  asked: () => { count: number; last: string }
   /** Nothing of the stand is being waited for. */
   isQuiet: () => boolean
   /** The page a person sees, if it listens. */
@@ -67,6 +69,23 @@ function listen(ours: string): void {
   const post = (path: string, body: unknown): Promise<Response> =>
     send(`${ours}/${path}`, { method: 'POST', body: JSON.stringify(body) })
   const later = setTimeout.bind(globalThis)
+  /* iOS shows a file that is saved instead of the app, over the whole screen, and the page stops to listen: nothing is saved here. */
+  const { click, dispatchEvent } = HTMLElement.prototype
+  Object.assign(HTMLAnchorElement.prototype, {
+    click(this: HTMLAnchorElement): void {
+      if (!this.hasAttribute('download')) click.call(this)
+    },
+    dispatchEvent(this: HTMLAnchorElement, event: Event): boolean {
+      return (event.type === 'click' && this.hasAttribute('download')) || dispatchEvent.call(this, event)
+    },
+  })
+  document.addEventListener(
+    'click',
+    (event) => {
+      if (event.target instanceof Element && event.target.closest('a[download]')) event.preventDefault()
+    },
+    true,
+  )
   const next = async (): Promise<void> => {
     try {
       const response = await post('next', {
@@ -105,7 +124,10 @@ const script = (code: string): string => `<script>${code.replaceAll('</script', 
 const APP_TAGS =
   /<link[^>]+rel="?(?:manifest|apple-touch-icon)\b[^>]*>|<meta[^>]+name="?(?:apple-mobile|mobile-web-app|application-name)[^>]*>|<title>[^<]*<\/title>/gu
 
-const rulerPage = (head: string): string => `<!doctype html><html><head>${head}
+/* An app is found on the Home Screen by its name, and a portal without a manifest and a title would have none. */
+const rulerPage = (
+  head: string,
+): string => `<!doctype html><html><head>${head}${/<title>[^<]/u.test(head) ? '' : '<title>Inspect</title>'}
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <style>html,body{margin:0;height:100%;overflow:hidden;background:${RULER_COLOR}}
 input{position:fixed;top:12px;left:25%;width:50%;height:40px;border:0;outline:0;border-radius:0;appearance:none;font-size:16px;background:${RULER_COLOR};color:${RULER_COLOR};caret-color:transparent}</style>
@@ -137,6 +159,7 @@ export function openBridge({ target, code }: { target: string; code: string }): 
   const { origin, host } = new URL(target)
   const listeners = new Map<string, Listener>()
   const waiting = new Map<number, { page: string; settle: (answer: { value?: unknown; error?: string }) => void }>()
+  const asked = { count: 0, last: '' }
   const injected = script(`${code};(${listen.toString()})(${JSON.stringify(OURS)})`)
   let jobs = 0
   let lastPath = ''
@@ -150,6 +173,7 @@ export function openBridge({ target, code }: { target: string; code: string }): 
   const bridge: Omit<Bridge, 'port' | 'close'> = {
     visitor: { cookies: [], storage: [] },
     isHeld: false,
+    asked: () => ({ ...asked }),
     isQuiet: () => inFlight === 0,
     page: () => {
       const page = current()
@@ -248,6 +272,10 @@ export function openBridge({ target, code }: { target: string; code: string }): 
         const address = `${origin.replace('http', 'ws')}${pathname}${search}`
         const data: Pipe = { address, protocol: request.headers.get('sec-websocket-protocol'), early: [] }
         return self.upgrade(request, { data }) ? undefined : new Response(null, { status: 426 })
+      }
+      if (!pathname.startsWith(OURS)) {
+        asked.count += 1
+        asked.last = pathname
       }
       if (pathname === `${OURS}/next`) return next(request)
       if (pathname === `${OURS}/seen`) {
