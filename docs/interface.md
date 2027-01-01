@@ -273,7 +273,8 @@ The factory theme does this for every project on Nuxt UI; a project's `app.confi
 
 In a Nuxt UI project the package itself keeps the shell (`UDashboardGroup`), modals, side panels and toasts within the visible part of the screen: the on-screen
 keyboard does not cover the field, the header does not slide past the edge, nothing lies under the notch or the bar at the bottom. It appends
-`viewport-fit=cover` to `viewport`; the rest of the line is yours.
+`viewport-fit=cover` to `viewport`; the rest of the line is yours. What follows the keyboard comes to a touch screen only, beside the page: a browser test of
+your own that fakes `visualViewport` needs `hasTouch: true` and a quiet network before it types.
 
 - **Your own elements at the screen edge** (`fixed`, a window with its own height) must use the same variables: `--view-top` and `--view-h` instead of `0` and `100dvh`, `--safe-left`,
   `--safe-right`, `--safe-bottom` instead of `env(safe-area-inset-*)`. `h-screen`, `100dvh`, `min-h-svh` in the shell and in modals will end up under the keyboard.
