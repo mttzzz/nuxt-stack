@@ -77,15 +77,17 @@ export function setupDeployGuard(options: DeployGuardOptions, nuxt: Nuxt): void 
     {
       name: 'deploy-guard-dead-load',
       get code() {
-        return buildDeadLoadScript({ theme, buildAssetsDir, words: screenWords('deadLoad', languagesOf(nuxt)) })
+        const deadLoad = buildDeadLoadScript({
+          theme,
+          buildAssetsDir,
+          words: screenWords('deadLoad', languagesOf(nuxt)),
+        })
+        return isOurScreen ? `${deadLoad}\n${buildLateStylesScript()}` : deadLoad
       },
       position: 'head',
     },
     nuxt,
   )
-  if (isOurScreen) {
-    addInlineScript({ name: 'deploy-guard-late-styles', code: buildLateStylesScript(), position: 'head' }, nuxt)
-  }
   if (loadTimeoutMs > 0) {
     addInlineScript(
       { name: 'deploy-guard-load-watchdog', code: buildLoadWatchdogScript(loadTimeoutMs), position: 'head' },
