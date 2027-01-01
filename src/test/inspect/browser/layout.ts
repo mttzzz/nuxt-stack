@@ -327,8 +327,8 @@ function drawnWidth(canvas: CanvasRenderingContext2D, text: string, style: CSSSt
   return canvas.measureText(drawn).width + (Number.parseFloat(letterSpacing) || 0) * drawn.length
 }
 
-/** A field tells what to type by its hint, and no scrolling brings back the end of one that did not fit. */
-const hintCut: Rule = (_, add) => {
+/** A field tells what to type by its hint, and no scrolling brings back the end of one that did not fit. Of the walk alone, not of every e2e test. */
+export const hintCut: Rule = (_, add) => {
   let canvas: CanvasRenderingContext2D | null | undefined
   for (const field of document.querySelectorAll<HTMLInputElement>('input:placeholder-shown')) {
     const hint = field.placeholder.trim()
@@ -541,7 +541,6 @@ export const LAYOUT: Rule[] = [
   textOutOfPlate,
   textOverCell,
   captionTruncated,
-  hintCut,
   titleLost,
   wordsInColumn,
   seenUnderMouseOnly,
