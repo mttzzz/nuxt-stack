@@ -79,7 +79,7 @@ describe('вход готовым HTML', () => {
     expect(html).toContain('<html  lang="ru">')
     expect(html).toContain('<title>Вход · my-app</title>')
     expect(html).toContain('<meta name="robots" content="noindex">')
-    expect(html).not.toContain('data-sdg-loading')
+    expect(html).not.toContain('<div data-sdg-loading')
     expect(html).toContain('data-nuxt-stack="access-early-session"')
   })
 

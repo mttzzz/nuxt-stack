@@ -1,5 +1,7 @@
 import { defineNuxtPlugin } from 'nuxt/app'
 
+import { loadState } from './load-state.ts'
+
 /* LINK PREFETCH WAITS FOR THE FIRST SCREEN. The menu appears together with it, and Nuxt would immediately
    start on the code of all sections while the page's own data is still loading. By this deadline the data
    has usually arrived, and a click waits for nothing. */
@@ -43,5 +45,7 @@ export default defineNuxtPlugin({
         else start()
       }, FIRST_SCREEN_MS)
     })
+    /* Nuxt holds the other plugins until then: they too may read the styles, and have always found them there. */
+    return loadState()?.styled
   },
 })

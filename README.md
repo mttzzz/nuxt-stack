@@ -226,8 +226,8 @@ A chunk went missing after a rollout or did not arrive from the CDN:
 - the app did not come up within 45 seconds: a report to Sentry; waiting for the session (`waitForSession`) does not count toward this limit.
 
 Until the app is mounted, a loading screen is shown instead of a blank page: the background immediately, dots after 0.6 s, after 8 s the text «Загрузка идёт дольше
-обычного» with a reload link. It is visible as soon as the app's CSS has arrived. Your own screen takes precedence: `app/spa-loading-template.html` in the project
-or in a layer, or `spaLoadingTemplate` in `nuxt.config.ts`; `spaLoadingTemplate: false` leaves the page blank. With a strict `style-src` in CSP
+обычного» with a reload link. It is visible as soon as the app's CSS has arrived, or after two seconds without it; the app itself still waits for its CSS. Your own screen takes precedence: `app/spa-loading-template.html` in the project
+or in a layer, or `spaLoadingTemplate` in `nuxt.config.ts`; it is not shown before the CSS has arrived. `spaLoadingTemplate: false` leaves the page blank. With a strict `style-src` in CSP
 the screen needs `'unsafe-inline'` or your own template: without styles the text about slow loading is visible immediately.
 
 Add `<canvas aria-hidden="true" style="position:absolute;top:0;left:0;pointer-events:none"></canvas>` to your own template: without it Safari will not
