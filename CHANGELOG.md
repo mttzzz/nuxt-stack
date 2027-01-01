@@ -45,6 +45,8 @@
   - A switch of your own that lets a development copy write to real chats no longer does anything: delete it.
   - Code that tells the failures of `callBotApi` apart may treat `code: 'NOT_DEPLOYED'` as «nothing was sent, and a retry will not help».
 - `isDeployed()` from `/server/deployed` is that sign, for senders of your own.
+- `nuxt-stack inspect --ios`: the button of a window is looked for right before it is pressed; on a page that was still growing its window could open out of
+  sight and be told as a finding.
 
 ## 3.38.0
 
