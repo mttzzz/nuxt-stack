@@ -281,7 +281,8 @@ describe.each(engines)('$name', ({ launch }) => {
           const own = hint.getBoundingClientRect()
           const { backgroundColor, color, font, borderRadius, boxShadow, padding } = getComputedStyle(hint)
           return {
-            ...{ backgroundColor, color, font, borderRadius, boxShadow, padding, height: own.height },
+            styles: { backgroundColor, color, font, borderRadius, boxShadow, padding },
+            height: own.height,
             below: Math.round(own.top - y - height),
             aside: Math.abs(Math.round(own.left + own.width / 2 - x - width / 2)) <= 1,
           }
