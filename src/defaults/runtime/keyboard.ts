@@ -200,7 +200,7 @@ export function followKeyboard(viewport: VisualViewport, { isPhone, isInstalled,
   }
   /* The dialog above the keyboard got shorter, but its scroll position is unchanged: the tapped field would
      stay below its bottom edge. */
-  let shownHeight = ''
+  const shownHeight = { now: '', settled: '' }
   /* A rotated iPhone counts only the bar above the keys as covered and does not shift the page to the field.
      The shell and the dialogs sit on the visible part by themselves, but a page without them (sign-in) has
      nowhere to scroll: we add room at the bottom. Once per field — after that the person scrolls on their own. */
@@ -243,6 +243,11 @@ export function followKeyboard(viewport: VisualViewport, { isPhone, isInstalled,
     const by = isTaller ? top - from - FIELD_GAP_PX : (top + bottom - height) / 2 - from
     if (!isSeen) scrollBy({ top: by, behavior: 'instant' })
   }
+  function showTyped(when: keyof typeof shownHeight): void {
+    const height = root.style.getPropertyValue('--view-h')
+    if (height !== '' && height !== shownHeight[when] && document.activeElement) showWithin(document.activeElement)
+    shownHeight[when] = height
+  }
   function onSettled(): void {
     /* Not on every event: the memory would end up with a height from the middle of closing. */
     if (isPhoneApp && !isTurned && isInField()) {
@@ -252,14 +257,15 @@ export function followKeyboard(viewport: VisualViewport, { isPhone, isInstalled,
     }
     healStatusBar()
     read()
-    const height = root.style.getPropertyValue('--view-h')
-    if (height !== '' && height !== shownHeight && document.activeElement) showWithin(document.activeElement)
-    shownHeight = height
+    showTyped('settled')
     if (isTurned) revealField()
     if (isPhone) showField()
   }
   function onChange(): void {
     read()
+    /* At once: a small iPhone in Safari moves the page after a field that is not seen yet, the shell moves along with the page, and so they go on
+       to the end of it. The phone tells then of 237 px instead of 316, and a blank strip stands over the keys. */
+    showTyped('now')
     clearTimeout(settle)
     settle = setTimeout(onSettled, SETTLE_MS)
   }

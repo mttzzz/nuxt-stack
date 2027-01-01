@@ -394,6 +394,10 @@ describe.each(engines)('$name', ({ launch }) => {
     await field('последнее').evaluate((element) => element.focus({ preventScroll: true }))
     await keyboard({ top: 0, height: 400 })
     await inside(field('последнее'), { top: 0, height: 400 })
+    /* At once, or the phone moves the whole page after it. */
+    await dialog.evaluate((element) => (element.scrollTop = 0))
+    await keyboard({ top: 0, height: 380 })
+    expect((await edges(field('последнее'))).bottom).toBeLessThanOrEqual(380)
     await dialog.hover()
     await page.mouse.wheel(0, 2_000)
     await inside(page.getByRole('button', { name: 'Создать роль' }), { top: 0, height: 400 })
