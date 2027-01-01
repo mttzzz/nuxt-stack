@@ -87,11 +87,19 @@ function noteHealed(kind: 'lost' | 'start'): void {
     }, after)
 }
 
-/** In the shell or in a window, which are held to the visible part, and not on a page that scrolls itself. */
-function isHeld(field: Element | null): boolean {
-  for (let element = field; element; element = element.parentElement)
-    if (getComputedStyle(element).position === 'fixed') return true
-  return false
+/** Scrolls what the field lies in as little as it takes to see it. Not the page, as `scrollIntoView` would: iOS has shifted it to the field already, and
+ *  counts a scroll from where the page was before the shift, and the field would go back under the keys. */
+function showWithin(field: Element): void {
+  for (let box = field.parentElement; box && box !== document.body; box = box.parentElement) {
+    const { overflowY, position } = getComputedStyle(box)
+    if (/auto|scroll/u.test(overflowY) && box.scrollHeight > box.clientHeight) {
+      const [own, frame] = [field.getBoundingClientRect(), box.getBoundingClientRect()]
+      const [above, below] = [own.top - frame.top, own.bottom - frame.bottom]
+      if (above < 0 && below < 0) box.scrollTop += Math.max(above, below)
+      else if (above > 0 && below > 0) box.scrollTop += Math.min(above, below)
+    }
+    if (position === 'fixed') return
+  }
 }
 
 const isInField = (): boolean => document.activeElement?.matches(FIELD) === true
@@ -192,7 +200,7 @@ export function followKeyboard(viewport: VisualViewport, { isPhone, isInstalled,
   }
   /* The dialog above the keyboard got shorter, but its scroll position is unchanged: the tapped field would
      stay below its bottom edge. */
-  let shownHeight = ''
+  const shownHeight = { now: '', settled: '' }
   /* A rotated iPhone counts only the bar above the keys as covered and does not shift the page to the field.
      The shell and the dialogs sit on the visible part by themselves, but a page without them (sign-in) has
      nowhere to scroll: we add room at the bottom. Once per field — after that the person scrolls on their own. */
@@ -235,6 +243,11 @@ export function followKeyboard(viewport: VisualViewport, { isPhone, isInstalled,
     const by = isTaller ? top - from - FIELD_GAP_PX : (top + bottom - height) / 2 - from
     if (!isSeen) scrollBy({ top: by, behavior: 'instant' })
   }
+  function showTyped(when: keyof typeof shownHeight): void {
+    const height = root.style.getPropertyValue('--view-h')
+    if (height !== '' && height !== shownHeight[when] && document.activeElement) showWithin(document.activeElement)
+    shownHeight[when] = height
+  }
   function onSettled(): void {
     /* Not on every event: the memory would end up with a height from the middle of closing. */
     if (isPhoneApp && !isTurned && isInField()) {
@@ -244,17 +257,15 @@ export function followKeyboard(viewport: VisualViewport, { isPhone, isInstalled,
     }
     healStatusBar()
     read()
-    const height = root.style.getPropertyValue('--view-h')
-    /* Not on a page that scrolls itself: iOS has shifted it to the field already, and counts this scroll from where the page was before the shift.
-       The field went back under the keys. */
-    if (height !== '' && height !== shownHeight && isHeld(document.activeElement))
-      document.activeElement?.scrollIntoView({ block: 'nearest' })
-    shownHeight = height
+    showTyped('settled')
     if (isTurned) revealField()
     if (isPhone) showField()
   }
   function onChange(): void {
     read()
+    /* At once: a small iPhone in Safari moves the page after a field that is not seen yet, the shell moves along with the page, and so they go on
+       to the end of it. The phone tells then of 237 px instead of 316, and a blank strip stands over the keys. */
+    showTyped('now')
     clearTimeout(settle)
     settle = setTimeout(onSettled, SETTLE_MS)
   }

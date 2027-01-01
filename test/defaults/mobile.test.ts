@@ -386,6 +386,23 @@ describe.each(engines)('$name', ({ launch }) => {
     })
   })
 
+  test("a window of the project's own content scrolls while something is typed, the field in view and the button within reach", async () => {
+    await open('/own-window')
+    const dialog = page.getByRole('dialog')
+    await dialog.waitFor()
+    expect(await dialog.evaluate((element) => getComputedStyle(element).overflowY)).toBe('hidden')
+    await field('последнее').evaluate((element) => element.focus({ preventScroll: true }))
+    await keyboard({ top: 0, height: 400 })
+    await inside(field('последнее'), { top: 0, height: 400 })
+    /* At once, or the phone moves the whole page after it. */
+    await dialog.evaluate((element) => (element.scrollTop = 0))
+    await keyboard({ top: 0, height: 380 })
+    expect((await edges(field('последнее'))).bottom).toBeLessThanOrEqual(380)
+    await dialog.hover()
+    await page.mouse.wheel(0, 2_000)
+    await inside(page.getByRole('button', { name: 'Создать роль' }), { top: 0, height: 400 })
+  })
+
   describe('a small phone turned while typing: 90 px are left', () => {
     const LYING = { width: 667, height: 320 }
     const SEEN = { top: 0, height: 90 }

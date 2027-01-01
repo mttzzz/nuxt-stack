@@ -152,7 +152,21 @@ const THEME: Theme = {
       class: { icon: 'not-dark:[:where(.text-warning>&)]:text-warning-500' },
     })),
   },
-  modal: { slots: windowSlots },
+  /* A window of the project's own content (`#content`) has no body that scrolls, and cuts off what does not fit: over the keyboard or on a low
+     screen its buttons could not be reached. */
+  modal: {
+    slots: windowSlots,
+    compoundVariants: [
+      {
+        scrollable: false,
+        fullscreen: false,
+        class: {
+          content:
+            'short:not-has-[>[data-slot=body]]:overflow-y-auto in-data-[nuxt-stack-typing]:not-has-[>[data-slot=body]]:overflow-y-auto',
+        },
+      },
+    ],
+  },
   slideover: { slots: windowSlots },
   /* The tooltip is a single line with no width limit: long text stretched across the whole screen. `text-clip` removes its `truncate`. */
   tooltip: {
