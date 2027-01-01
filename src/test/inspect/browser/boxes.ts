@@ -1,5 +1,6 @@
 /* Boxes, texts and names of elements: what the rules are built from. */
 
+import { PRESSABLE } from '../../../version/runtime/pressable.ts'
 import { steady } from '../keys.ts'
 import type { Finding } from './api.ts'
 
@@ -151,9 +152,6 @@ export const lineCount = ({ lines }: Text): number =>
 /** What opens on top of the page. */
 export const POPUP = '[role="listbox"],[role="menu"],[role="dialog"],[role="alertdialog"]'
 
-const CONTROL =
-  'button, a[href], input:not([type="hidden"]), textarea, select, [role="button"], [role="tab"], [role="checkbox"], [role="switch"], [role="combobox"], [role="menuitem"]'
-
 /** What is visible on the page now: shared by all rules. */
 export interface Scene {
   /** The window without the scrollbar. */
@@ -177,7 +175,7 @@ export const sceneOf = ({ toasts, unmarked = [] }: { toasts: boolean; unmarked?:
   toasts,
   unmarked,
   texts: visibleTexts(),
-  controls: [...document.querySelectorAll<HTMLElement>(CONTROL)].filter(
+  controls: [...document.querySelectorAll<HTMLElement>(PRESSABLE)].filter(
     (element) => isShown(element) && !element.matches(':disabled'),
   ),
 })
