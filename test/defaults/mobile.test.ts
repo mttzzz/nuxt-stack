@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { Browser, BrowserContextOptions, Locator, Page } from 'playwright-core'
@@ -56,7 +57,12 @@ describe.each(engines)('$name', ({ launch }) => {
   afterAll(() => browser.close())
   afterEach(() => page.context().close())
 
-  async function open(path: string, options: BrowserContextOptions = {}, isInstalled = false): Promise<void> {
+  async function open(
+    path: string,
+    options: BrowserContextOptions = {},
+    isInstalled = false,
+    prepare?: () => Promise<void>,
+  ): Promise<void> {
     const context = await browser.newContext({ viewport: PHONE, hasTouch: true, reducedMotion: 'reduce', ...options })
     page = await context.newPage()
     await page.addInitScript(
@@ -92,6 +98,7 @@ describe.each(engines)('$name', ({ launch }) => {
       },
       { installed: isInstalled, size: options.screen },
     )
+    await prepare?.()
     await page.goto(origin + path)
   }
 
@@ -630,6 +637,35 @@ describe.each(engines)('$name', ({ launch }) => {
       await keyboard(area)
       expect(await dialog().getByText('Строка под заголовком').isVisible()).toBe(true)
     })
+  })
+
+  test('a computer never asks for the code of the keyboard; a touch screen does, and again at a field if it has not come', async () => {
+    const assets = join(dir, '.output/public/_nuxt')
+    const scripts = (await readdir(assets)).filter((name) => name.endsWith('.js'))
+    const texts = await Promise.all(scripts.map((name) => Bun.file(join(assets, name)).text()))
+    const chunk = scripts[texts.findIndex((text) => text.includes('nuxt-stack:keyboards'))]!
+    /* Not in advance either. */
+    expect(await (await fetch(origin)).text()).not.toContain(chunk)
+
+    const asked: string[] = []
+    page = await browser.newPage({ viewport: PHONE })
+    page.on('request', (request) => asked.push(request.url()))
+    await page.goto(`${origin}/shell`)
+    await field('сообщение').click()
+    await page.waitForLoadState('networkidle')
+    expect(asked.filter((url) => url.endsWith(chunk))).toEqual([])
+    await page.context().close()
+
+    let isLost = true
+    await open('/shell', {}, false, async () => {
+      await page.route(`**/${chunk}`, (route) => (isLost ? route.abort() : route.continue()))
+    })
+    await header().waitFor()
+    await page.waitForLoadState('networkidle')
+    isLost = false
+    await field('сообщение').click()
+    await keyboard(KEYBOARD)
+    await inside(field('сообщение'), KEYBOARD)
   })
 
   test('масштаб: iPhone не приближает страницу на поле, у остальных предела нет', async () => {

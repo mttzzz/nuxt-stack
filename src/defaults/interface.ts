@@ -3,6 +3,7 @@ import type { Nuxt } from 'nuxt/schema'
 
 import { LIST_STATUS } from '../list-status.ts'
 import { setupPackageClasses } from './package-classes.ts'
+import { skipPrefetch } from './prefetch.ts'
 import { NAVBAR } from './runtime/visible-area.ts'
 import { addTheme, type Theme } from './ui-theme.ts'
 
@@ -267,12 +268,7 @@ export function setupInterface(nuxt: Nuxt, { hasThumbs, without }: { hasThumbs: 
   addPlugin({ src: runtime.resolve('./runtime/dashboard-width.client.ts'), mode: 'client' })
   if (hasThumbs) {
     addPlugin({ src: runtime.resolve('./runtime/scrollbar.client.ts'), mode: 'client' })
-    /* Nuxt would have every browser fetch it in advance, a phone too. */
-    nuxt.hook('build:manifest', (manifest) => {
-      for (const file of Object.values(manifest)) {
-        if (file.src?.endsWith('defaults/runtime/scrollbar-thumbs.ts')) file.prefetch = false
-      }
-    })
+    skipPrefetch('defaults/runtime/scrollbar-thumbs.ts', nuxt)
   }
   nuxt.options.css.unshift(
     runtime.resolve('./runtime/scrollbar.css'),

@@ -1,5 +1,5 @@
 /* The visible part of the page: all of it, or, with the on-screen keyboard open, what the keyboard leaves
-   (mobile.client.ts). The phone's system areas are the notch, rounded corners and the bar at the bottom: with
+   (keyboard.ts). The phone's system areas are the notch, rounded corners and the bar at the bottom: with
    `viewport-fit=cover` the page extends under them, and whatever sits at the edge does the insetting. There
    is no area at the top: the status bar is outside the page. */
 :root {
