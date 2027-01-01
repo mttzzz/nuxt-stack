@@ -603,6 +603,25 @@ await migrate({ steps: [pgBossSchema({ name: 'my-app' })] })
 Under one lock: drizzle migrations, then the steps. The step installs the pg-boss schema from scratch or upgrades it to the version of the installed package. A database with a
 newer schema (the image was rolled back) is left untouched.
 
+**A migration does not stand in line for a table.** A statement that wants a table for itself waits behind whoever reads it, and everybody after waits behind the statement. So
+the transactions of the migrations (drizzle's, and those of the steps that change a table in use) give a lock up after 1.5 s (`lockTimeoutMs`: above `deadlock_timeout`, only after
+which autovacuum gives way) and are made again after a pause that grows from 0.5 s to 5 s, for 3 minutes in all of one run (`totalMs`). Then the rollout fails: the message names
+the table and who holds it, and nothing of the refused transaction is in the database. `migrate({ patience: { lockTimeoutMs: 3000, totalMs: 300_000 } })` changes the numbers,
+`patience: false` waits as long as it takes.
+
+A step of your own and `after` get the same with `await patiently(client, (sql) => sql.unsafe('alter table …'))` from `@mttzzz/nuxt-stack/migrate`: one transaction, made again
+from its start, so nothing but work with the database belongs in it. On a client of your own, outside `migrate`, the numbers are the default ones and the refusal does not name
+the holder.
+
+What it costs:
+
+- a table that somebody holds longer than the lock timeout again and again for 3 minutes (a transaction left open, long reports one after another) fails the rollout, where the
+  migration used to stop everybody until it got the table;
+- drizzle applies all pending migrations in one transaction, so one refusal undoes and repeats all of them: a long backfill runs again, and a row somebody holds longer than the
+  lock timeout counts too. Keep a big backfill apart from the change of a table in use, in an earlier rollout;
+- what cannot run in a transaction (`create index concurrently`) still has to end it itself, with `commit;` before. What follows waits as long as it takes; a migration refused
+  after its own `commit` is not made again, part of it is in the database already.
+
 **Raise a major pg-boss schema version in two rollouts:** first the version that can work on the newer schema, then the one that changes it. Otherwise
 a rolled-back image will not start.
 

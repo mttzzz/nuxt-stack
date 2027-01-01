@@ -6,6 +6,7 @@ import pgBossPackage from 'pg-boss/package.json' with { type: 'json' }
 import type postgres from 'postgres'
 
 import type { MigrationStep } from '../migrate/index.ts'
+import { patiently } from '../migrate/patience.ts'
 import { openBusPool, PGBOSS_SCHEMA_NAME } from './connection.ts'
 
 const SCHEMA_VERSION = pgBossPackage.pgboss.schema
@@ -27,32 +28,22 @@ async function probeBusPool(url: string, name: string): Promise<void> {
   }
 }
 
-/* The upgrade plan is a `BEGIN; … COMMIT;` transaction followed by `CREATE INDEX CONCURRENTLY`, which cannot run inside a transaction. */
+/* The upgrade plan is a `BEGIN; … COMMIT;` transaction followed by `CREATE INDEX CONCURRENTLY`, which cannot run inside a transaction.
+   The transaction is run as a patient one of ours, hence without its `BEGIN`, its `COMMIT` and its half a minute of waiting for a lock
+   on the tables the bus of the serving pods works on. The indexes stop nobody, and a timeout would leave them invalid. */
 function splitPlan(plan: string): { transaction: string; concurrent: string[] } {
   const commit = plan.lastIndexOf('COMMIT;')
   if (commit === -1) throw new Error('в плане обновления pg-boss нет COMMIT: формат плана изменился')
-  const end = commit + 'COMMIT;'.length
   return {
-    transaction: plan.slice(0, end),
+    transaction: plan
+      .slice(0, commit)
+      .replace(/^\s*BEGIN;/u, '')
+      .replace(/SET LOCAL lock_timeout\b[^;]*;/u, ''),
     concurrent: plan
-      .slice(end)
+      .slice(commit + 'COMMIT;'.length)
       .split(/;\s*(?:\n|$)/u)
       .map((statement) => statement.trim())
       .filter((statement) => statement !== ''),
-  }
-}
-
-/* The plan issues BEGIN itself, and postgres.js allows that only on a reserved connection. A failed plan leaves
-   the connection in an aborted transaction: roll back before returning it to the pool. */
-async function runTransaction(client: postgres.Sql, transaction: string): Promise<void> {
-  const connection = await client.reserve()
-  try {
-    await connection.unsafe(transaction)
-  } catch (error) {
-    await connection.unsafe('rollback').catch(() => undefined)
-    throw error
-  } finally {
-    connection.release()
   }
 }
 
@@ -122,12 +113,13 @@ async function ensureSchema(client: postgres.Sql): Promise<SchemaState> {
   /* Image rollback: pg-boss works on a newer schema too. */
   if (version > SCHEMA_VERSION) return 'newer'
   if (version === 0) {
-    await runTransaction(client, getConstructionPlans(PGBOSS_SCHEMA_NAME))
+    const { transaction } = splitPlan(getConstructionPlans(PGBOSS_SCHEMA_NAME))
+    await patiently(client, (sql) => sql.unsafe(transaction))
     return 'installed'
   }
   if (version < SCHEMA_VERSION) {
     const { transaction, concurrent } = splitPlan(getMigrationPlans(PGBOSS_SCHEMA_NAME, version))
-    await runTransaction(client, transaction)
+    await patiently(client, (sql) => sql.unsafe(transaction))
     await runInOrder(client, concurrent)
   }
   const repaired = await repairIndexes(client)

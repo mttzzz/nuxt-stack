@@ -1,4 +1,5 @@
 import type { MigrationStep } from '../migrate/index.ts'
+import { patiently } from '../migrate/patience.ts'
 import { uploadsSchema } from '../uploads/migrate.ts'
 import { SCHEMA_NAME as UPLOADS_SCHEMA, TABLE_NAME as UPLOADS_TABLE } from '../uploads/schema.ts'
 import { PURPOSE, SCHEMA_NAME } from './schema.ts'
@@ -136,11 +137,10 @@ export function voiceSchema({ appRole }: { appRole?: string } = {}): MigrationSt
         where table_schema = ${SCHEMA_NAME}`
       const added = ADDED.filter(([owner, column]) => !known.some(({ name }) => name === `${owner}.${column}`))
       if (added.length > 0) {
-        await client.unsafe(
-          added
-            .map(([owner, column, type]) => `alter table ${table(owner)} add column if not exists ${column} ${type};`)
-            .join('\n'),
+        const statements = added.map(
+          ([owner, column, type]) => `alter table ${table(owner)} add column if not exists ${column} ${type};`,
         )
+        await patiently(client, (sql) => sql.unsafe(statements.join('\n')))
         log(`добавлены колонки: ${added.map(([owner, column]) => `${owner}.${column}`).join(', ')}`)
       }
       if (appRole === undefined) return
