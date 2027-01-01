@@ -235,7 +235,10 @@ describe('Redis was away and is back: a node hears of publications later than it
     } finally {
       log.mockRestore()
     }
-    for (const tab of [...tabs, beside]) await until(() => resyncs(tab).length > 0, 'просьба перечитать', 5000)
+    /* As the cluster asks each gate: an attempt that met an engine not quite up is made again at the next answer. */
+    const ready = () => Promise.all([fetch(`${kit.gate}/health/ready`), second.isReady()])
+    for (const tab of [...tabs, beside])
+      await until(async () => (await ready()) && resyncs(tab).length > 0, 'просьба перечитать', 15_000)
     await Bun.sleep(2500)
     for (const tab of [...tabs, beside]) {
       expect(resyncs(tab).map(({ frame }) => frame)).toEqual([{ t: '@resync', within: expect.any(Number) }])

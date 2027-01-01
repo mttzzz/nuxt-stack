@@ -1,11 +1,9 @@
-import { setTimeout as sleep } from 'node:timers/promises'
-
 import { getColumns } from 'drizzle-orm'
 import { getTableConfig } from 'drizzle-orm/pg-core'
 import type postgres from 'postgres'
 
 import type { MigrationStep } from '../../migrate/index.ts'
-import { isLockTimeout } from '../../postgres/sql-state.ts'
+import { patiently } from '../../migrate/patience.ts'
 import { isDeployed } from '../../server/deployed.ts'
 import { tables as telegramTables } from '../../telegram/link/live.ts'
 import { tables as voiceTables } from '../../voice/live.ts'
@@ -53,27 +51,12 @@ async function completeColumns(client: postgres.Sql): Promise<string[]> {
     )`
   const missing = COLUMNS.filter(([address, name]) => found.some((one) => one.address === address && one.name === name))
   if (missing.length === 0) return []
-  await patiently(client, [
+  const statements = [
     ...missing.map(([address, name, type]) => `alter table ${address} add column ${name} ${type}`),
     `alter table ${READER} alter column server drop default`,
-  ])
+  ]
+  await patiently(client, (sql) => sql.unsafe(statements.join(';\n')))
   return missing.map(([, name]) => name)
-}
-
-/* A trigger waits for everybody who is writing to the table, and everybody after waits for it: a short try, many times. A second would
-   not do, autovacuum gives way only after that. */
-const PATIENCE = `set local lock_timeout = '2s'`
-const TRIES = 20
-const PAUSE_MS = 500
-
-async function patiently(client: postgres.Sql, statements: readonly string[], tries = TRIES): Promise<void> {
-  try {
-    await client.begin((sql) => sql.unsafe([PATIENCE, ...statements].join(';\n')))
-  } catch (error) {
-    if (tries <= 1 || !isLockTimeout(error)) throw error
-    await sleep(PAUSE_MS)
-    await patiently(client, statements, tries - 1)
-  }
 }
 
 /** What the function of a child row reads: the table of every owner it may have, and his columns. */
@@ -237,7 +220,7 @@ export function realtimeSchema({ tables = {}, appRole }: { tables?: Tables; appR
       for (const [name, own] of over) {
         /* With its triggers: to drop one of them by itself takes the owner of the table, who may be another. */
         // oxlint-disable-next-line no-await-in-loop -- one after another on purpose
-        await patiently(client, [`drop function ${functionOf(name)}() cascade`])
+        await patiently(client, (sql) => sql.unsafe(`drop function ${functionOf(name)}() cascade`))
         bodies.delete(name)
         for (const address of new Set(own.map((has) => has.address))) log(`${address} is not watched any more`)
       }
@@ -254,9 +237,8 @@ export function realtimeSchema({ tables = {}, appRole }: { tables?: Tables; appR
       /* One table after another, each in a transaction of its own: no two tables are held at once. */
       for (const { name, address, missing } of unwatched) {
         // oxlint-disable-next-line no-await-in-loop -- one after another on purpose
-        await patiently(
-          client,
-          missing.map((trigger) => trigger.create(name, address)),
+        await patiently(client, (sql) =>
+          sql.unsafe(missing.map((trigger) => trigger.create(name, address)).join(';\n')),
         )
         log(`${name} is watched`)
       }

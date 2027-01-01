@@ -162,6 +162,13 @@ function showWithin(field: Element): void {
   }
 }
 
+/** In the shell or in a window, and not on a page that scrolls itself. */
+function isHeld(field: Element): boolean {
+  for (let box = field.parentElement; box; box = box.parentElement)
+    if (getComputedStyle(box).position === 'fixed') return true
+  return false
+}
+
 const isInField = (): boolean => document.activeElement?.matches(FIELD) === true
 
 /* Where it is typed, for the styles of a low screen: the header of a page goes away there. Not under what is typed into itself, nor under a
@@ -337,7 +344,9 @@ export function followKeyboard(viewport: VisualViewport, { isPhone, isInstalled,
     const seenSize = `${String(width)} ${String(height)}`
     if (field === looked?.field && seenSize === looked.size) return
     looked = { field, size: seenSize }
-    if (field === null || viewport.scale !== 1) return
+    /* The shell and the windows are held to the visible part, and what lies in them is scrolled by `showWithin`. For a pixel of a field under the
+       edge the page would go to its end, and a small iPhone in Safari tells then of 237 px instead of 316: a blank strip over the keys. */
+    if (field === null || viewport.scale !== 1 || (typed && isHeld(field))) return
     const from = viewport.pageTop - scrollY + room
     const { top, bottom } = field.getBoundingClientRect()
     /* A small phone on its side tells of less than a field: there its beginning is what has to be seen. */
@@ -369,8 +378,7 @@ export function followKeyboard(viewport: VisualViewport, { isPhone, isInstalled,
     if (hasLostStatusBar()) hasWaited = true
     else if (innerHeight > innerWidth) barAt ??= performance.now()
     read()
-    /* At once: a small iPhone in Safari moves the page after a field that is not seen yet, the shell moves along with the page, and so they go on
-       to the end of it. The phone tells then of 237 px instead of 316, and a blank strip stands over the keys. */
+    /* At once as well: until all has settled the field would lie under the keys. */
     showTyped('now')
     clearTimeout(settle)
     settle = setTimeout(onSettled, SETTLE_MS)

@@ -1,6 +1,11 @@
+import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import { migrate as applyDrizzle } from 'drizzle-orm/postgres-js/migrator'
 import postgres from 'postgres'
+
+import { type Marked, type Patience, retrying, setPatience } from './patience.ts'
+
+export { type Patience, patiently } from './patience.ts'
 
 /* Migrator: the rollout Job before the pods are updated, applying migrations in the lane and the test stack.
    Bundled into a single file with `bun build --target=bun`. pg-boss is not mentioned here, otherwise a project
@@ -15,7 +20,8 @@ export interface MigrationStep {
   before?: (url: string, log: Log) => Promise<void>
   /** Runs after every other step, wherever it stands in the list. */
   isLast?: boolean
-  /** After migrations. The client is a single connection; the step opens transactions itself. */
+  /** After migrations. The client is a single connection; the step opens transactions itself, with `patiently` those that want a table
+   *  in use. */
   run: (client: postgres.Sql, log: Log) => Promise<void>
 }
 
@@ -29,6 +35,9 @@ export interface MigrateOptions {
   after?: (client: postgres.Sql, log: Log) => Promise<void>
   /** Advisory lock key: an integer different from the other locks of this database. */
   lockKey?: number
+  /** How the transactions of the migrations wait for a table in use: they give the lock up soon and are made again. `false` waits as long
+   *  as it takes, and everybody else behind it. */
+  patience?: Patience | false
   log?: Log
 }
 
@@ -36,6 +45,21 @@ const connect = (url: string): postgres.Sql => postgres(url, { max: 1, prepare: 
 
 const writeLine: Log = (line) => {
   process.stdout.write(`${line}\n`)
+}
+
+/* Drizzle applies all pending migrations and their records in one transaction: refused a lock, the whole pass leaves nothing and is made
+   again. */
+async function applyPatiently(client: postgres.Sql, migrationsFolder: string): Promise<void> {
+  const database = drizzle({ client })
+  const transaction = database.transaction.bind(database)
+  await retrying(client, (mark) => {
+    database.transaction = (work, config) =>
+      transaction(async (tx) => {
+        await mark((query) => tx.execute<Marked & Record<string, unknown>>(sql.raw(query)))
+        return work(tx)
+      }, config)
+    return applyDrizzle(database, { migrationsFolder })
+  })
 }
 
 /** Brings the database to the state of the code under one lock: the steps' `before`, drizzle migrations, the steps' `run`;
@@ -49,6 +73,7 @@ export async function migrate({
   steps = [],
   after,
   lockKey = 7_020_261_126,
+  patience = {},
   log: write = writeLine,
 }: MigrateOptions = {}): Promise<void> {
   if (!url) throw new Error('не задан адрес базы: переменная POSTGRES_URL или опция url')
@@ -61,23 +86,24 @@ export async function migrate({
   /* The lock is held by an open transaction, and migrations open their own, hence two connections. */
   const lockClient = connect(url)
   const client = connect(url)
+  setPatience(client, patience, { log, connect: () => connect(url) })
   try {
-    await lockClient.begin(async (sql) => {
+    await lockClient.begin(async (lock) => {
       /* The lock is transaction-level: a session-level one under PgBouncer in transaction mode would outlive the client on
          the server connection, and the next migrator would wait for it forever. A query without parameters goes over the
          simple protocol: the portal of a parameterized query keeps the snapshot until the end of the transaction, and
          `CREATE INDEX CONCURRENTLY` on the neighboring connection would wait for its own migrator. */
-      const [attempt] = await sql.unsafe<Array<{ locked: boolean }>>(
+      const [attempt] = await lock.unsafe<Array<{ locked: boolean }>>(
         `select pg_try_advisory_xact_lock(${String(lockKey)}) as locked`,
       )
       if (attempt?.locked !== true) {
         log('базу уже мигрирует другой процесс, жду его')
-        await sql.unsafe(`select pg_advisory_xact_lock(${String(lockKey)})`)
+        await lock.unsafe(`select pg_advisory_xact_lock(${String(lockKey)})`)
       }
 
       /* `fromAsync` starts the next step when the previous one has finished. */
       await Array.fromAsync(steps, (step) => step.before?.(url, logOf(step)))
-      await applyDrizzle(drizzle({ client }), { migrationsFolder: drizzleFolder })
+      await applyPatiently(client, drizzleFolder)
       log('миграции drizzle применены')
       const ordered = steps.toSorted((one, other) => Number(one.isLast ?? false) - Number(other.isLast ?? false))
       await Array.fromAsync(ordered, (step) => step.run(client, logOf(step)))

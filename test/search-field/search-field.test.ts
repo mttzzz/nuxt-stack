@@ -128,6 +128,29 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await field('row').fill('Очень длинный запрос, который не помещается в поле поиска')
       expect(await widthOf(field('row'))).toBe(before)
     })
+
+    test.each(['xs', 'sm', 'md', 'lg', 'xl'])(
+      'nor one without a width of its own, and its neighbour: %s',
+      async (size) => {
+        await open(`row&short&auto&hint=${encodeURIComponent('Имя')}&size=${size}`)
+        const places = async () => [
+          await field('row').boundingBox(),
+          await field('row').locator('..').boundingBox(),
+          await page.getByTestId('row').getByRole('button', { name: 'Сегодня, 1 января' }).boundingBox(),
+        ]
+        const before = await places()
+        expect(before[0]!.width).toBeGreaterThan(120)
+        await field('row').fill('а')
+        await cross('row').waitFor()
+        expect(await places()).toEqual(before)
+        /* What is typed ends before the cross. */
+        const end = await field('row').evaluate(
+          (element) =>
+            element.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(element).paddingRight),
+        )
+        expect(end).toBeLessThanOrEqual((await cross('row').boundingBox())!.x + 1)
+      },
+    )
   })
 
   describe('the cross', () => {
@@ -138,7 +161,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await room()).toBe(10)
       await field().fill('Анна')
       expect(await cross().count()).toBe(1)
-      expect(await room()).toBe(36)
+      expect(await room()).toBe(28)
       await cross().click()
       expect([await field().inputValue(), await page.getByTestId('text').innerText()]).toEqual(['', ''])
       expect(await cross().count()).toBe(0)

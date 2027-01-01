@@ -48,7 +48,7 @@ const pressed = ref('')
         v-model="text"
         :placeholder="hint"
         :size="size"
-        class="w-96"
+        :class="{ 'w-96': !('auto' in query) }"
       />
       <UButton
         label="Сегодня, 1 января"

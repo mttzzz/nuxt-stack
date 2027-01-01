@@ -224,11 +224,12 @@ export async function windows(hand: Hand, path: string): Promise<Finding[] | und
     if (opened === MOST_WINDOWS) break
     if (pressed.has(key) || (send.test(name) && !OPENS.test(name))) continue
     pressed.add(key)
+    const usual = new Set((await window.call('measure', 'layout')).map(({ rule, kind }) => `${rule} | ${kind}`))
+    const { length: before } = await window.call('popups')
+    /* Right before the press: a page that is still growing would move the button out of sight, and its window with it. */
     const index = (await window.call('names', BUTTONS)).findIndex((other) => other.name === name)
     const button = index === -1 ? undefined : await window.call('spot', BUTTONS, index)
     if (!button) continue
-    const usual = new Set((await window.call('measure', 'layout')).map(({ rule, kind }) => `${rule} | ${kind}`))
-    const { length: before } = await window.call('popups')
     window.hold()
     await window.call('poke', BUTTONS, index)
     const isAnswered = async (): Promise<boolean> =>

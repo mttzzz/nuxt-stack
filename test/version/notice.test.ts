@@ -266,6 +266,30 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await page.locator('[style*="padding-bottom"], [style*="margin-top"]').count()).toBe(0)
     })
 
+    test.each(['flow', 'former', 'mark'])(
+      'a map dragged by hand stays under it, and only what stands beside lifts it: %s',
+      async (by) => {
+        const drag = async (): Promise<number[]> => {
+          const bottoms: number[] = []
+          for (const step of [0, 1, 2, 3]) {
+            await page.evaluate((px) => Reflect.get(globalThis, 'drag')(-px, -px), step * 37)
+            bottoms.push((await restsAt()).bottom)
+          }
+          return bottoms
+        }
+        await open(`/map?by=${by}&bare`, { viewport: DESK })
+        await told()
+        expect(await drag()).toEqual(Array.from({ length: 4 }, () => DESK.height - GAP))
+        await page.context().close()
+
+        await open(`/map?by=${by}`, { viewport: DESK })
+        await told()
+        const { top } = await boxOf(button('Ближе'))
+        expect(await drag()).toEqual(Array.from({ length: 4 }, () => top - GAP))
+        expect([await isFree(button('Ближе')), await isFree(button('Дальше'))]).toEqual([true, true])
+      },
+    )
+
     test('a bar of tabs: above it, and the last row scrolls out from under the notice', async () => {
       await open('/tabs')
       await told()
@@ -292,6 +316,30 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await isFree(button(`Удалить ${rows}`))).toBe(true)
       await expectStill()
     })
+
+    test.each(['', 'virtual'])(
+      'totals stuck to the bottom of a table stay there, and come out with the last row at its end: %s',
+      async (how) => {
+        for (const viewport of [PHONE, DESK]) {
+          await open(`/totals?${how}`, { viewport })
+          await told()
+          const { top, bottom } = await restsAt()
+          expect(bottom).toBe(viewport.height - GAP)
+          const totals = page.getByTestId('report').locator('tfoot')
+          expect((await boxOf(totals)).bottom).toBeCloseTo(viewport.height, 0)
+          const last = page.getByTestId('report').getByRole('cell', { name: '60', exact: true }).last()
+          /* Rows that are drawn on the way may be higher than was thought. */
+          for (let attempt = 0; attempt < 5; attempt += 1) {
+            await scrollToEnd(totals)
+            await page.waitForTimeout(150)
+          }
+          expect((await boxOf(totals)).bottom).toBeLessThan(top)
+          expect((await boxOf(last)).bottom).toBeLessThanOrEqual((await boxOf(totals)).top + 1)
+          await expectStill()
+          if (viewport === PHONE) await page.context().close()
+        }
+      },
+    )
 
     test('messages that just fit, and rows over a bar of tabs: above the field and the bar, and the last ones scroll out', async () => {
       await open('/chat?messages=12')
