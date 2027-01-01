@@ -1,5 +1,22 @@
 # Changes
 
+## 3.38.0
+
+Роботу: можно
+
+- **The first screen is lighter: 1.4 KB of JS less on a sign-in page, 1.8 KB on a page of the portal, 2.0 KB on one with a table; 0.2 KB of CSS less everywhere** (brotli, measured on a made-up portal against 3.37.1). Of the JS that 3.36.0-3.37.1 had added to a page with a table, four fifths are gone; of the CSS one sixth, the rest is what a finger and a low screen need. The numbers of `firstScreenTest` move by less than its 4 KB.
+- **The code that keeps the page above the on-screen keyboard comes only to a touch screen, beside the page.** A computer does not ask for it at all. A phone gets it as one more file of 2.2 KB at the start, which nothing waits for: 0.8 KB more in all than before; if it does not come, the next field asks for it again. A browser test of your own that fakes the keyboard through `visualViewport` needs `hasTouch: true`, and has to wait for the network to go quiet (`networkidle`) after opening the page.
+- The areas a finger presses around buttons and the icons-only header of a phone are rules of their own (`nuxt-stack-press`, `nuxt-stack-press-row`, `nuxt-stack-press-header`, `nuxt-stack-icons-only`) instead of long arbitrary classes. A test that looked for those classes has to change; `:ui` and `app.config.ts` work as before.
+- The styles of `DataTable` are no longer `scoped`; its elements have no `data-v-…` attribute.
+- **«Страница не загрузилась» tries again by itself** when the network is back or the tab is on the screen again: at most once in 15 seconds, and only if the server answers, so the screen never gives way to the browser's own error page. The button works as before and does not wait. Where `sessionStorage` is forbidden there is one such try. A failure after it is not reported again; in the log of requests such a load has `?sdg-retry=back`.
+- `nuxt-stack inspect`: «сбой: пустой экран» no longer names a loading screen whose words are brought by a CSS animation with a delay. A screen that stays empty for the whole minute is found as before.
+- **The loading screen is seen while the app's CSS hangs.** Until now the page stayed blank for as long as a stylesheet did not come. Now the screen appears after two seconds, and the app still starts only with its styles. A template of the project's own (`app/spa-loading-template.html`) is not shown earlier than before.
+- **A card at the bottom of a page on a low screen is no longer squeezed** (`UCard`, `UAlert` in the body of a panel): what did not fit was cut, its last button with it, and there was nothing to scroll. One with a scroller inside shrinks as before, and a `shrink-*` or `flex-1` of yours wins.
+- **An app on the Home Screen of a site without a manifest is known as an app:** the strip under the clock, the rubber page and the cures of the keyboard's height did not work there.
+- **A page that scrolls itself** (sign-in, a public form: no shell) **no longer scrolls the field back under the keyboard** on an iPhone.
+- `nuxt-stack inspect --ios`: walks a page as the role that may see it, opens an app again that stays white, saves nothing while a device looks, and has fewer false alarms (a form's words about an empty field, a page that scrolls itself, a sheet under the header).
+- **The words that scroll under a pinned column of a `UTable` are no longer read through it:** its cells have the ground of the page (`ui.table.variants.pinned`); Nuxt UI's own is translucent. A `bg-default` of yours for that may go. A table on another ground (`bg-elevated`) gives the pinned cells its own. `DataTable` had it already.
+
 ## 3.37.1
 
 Роботу: можно
