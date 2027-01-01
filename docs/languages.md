@@ -4,7 +4,7 @@ The package speaks Russian. In a portal with `@nuxtjs/i18n` it speaks the langua
 gets the same words and the same looks as before.
 
 What follows the language so far: `/errors`, the strip about a failed read, `/sign-in` with its form, the letter with the code, `/access`, `/tables`, `/lists`, `/forms`,
-`/uploads`, `/people`, `/sidebar`, the refusals of `/realtime`, the notice about a page that did not open and the screens before the app starts. Profile, avatars, Telegram and voice
+`/uploads`, `/people`, `/sidebar`, `/search-field`, the refusals of `/realtime`, the notice about a page that did not open and the screens before the app starts. Profile, avatars, Telegram and voice
 still speak Russian, and `/money` writes sums the Russian way.
 
 ## Start in one language
