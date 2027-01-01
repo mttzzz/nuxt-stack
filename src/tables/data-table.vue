@@ -304,7 +304,7 @@ function preload(_: Event, row: TableRow<Row> | null): void {
   >
     <div
       ref="box"
-      class="nuxt-stack-table-box"
+      class="nuxt-stack-table-box relative isolate flex max-h-dvh min-h-24 flex-1 flex-col"
       :class="{ pinned: pinning.right?.length, buttons: shownColumns.at(-1)?.id === 'actions' }"
     >
       <UTable
@@ -477,26 +477,16 @@ function preload(_: Event, row: TableRow<Row> | null): void {
   </div>
 </template>
 
-<style scoped>
+<style>
 .nuxt-stack-table {
-  --row-button: 2rem;
-}
-
-.nuxt-stack-table-box {
-  position: relative;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 6rem;
-  max-height: 100dvh;
-  isolation: isolate;
+  --row-button: max(2rem, var(--press));
 }
 
 /* THE EDGE THAT HIDES COLUMNS: between two columns nothing is cut, and the table looks whole. The colour is that of a line, so a dark page
    has it too. Left of a pinned column the shade belongs to its cells: an expanded row and the room under the last row have no such column. */
 .nuxt-stack-table-box::before,
 .nuxt-stack-table-box::after,
-.nuxt-stack-table-box :deep(:not([data-pinned='right']) + [data-pinned='right']::after) {
+.nuxt-stack-table-box :not([data-pinned='right']) + [data-pinned='right']::after {
   content: '';
   position: absolute;
   z-index: 2;
@@ -517,23 +507,23 @@ function preload(_: Event, row: TableRow<Row> | null): void {
   right: var(--gutter, 0px);
 }
 
-.nuxt-stack-table-box :deep(:not([data-pinned='right']) + [data-pinned='right']::after) {
+.nuxt-stack-table-box :not([data-pinned='right']) + [data-pinned='right']::after {
   right: 100%;
 }
 
 .nuxt-stack-table-box[data-more-left]::before,
 .nuxt-stack-table-box[data-more-right]:not(.pinned)::after,
-.nuxt-stack-table-box[data-more-right] :deep([data-pinned='right']::after) {
+.nuxt-stack-table-box[data-more-right] [data-pinned='right']::after {
   opacity: 0.7;
 }
 
 /* A pinned cell hides what passes under it and has the colour of its row on top: hovered, chosen or the project's own. */
-.nuxt-stack-table-box :deep([data-pinned='right']) {
+.nuxt-stack-table-box [data-pinned='right'] {
   background-color: inherit;
   background-image: linear-gradient(var(--ui-bg), var(--ui-bg));
 }
 
-.nuxt-stack-table-box :deep(td[data-pinned='right'])::before {
+.nuxt-stack-table-box td[data-pinned='right']::before {
   content: '';
   position: absolute;
   z-index: -1;
@@ -542,21 +532,17 @@ function preload(_: Event, row: TableRow<Row> | null): void {
 }
 
 /* `actionsColumn`. The height of the row stays that of its text. */
-.nuxt-stack-table-box :deep(.nuxt-stack-row-buttons) {
+.nuxt-stack-table-box .nuxt-stack-row-buttons {
   padding: 0.375rem 0.5rem;
   text-align: end;
 }
 
-.nuxt-stack-table-box :deep(.nuxt-stack-row-buttons > :is(a, button) + :is(a, button)) {
+.nuxt-stack-table-box .nuxt-stack-row-buttons > :is(a, button) + :is(a, button) {
   margin-inline-start: 0.25rem;
 }
 
 @media (pointer: coarse) {
-  .nuxt-stack-table {
-    --row-button: 2.5rem;
-  }
-
-  .nuxt-stack-table-box :deep(.nuxt-stack-row-buttons :is(a, button)[data-slot='base']) {
+  .nuxt-stack-table-box .nuxt-stack-row-buttons :is(a, button)[data-slot='base'] {
     justify-content: center;
     min-width: var(--row-button);
     min-height: var(--row-button);
@@ -565,17 +551,15 @@ function preload(_: Event, row: TableRow<Row> | null): void {
   /* A button that stands alone in a column the project has made itself keeps its look and takes a press around it: a miss opens the row. Not two:
      in a narrow cell the second stands under the first, and one would take the presses of the other. */
   .nuxt-stack-table-box.buttons
-    :deep(
-      tr[data-index]
-        > td:last-child:not([colspan], :has(:is(a, button) ~ :is(a, button)))
-        :is(a, button)[data-slot='base']
-    ) {
+    tr[data-index]
+    > td:last-child:not([colspan], :has(:is(a, button) ~ :is(a, button)))
+    :is(a, button)[data-slot='base'] {
     position: relative;
 
     &::after {
       content: '';
       position: absolute;
-      inset: min(0px, (100% - 2.5rem) / 2);
+      inset: min(0px, (100% - var(--press)) / 2);
     }
   }
 }
