@@ -467,7 +467,7 @@ const openDevLogin = (address: string): unknown =>
   display: flex;
   flex-direction: column;
   align-items: center;
-  min-height: 100svh;
+  min-height: calc(100svh - var(--status-room, 0px));
   width: 100%;
   overflow-x: clip;
   background: var(--ui-bg);

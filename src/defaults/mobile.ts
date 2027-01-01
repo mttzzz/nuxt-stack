@@ -2,6 +2,7 @@ import { addPlugin, createResolver, hasNuxtModule } from '@nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
 
 import { skipPrefetch } from './prefetch.ts'
+import { SHELL } from './runtime/visible-area.ts'
 import { addTheme, type Theme } from './ui-theme.ts'
 
 /* Whatever is pinned to a screen edge sits on the visible part of the page (`--view-*`) and keeps clear
@@ -13,7 +14,7 @@ const CLOSE = 'end-[calc(1rem+var(--safe-right))]'
 
 const THEME: Theme = {
   dashboardGroup: {
-    base: `${VISIBLE} pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left)`,
+    base: `${SHELL} ${VISIBLE} pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left)`,
   },
   /* The default `min-h-svh` would keep the full screen height, and the bottom of the panel would go under the keyboard. */
   dashboardPanel: {

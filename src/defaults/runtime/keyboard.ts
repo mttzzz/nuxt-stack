@@ -5,7 +5,11 @@ import {
   KEYS_BAR_PX,
   NAVBAR,
   rememberKeyboard,
+  rememberStatusBar,
   type SeenViewport,
+  SHELL,
+  statusBarOf,
+  type VisibleArea,
   visibleAreaOf,
 } from './visible-area.ts'
 
@@ -26,13 +30,14 @@ const FIELD_GAP_PX = 8
 /* The height memory survives a restart, but the glitch after a rotation does not: it lasts as long as the session. */
 const KEYBOARDS = 'nuxt-stack:keyboards'
 const TURNED = 'nuxt-stack:screen-turned'
+const STATUS_BARS = 'nuxt-stack:status-bars'
 
 /* Storage may be unavailable: then a margin is used instead of the memory. */
-function readKeyboards(): KeyboardMemory {
+function readNumbers(key: string): Readonly<Record<string, number>> {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(KEYBOARDS) ?? '{}')
+    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? '{}')
     if (typeof saved !== 'object' || saved === null) return {}
-    return Object.fromEntries(Object.entries(saved).filter(([, height]) => typeof height === 'number'))
+    return Object.fromEntries(Object.entries(saved).filter(([, px]) => typeof px === 'number'))
   } catch {
     return {}
   }
@@ -52,27 +57,46 @@ function wasTurned(): boolean {
 
 /* iOS sometimes brings a Home Screen app back from the background without its status bar: the page takes the whole screen, goes
    under the clock, where iOS blurs it, and scrolls by the height of the bar. Without `viewport-fit=cover` the phone puts it back
-   at once. It is not returned: the phone would not give the areas back while the page lives. */
+   at once. It is not returned: the phone would not give the areas back while the page lives. A start that never got its bar is
+   not cured by this: there the page makes the room itself. */
 const COVER = /,?\s*viewport-fit=cover/u
 /** The bar is always outside the page (mobile.css), so a page as tall as the screen has lost it. The keyboard and a pinch do not
  *  change the height of the document; the window's own is asked because a phone that lost the bar has been seen to tell it there. */
-const hasLostStatusBar = (): boolean =>
-  Math.max(document.documentElement.clientHeight, innerHeight) >= Math.max(screen.width, screen.height) - 1
+const pageHeight = (): number => Math.max(document.documentElement.clientHeight, innerHeight)
+const longSide = (): number => Math.max(screen.width, screen.height)
+const hasLostStatusBar = (): boolean => pageHeight() >= longSide() - 1
 
 /* Every start of an app takes the whole screen without a single inset, and the bar comes a moment later: 0.1 s in the simulator, longer on a phone.
    A page that has not had its bar yet has lost nothing, unless the bar does not come for this long. */
 const START_MS = 5_000
 
-/* The only trace, two lines in the log of requests: how often it happens, what the phone said, and whether the page has gone back.
-   Nobody has to be woken by them. */
+/* With the numbers of an earlier start the page does not wait that long. A bar that comes after all moves nothing on the screen: the window
+   starts lower by what the page gives back. */
+const START_ROOM_MS = 1_500
+/* A bar that `viewport-fit=cover` brings back comes at once, and room made before it would be a jump there and back. */
+const ROOM_MS = 500
+
+/* Only the room a page makes for itself needs these, so they are not among the styles of the first screen. What stands on `--view-*` keeps
+   clear by itself. The strip (mobile.client.ts) stands over the room in the ground of the page: nothing is left there for iOS to blur. It goes
+   with the visible part, which the keyboard shifts. A page as tall as the window would be dragged by the height of the room. */
+const roomStyles = (bar: number): string => `
+:root { --status-room: ${String(bar)}px }
+body:not(:has(.${SHELL})) { padding-top: var(--status-room) }
+.min-h-svh, .min-h-dvh, .min-h-screen { min-height: calc(100svh - var(--status-room)) }
+[data-slot=viewport].top-4 { top: calc(var(--view-top) + 1rem) }
+.nuxt-stack-status-strip { top: calc(var(--view-top) - var(--status-room)); height: var(--status-room); background: var(--ui-bg) }`
+
+/* The only trace, two lines in the log of requests: how often it happens, what the phone said, whether the page has gone back and whether it
+   has made the room itself. Nobody has to be woken by them. A person who leaves sooner takes the last look with them. */
 const LOOKED_AFTER_MS = [1_000, 5_000]
-function noteHealed(kind: 'lost' | 'start'): void {
+function noteHealed(kind: 'lost' | 'start', roomNow: () => number): void {
   const probe = document.createElement('div')
   probe.style.cssText = `position:fixed;visibility:hidden;padding:${['top', 'right', 'bottom', 'left'].map((side) => `env(safe-area-inset-${side},0px)`).join(' ')}`
   document.body.append(probe)
   const { paddingTop, paddingRight, paddingBottom, paddingLeft } = getComputedStyle(probe)
+  const at = performance.now()
   const before = [
-    performance.now(),
+    at,
     screen.height,
     document.documentElement.clientHeight,
     innerHeight,
@@ -80,11 +104,20 @@ function noteHealed(kind: 'lost' | 'start'): void {
     ...[paddingTop, paddingRight, paddingBottom, paddingLeft].map(Number.parseFloat),
   ]
   probe.remove()
-  for (const after of LOOKED_AFTER_MS)
-    setTimeout(() => {
-      const seen = [...before, after, innerHeight].map((px) => Math.round(px)).join('_')
-      void fetch(`/robots.txt?ios-status-bar=${kind}_${seen}`, { cache: 'no-store', keepalive: true }).catch(() => {})
-    }, after)
+  let left = LOOKED_AFTER_MS.length
+  function look(after: number): void {
+    left -= 1
+    const seen = [...before, after, innerHeight, roomNow()].map((px) => Math.round(px)).join('_')
+    void fetch(`/robots.txt?ios-status-bar=${kind}_${seen}`, { cache: 'no-store', keepalive: true }).catch(() => {})
+  }
+  const looks = LOOKED_AFTER_MS.map((after) => setTimeout(look, after, after))
+  document.addEventListener('visibilitychange', function onHidden() {
+    if (!document.hidden && left > 0) return
+    document.removeEventListener('visibilitychange', onHidden)
+    if (left === 0) return
+    for (const timer of looks) clearTimeout(timer)
+    look(performance.now() - at)
+  })
 }
 
 /** In the shell or in a window, which are held to the visible part, and not on a page that scrolls itself. */
@@ -116,14 +149,22 @@ export interface Device {
 export function followKeyboard(viewport: VisualViewport, { isPhone, isInstalled, isApple, scale }: Device): void {
   const root = document.documentElement
   const isPhoneApp = isPhone && isInstalled
-  let keyboards = isPhoneApp ? readKeyboards() : {}
+  let keyboards: KeyboardMemory = isPhoneApp ? readNumbers(KEYBOARDS) : {}
   let isTurned = isPhoneApp && wasTurned()
   let leftAt = Number.NEGATIVE_INFINITY
   let settle: ReturnType<typeof setTimeout> | undefined
   /* Given up together with `viewport-fit=cover`, though the bar at the bottom of the screen is where it was. */
   let heldBottom: string | undefined
-  /** The bar at the bottom, px, when the page had its status bar; `undefined`: it has not had it yet. */
-  let usualBottom: number | undefined
+  /* A project that gives the edges up itself has nothing to be taken out, and its page is left alone. */
+  const canLoseBar = isPhoneApp && scale !== undefined && COVER.test(scale.value)
+  const size = `${String(screen.width)}x${String(screen.height)}`
+  let statusBars = canLoseBar ? readNumbers(STATUS_BARS) : {}
+  /** The page has had its bar since it was started. */
+  let hadBar = false
+  /** The page makes the room for the bar itself whenever it stands without it. Outlives a turn. */
+  let makesRoom = false
+  /** What the keyboard leaves, as the phone counts it: the room for the bar is not taken off. */
+  let typed: VisibleArea | null = null
   /* Of the field just left too: what moved then would slip out from under the finger. */
   let place: ReturnType<typeof placeOf> = 'page'
 
@@ -154,41 +195,71 @@ export function followKeyboard(viewport: VisualViewport, { isPhone, isInstalled,
     viewport.dispatchEvent(new Event('resize'))
   }
 
+  /** What the page keeps free at its top, px: nothing as soon as the phone gives the bar back, and on its side. */
+  function roomNow(): number {
+    return makesRoom && hasLostStatusBar() ? (statusBarOf(statusBars, size)?.bar ?? 0) : 0
+  }
+  let roomSheet: CSSStyleSheet | undefined
+  let roomShown = 0
+  function showRoom(room: number): void {
+    if (room === roomShown) return
+    roomShown = room
+    if (roomSheet === undefined) document.adoptedStyleSheets.push((roomSheet = new CSSStyleSheet()))
+    roomSheet.replaceSync(room > 0 ? roomStyles(room) : '')
+  }
+
   function read(): void {
     const isTyping = isInField() || performance.now() - leftAt < SETTLE_MS
-    const area = isTyping ? visibleAreaOf(seen(), root.clientHeight, isTurned ? keyboards : undefined) : null
+    typed = isTyping ? visibleAreaOf(seen(), root.clientHeight, isTurned ? keyboards : undefined) : null
     if (isInField()) place = placeOf(document.activeElement!)
-    if (area) root.dataset['nuxtStackTyping'] = place
+    if (typed) root.dataset['nuxtStackTyping'] = place
     else delete root.dataset['nuxtStackTyping']
-    const styles = area && {
-      '--view-top': `${String(area.top)}px`,
-      '--view-h': `${String(area.height)}px`,
+    const room = roomNow()
+    const area = typed ?? (room > 0 ? { top: 0, height: pageHeight() } : null)
+    const styles = {
+      '--view-top': area && `${String(area.top + room)}px`,
+      '--view-h': area && `${String(area.height - room)}px`,
       /* The keyboard covers the bar at the bottom of the screen. */
-      '--safe-bottom': '0px',
+      '--safe-bottom': typed
+        ? '0px'
+        : (heldBottom ?? (room > 0 ? `${String(statusBarOf(statusBars, size)?.bottom ?? 0)}px` : null)),
     }
-    for (const name of ['--view-top', '--view-h', '--safe-bottom'] as const) {
-      if (styles) root.style.setProperty(name, styles[name])
-      else root.style.removeProperty(name)
-    }
-    if (!styles && heldBottom !== undefined) root.style.setProperty('--safe-bottom', heldBottom)
-    tellOthers(area && Math.abs(told().height - area.height) > 1 ? area.height : undefined)
+    for (const [name, value] of Object.entries(styles)) root.style.setProperty(name, value)
+    showRoom(room)
+    /* The room is not theirs to know: they count from where the phone says the visible part begins. */
+    tellOthers(typed && Math.abs(told().height - typed.height) > 1 ? typed.height : undefined)
   }
   const bottomNow = (): number => Number.parseFloat(getComputedStyle(root).getPropertyValue('--safe-bottom')) || 0
+  function makeRoom(): void {
+    if (makesRoom || !hasLostStatusBar()) return
+    makesRoom = true
+    onChange()
+  }
+  /** After `read`: the variables are ours only while something is typed or the room is held. */
   function healStatusBar(): void {
-    if (!isPhoneApp || !scale || !COVER.test(scale.value)) return
+    if (!canLoseBar) return
+    const hasCover = COVER.test(scale.value)
     if (!hasLostStatusBar()) {
-      /* On its side a phone has no bar to lose; while something is typed the variable is ours. */
-      const isPlain = innerHeight > innerWidth && root.style.getPropertyValue('--safe-bottom') === ''
-      if (isPlain) usualBottom = bottomNow()
+      /* On its side a phone has no bar to lose. */
+      if (innerHeight <= innerWidth) return
+      hadBar = true
+      makesRoom = false
+      if (typed || !hasCover) return
+      const known = rememberStatusBar(statusBars, size, { bar: longSide() - pageHeight(), bottom: bottomNow() })
+      if (known !== statusBars) save(() => localStorage, STATUS_BARS, JSON.stringify(known))
+      statusBars = known
       return
     }
-    if (usualBottom === undefined && performance.now() < START_MS) return
+    if (!hadBar && performance.now() < START_MS) return
+    setTimeout(makeRoom, ROOM_MS)
+    if (!hasCover) return
     root.style.removeProperty('--safe-bottom')
-    const bottom = Math.max(usualBottom ?? 0, bottomNow())
+    const bottom = Math.max(statusBarOf(statusBars, size)?.bottom ?? 0, bottomNow())
     /* Of nothing nothing is held: the inset may still come. */
     if (bottom > 0) heldBottom = `${String(bottom)}px`
-    noteHealed(usualBottom === undefined ? 'start' : 'lost')
+    noteHealed(hadBar ? 'lost' : 'start', roomNow)
     scale.value = scale.value.replace(COVER, '')
+    read()
   }
   /* The dialog above the keyboard got shorter, but its scroll position is unchanged: the tapped field would
      stay below its bottom edge. */
@@ -199,21 +270,20 @@ export function followKeyboard(viewport: VisualViewport, { isPhone, isInstalled,
   let revealed: Element | null = null
   function revealField(): void {
     const field = document.activeElement
-    const height = Number.parseFloat(root.style.getPropertyValue('--view-h'))
     /* If the phone reported the correct height, then it has also shifted the page to the field itself. */
-    const isWrong = told().height - height > 1
-    if (!isInField() || field === null || !isWrong) {
+    if (!isInField() || field === null || !typed || told().height - typed.height <= 1) {
       revealed = null
       document.body.style.paddingBottom = ''
       return
     }
     if (field === revealed) return
     revealed = field
+    const { height } = typed
     const box = field.getBoundingClientRect()
     const top = box.top - (viewport.pageTop - scrollY)
     if (top + box.height <= height) return
     document.body.style.paddingBottom = `${String(root.clientHeight - height)}px`
-    scrollBy({ top: top + box.height / 2 - height / 2, behavior: 'instant' })
+    scrollBy({ top: top + box.height / 2 - (roomNow() + height) / 2, behavior: 'instant' })
   }
   /* A phone turned with the keyboard open leaves the page where it was, and the field may be under the keys. Not on an iPad:
      it scrolls to the field itself, and the height it tells of after a turn has the keyboard taken off twice. Asked again only when the keyboard or
@@ -222,12 +292,13 @@ export function followKeyboard(viewport: VisualViewport, { isPhone, isInstalled,
   function showField(): void {
     const field = isInField() ? document.activeElement : null
     const { width, height: whole } = told()
-    const height = Number.parseFloat(root.style.getPropertyValue('--view-h')) || whole
-    const size = `${String(width)} ${String(height)}`
-    if (field === looked?.field && size === looked.size) return
-    looked = { field, size }
+    const room = roomNow()
+    const height = (typed?.height ?? whole) - room
+    const seenSize = `${String(width)} ${String(height)}`
+    if (field === looked?.field && seenSize === looked.size) return
+    looked = { field, size: seenSize }
     if (field === null || viewport.scale !== 1) return
-    const from = viewport.pageTop - scrollY
+    const from = viewport.pageTop - scrollY + room
     const { top, bottom } = field.getBoundingClientRect()
     /* A small phone on its side tells of less than a field: there its beginning is what has to be seen. */
     const isTaller = bottom - top > height
@@ -242,9 +313,9 @@ export function followKeyboard(viewport: VisualViewport, { isPhone, isInstalled,
       if (known !== keyboards) save(() => localStorage, KEYBOARDS, JSON.stringify(known))
       keyboards = known
     }
-    healStatusBar()
     read()
-    const height = root.style.getPropertyValue('--view-h')
+    healStatusBar()
+    const height = typed ? root.style.getPropertyValue('--view-h') : ''
     /* Not on a page that scrolls itself: iOS has shifted it to the field already, and counts this scroll from where the page was before the shift.
        The field went back under the keys. */
     if (height !== '' && height !== shownHeight && isHeld(document.activeElement))
@@ -275,7 +346,7 @@ export function followKeyboard(viewport: VisualViewport, { isPhone, isInstalled,
   viewport.addEventListener('scroll', onChange)
   /* A return from the background. */
   if (isPhoneApp) {
-    healStatusBar()
+    setTimeout(() => !hadBar && makeRoom(), Math.max(0, START_ROOM_MS - performance.now()))
     setTimeout(onChange, START_MS)
     addEventListener('resize', onChange)
     addEventListener('pageshow', onChange)
@@ -286,6 +357,6 @@ export function followKeyboard(viewport: VisualViewport, { isPhone, isInstalled,
     leftAt = performance.now()
     onChange()
   })
-  /* The person was faster than this code. */
-  if (isInField()) onChange()
+  /* The bar that is there is remembered; or the person was faster than this code. */
+  if (isPhoneApp || isInField()) onChange()
 }
