@@ -3,11 +3,12 @@ import type { Nuxt } from 'nuxt/schema'
 
 import { LIST_STATUS } from '../list-status.ts'
 import { setupPackageClasses } from './package-classes.ts'
+import { skipPrefetch } from './prefetch.ts'
 import { NAVBAR } from './runtime/visible-area.ts'
 import { addTheme, type Theme } from './ui-theme.ts'
 
-/* FOR A FINGER what is pressed is 40 px (`--press`, runtime/screens.css); a mouse finds everything as Nuxt UI has it. Entries of menus and
-   lists grow by their padding, so a `py-*` of the project replaces ours. */
+/* FOR A FINGER what is pressed is 40 px (`--press`, runtime/screens.css, as are the `nuxt-stack-*` classes below); a mouse finds everything as
+   Nuxt UI has it. Entries of menus and lists grow by their padding, so a `py-*` of the project replaces ours. */
 const roomy = (own: string, line: string): string => `py-[max(${own},(var(--press)_-_${line})/2)]`
 const roomyItems = {
   size: {
@@ -20,27 +21,6 @@ const roomyItems = {
 }
 /* `virtualize` assigns the heights of rows. */
 const NOT_ROOMY = '[--press:0px]'
-
-/* Buttons look as before, and the area around them takes the finger. Areas do not overlap: in a row they grow up and down only, and in the
-   header of a page by half of the gap to each side. */
-const GROWN = '(100%_-_var(--press))/2'
-const PRESSED = 'is(a,button):is([data-slot=base],[data-slot=item])'
-const areaOfRow = (grown: string): string =>
-  [
-    `pointer-coarse:[&_:${PRESSED}:not(.absolute,.fixed,.sticky)]:relative`,
-    `pointer-coarse:[&_:${PRESSED}]:after:absolute pointer-coarse:[&_:${PRESSED}]:after:inset-x-0`,
-    `pointer-coarse:[&_:${PRESSED}]:after:inset-y-[min(0px,${grown})]`,
-  ].join(' ')
-/* Where the project may put a second row under the first. */
-const AREA = areaOfRow(`max(-0.25rem,${GROWN})`)
-const HALF_GAP = 'after:-inset-x-[0.1875rem]'
-const HEADER_WIDTH = 'min-w-[calc(var(--press)_-_0.375rem)]'
-const headerArea = [
-  areaOfRow(GROWN),
-  `pointer-coarse:[&>:${PRESSED}]:${HALF_GAP}`,
-  `pointer-coarse:[&_:${PRESSED}]:${HEADER_WIDTH}`,
-  `pointer-coarse:[&_:${PRESSED}:has(>[data-slot=leadingIcon]:only-child)]:justify-center`,
-].join(' ')
 
 /* In Nuxt UI the select list is as wide as the field, and long names are truncated until they look
    identical. It grows to fit the longest one, but no wider than the screen; whatever does not fit wraps:
@@ -72,10 +52,10 @@ const comboboxTheme: Theme = {
 const windowSlots = {
   header: 'shrink-0 py-(--window-bar-y)',
   body: 'py-(--window-body-y) sm:py-(--window-body-y)',
-  footer: `shrink-0 py-(--window-bar-y) ${AREA}`,
+  footer: 'shrink-0 py-(--window-bar-y) nuxt-stack-press-row',
   wrapper: 'has-[+[data-slot=close]]:pe-10 sm:has-[+[data-slot=close]]:pe-8',
   description: 'short:in-data-[nuxt-stack-typing]:hidden',
-  close: `top-(--window-bar-y) pointer-coarse:after:absolute pointer-coarse:after:inset-[min(0px,${GROWN})]`,
+  close: 'top-(--window-bar-y) nuxt-stack-press',
 }
 /* The empty table's cell is as wide as the whole table, and on a phone words centered in it go off the screen edge. `left: 50%` on a sticky
    block is computed from the visible part, the translate brings its center back there, and the negative margin keeps it from hitting the
@@ -83,23 +63,6 @@ const windowSlots = {
 const inView = ['sticky', 'left-1/2', 'ml-0', '-mr-[100%]', 'w-[min(100%,calc(100vw-2rem))]', '-translate-x-1/2']
   .map((name) => `[&>:not(span)]:${name}`)
   .join(' ')
-
-/* A phone header is one row: a button with an icon shows only the icon, its words stay for a screen reader, and the title takes the freed room.
-   What cannot be taken back keeps its words and gives up the icon instead: a button of the `error` colour, a submit, and the one marked
-   `data-worded`. A badge is not a button and keeps its words too. */
-const WORDED = '[data-worded],[type=submit],[class*=-error]'
-const BUTTON = `&_:is(a,button)[data-slot=base]:not(${WORDED}):has(>[data-slot=leadingIcon]`
-const iconOnly = [
-  /* A square button has no words and one padding for all sides (`p-*`): narrowed, a round one would become an oval. */
-  `max-sm:[${BUTTON}):not([class*='_p-'])]:px-1.5`,
-  `max-sm:[${BUTTON})>[data-slot=label]]:sr-only`,
-  /* Words written into the slot are bare text, which no selector reaches: a zero font hides them, and screen readers still read them. */
-  `max-sm:[${BUTTON})]:text-[0px]`,
-  `max-sm:[${BUTTON}:last-child)]:gap-0`,
-  `max-sm:[${BUTTON})]:justify-center`,
-  /* Not the spinner: it stands in the same place. */
-  `max-sm:[&_:is(${WORDED}):has(>[data-slot=label])>[data-slot=leadingIcon]:not(.animate-spin)]:hidden`,
-].join(' ')
 
 /* The active tab or step is in view when the page opens: by `scroll-initial-target` where the browser knows it, elsewhere by the plugin that
    listens for this animation. */
@@ -130,21 +93,19 @@ const THEME: Theme = {
       ].join(' '),
       /* In a header with more than it has room for the buttons on the right reach over the one that opens the menu, and with their area around
          them they would take its presses. */
-      left: `${headerArea} *:data-[slot=toggle]:z-1`,
-      right: `${iconOnly} ${headerArea}`,
+      left: 'nuxt-stack-press-row nuxt-stack-press-header *:data-[slot=toggle]:z-1',
+      right: 'nuxt-stack-icons-only nuxt-stack-press-row nuxt-stack-press-header',
     },
   },
-  dashboardToolbar: { slots: { root: AREA } },
+  dashboardToolbar: { slots: { root: 'nuxt-stack-press-row' } },
   /* The body of a panel is a column, and in a low window a card or an alert, which cuts what does not fit, was squeezed there: its last button
      could not be reached, as there was nothing to scroll. One with a scroller inside is meant to shrink. */
   dashboardPanel: {
     slots: { body: `[:where(&>[data-slot=root].overflow-hidden:not(:has(${SCROLLER})))]:shrink-0` },
   },
+  /* As the buttons beside it. */
   dashboardSidebarToggle: {
-    base: [
-      `relative justify-center pointer-coarse:${HEADER_WIDTH} pointer-coarse:after:absolute`,
-      `pointer-coarse:${HALF_GAP} pointer-coarse:after:inset-y-[min(0px,${GROWN})]`,
-    ].join(' '),
+    base: 'relative justify-center nuxt-stack-press pointer-coarse:min-w-[calc(var(--press)_-_0.375rem)]',
   },
   /* Tabs that do not fit scroll sideways: squeezed, their labels shrank to nothing. At any width of the window: a side menu leaves a laptop's
      page as narrow as a tablet. The edge that hides some fades (`reveal-active.css`), and the active one stands clear of it. A finger may press
@@ -204,14 +165,16 @@ const THEME: Theme = {
   dropdownMenu: { variants: roomyItems },
   contextMenu: { variants: roomyItems },
   /* Lies in the settings row by row, 20 px high, and its label is not always beside it. */
-  switch: {
-    slots: { base: `relative pointer-coarse:after:absolute pointer-coarse:after:inset-[min(0px,${GROWN})]` },
-  },
+  switch: { slots: { base: 'relative nuxt-stack-press' } },
   listbox: { variants: { ...roomyItems, virtualize: { true: { content: NOT_ROOMY } } } },
   commandPalette: { variants: { ...roomyItems, virtualize: { true: { viewport: NOT_ROOMY } } } },
   selectMenu: comboboxTheme,
   inputMenu: comboboxTheme,
-  table: { slots: { empty: inView, loading: inView } },
+  table: {
+    slots: { empty: inView, loading: inView },
+    /* Nuxt UI has them see-through, and what scrolls under them is read through them. */
+    variants: { pinned: { true: { th: 'bg-default', td: 'bg-default' } } },
+  },
   /* With the package's `/sidebar/top` collapsed inside, the header is a column: taller than its fixed height, and without the side padding,
      which leaves less than a button of 4rem. Other headers stay as they are. Collapsed, the padding of the body and the footer is Nuxt UI's own,
      whatever the project gave the open sidebar: with more of it, often on a wide screen only, the mark of the open page is narrower than its
@@ -314,12 +277,7 @@ export function setupInterface(nuxt: Nuxt, { hasThumbs, without }: { hasThumbs: 
   addPlugin({ src: runtime.resolve('./runtime/dashboard-width.client.ts'), mode: 'client' })
   if (hasThumbs) {
     addPlugin({ src: runtime.resolve('./runtime/scrollbar.client.ts'), mode: 'client' })
-    /* Nuxt would have every browser fetch it in advance, a phone too. */
-    nuxt.hook('build:manifest', (manifest) => {
-      for (const file of Object.values(manifest)) {
-        if (file.src?.endsWith('defaults/runtime/scrollbar-thumbs.ts')) file.prefetch = false
-      }
-    })
+    skipPrefetch('defaults/runtime/scrollbar-thumbs.ts', nuxt)
   }
   nuxt.options.css.unshift(
     runtime.resolve('./runtime/scrollbar.css'),

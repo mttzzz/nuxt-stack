@@ -1,6 +1,7 @@
 import { addPlugin, createResolver, hasNuxtModule } from '@nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
 
+import { skipPrefetch } from './prefetch.ts'
 import { addTheme, type Theme } from './ui-theme.ts'
 
 /* Whatever is pinned to a screen edge sits on the visible part of the page (`--view-*`) and keeps clear
@@ -94,6 +95,7 @@ export function setupMobile(nuxt: Nuxt): void {
   if (!hasNuxtModule('@nuxt/ui', nuxt)) return
   const runtime = createResolver(import.meta.url)
   addPlugin({ src: runtime.resolve('./runtime/mobile.client.ts'), mode: 'client' })
+  skipPrefetch('defaults/runtime/keyboard.ts', nuxt)
   nuxt.options.css.unshift(runtime.resolve('./runtime/mobile.css'))
   addTheme(THEME, nuxt)
   coverScreen(nuxt)

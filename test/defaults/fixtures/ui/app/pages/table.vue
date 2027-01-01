@@ -42,6 +42,12 @@ const TABLES = [
         >
           <template #empty><span>Пусто</span></template>
         </UTable>
+        <UTable
+          data-testid="с закреплённой"
+          :data="[{}]"
+          :columns="columnsOf(14)"
+          :column-pinning="{ right: ['13'] }"
+        />
       </template>
     </UDashboardPanel>
   </UDashboardGroup>

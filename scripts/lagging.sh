@@ -5,6 +5,7 @@
 #   scripts/lagging.sh <directory with checkouts> --overdue   who has been behind for more than a day
 #   scripts/lagging.sh <directory with checkouts> --dirs   directories of all projects, for consumers.ts
 # The version is read from the main branch on GitHub, for a checkout without origin from HEAD.
+# A closed project gets no versions and is left out: `git -C <checkout> config nuxt-stack.closed true`.
 # If the version could not be determined, it is exit code 1, not "behind".
 set -euo pipefail
 root=${1:?каталог с чекаутами}
@@ -13,6 +14,7 @@ mode=${2:-}
 # Prints "directory version" for a project on the package; silent for the others.
 project() {
   local dir=$1 origin main known spec
+  [ "$(git -C "$dir" config --bool nuxt-stack.closed || true)" != true ] || return 0
   # The checkout may be old, and the main branch may not have it merged yet: either of the two is enough.
   known=$(cat "$dir/package.json"; git -C "$dir" show origin/HEAD:package.json 2>/dev/null || true)
   [[ $known == *'"@mttzzz/nuxt-stack":'* ]] || return 0

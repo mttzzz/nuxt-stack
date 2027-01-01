@@ -74,7 +74,7 @@ const body = useTemplateRef<HTMLElement>('body')
 let watcher: ResizeObserver | undefined
 let sheet: HTMLElement | undefined
 
-/* The screen of the sheet is what the keyboard leaves of it (`defaults/runtime/mobile.client.ts`); without the package's mobile
+/* The screen of the sheet is what the keyboard leaves of it (`defaults/runtime/keyboard.ts`); without the package's mobile
    defaults, the whole window. */
 const VIEW_TOP = 'var(--view-top, 0px)'
 const VIEW_HEIGHT = 'var(--view-h, 100dvh)'

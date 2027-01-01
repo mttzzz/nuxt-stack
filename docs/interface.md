@@ -151,8 +151,9 @@ async function returnToSelf() {
 
 ## Pitfalls
 
-- `UTable`: `table-fixed` does not hold widths under a grouped header, set them on the leaf columns. The background of pinned cells in the theme
-  is translucent. `virtualize` is read once, on creation.
+- `UTable`: `table-fixed` does not hold widths under a grouped header, set them on the leaf columns. The cells of pinned columns
+  have the ground of the page (Nuxt UI's own is translucent, and the words under them are read through it): a table on another ground gives them its own, `ui: { td: … }` or
+  `meta.class` of the column. `virtualize` is read once, on creation.
 - The package has already neutralized the mouse wheel over a number field: `disableWheelChange` and your own handlers are not needed.
 - `UInput` does not notice a `#trailing` slot that appears later (`<template v-if="query" #trailing>`): it leaves no room for it, and the typed words
   run under the cross. Draw it always and give the cross `:class="{ invisible: !query }"`. A `v-if` inside the slot will not do either: an empty
@@ -272,7 +273,8 @@ The factory theme does this for every project on Nuxt UI; a project's `app.confi
 
 In a Nuxt UI project the package itself keeps the shell (`UDashboardGroup`), modals, side panels and toasts within the visible part of the screen: the on-screen
 keyboard does not cover the field, the header does not slide past the edge, nothing lies under the notch or the bar at the bottom. It appends
-`viewport-fit=cover` to `viewport`; the rest of the line is yours.
+`viewport-fit=cover` to `viewport`; the rest of the line is yours. What follows the keyboard comes to a touch screen only, beside the page: a browser test of
+your own that fakes `visualViewport` needs `hasTouch: true` and a quiet network before it types.
 
 - **Your own elements at the screen edge** (`fixed`, a window with its own height) must use the same variables: `--view-top` and `--view-h` instead of `0` and `100dvh`, `--safe-left`,
   `--safe-right`, `--safe-bottom` instead of `env(safe-area-inset-*)`. `h-screen`, `100dvh`, `min-h-svh` in the shell and in modals will end up under the keyboard.
