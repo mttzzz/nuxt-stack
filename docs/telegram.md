@@ -29,6 +29,7 @@ export const telegram = createTelegram(() => {
 A token in the environment is no permission, and neither is a production build: one started in a development copy or on a test stand
 would write to real people. Everything described here asks for the sign only production has before it writes: Kubernetes, without the
 marks of a lane and of a test stand. Production outside Kubernetes says it by `SENTRY_DISABLED=0`. Nothing switches this off.
+A sender of your own (a mail service's API, another messenger) asks the same: `isDeployed()` from `@mttzzz/nuxt-stack/server/deployed`.
 
 | Not deployed                                     | What happens                                                                                                        |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
