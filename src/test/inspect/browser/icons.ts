@@ -23,10 +23,15 @@ export const bareIcons: PageApi['bareIcons'] = () => {
   return [...looks.values()]
 }
 
-export const aimAt: PageApi['aimAt'] = (spot) => {
+const nextFrame = (): Promise<unknown> => new Promise((done) => requestAnimationFrame(done))
+
+export const aimAt: PageApi['aimAt'] = async (spot) => {
   const element = elementAt(spot)
   if (!element || !isShown(element)) return undefined
   element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+  /* The page is told of the scroll a frame later: then it would take away the hint the mouse has just called up, or scroll back. */
+  await nextFrame()
+  await nextFrame()
   const { left, top, width, height } = element.getBoundingClientRect()
   const [x, y] = [left + width / 2, top + height / 2]
   /* What lies over it is another rule's business. */

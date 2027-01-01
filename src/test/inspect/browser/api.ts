@@ -189,7 +189,7 @@ export interface PageApi {
   /** Bare icons that can be seen, one of each look, without those the project wants silent (`data-hint=""`). */
   bareIcons: () => BareIcon[]
   /** Scrolls to the element and says where its middle is; `undefined`: it is gone or lies under something. */
-  aimAt: (spot: number) => { x: number; y: number } | undefined
+  aimAt: (spot: number) => Promise<{ x: number; y: number } | undefined>
   /** Tooltips that stand on the page now. */
   countTooltips: () => number
   /** The mouse is on this icon and has called up so many tooltips: what is wrong with that. */
