@@ -1,5 +1,6 @@
 import { LOAD_TIMEOUT_EVENT } from '../events.ts'
 import { EMIT_HELPER } from './helpers.ts'
+import { HELD_MEDIA } from './late-styles.ts'
 
 /* The app didn't start, and nothing failed: a style or the entry hung, loading was stopped, startup got
    stuck. No error, no SDK — only a script from <head> can report it.
@@ -113,7 +114,7 @@ export function buildLoadWatchdogScript(loadTimeoutMs: number): string {
       /(^|\s)stylesheet(\s|$)/.test(node.rel) &&
       !/(^|\s)alternate(\s|$)/.test(node.rel) &&
       !node.disabled &&
-      (!node.media || matchMedia(node.media).matches)
+      (!node.media || node.media === '${HELD_MEDIA}' || matchMedia(node.media).matches)
     );
   }
 

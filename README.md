@@ -214,7 +214,9 @@ a map is found by its debug id. The address is the public one the store knows it
 
 A chunk went missing after a rollout or did not arrive from the CDN:
 
-- before the app starts: one automatic retry, during which assets come from the app's own address, not from the CDN; if that did not help, a screen with a button;
+- before the app starts: one automatic retry, during which assets come from the app's own address, not from the CDN; if that did not help, a screen with a button. The screen also loads the
+  page again by itself when the network is back or the tab is on the screen again: no more than once in 15 seconds, and only if the server answers (`?sdg-retry=back` in the log of requests).
+  It is not reported a second time;
 - in a running app: the tab reloads only if the chunk really no longer exists, and no more than three times in five minutes;
 - the user clicked and the page code did not arrive: the tab opens the page with a full load. If there is no network or the server does not respond, the tab and everything typed stay in place,
   and on Nuxt UI «Страница не открылась» pops up with a «Повторить» button. Without Nuxt UI, tell the user yourself: the window event `app:page-unreachable`, retry with
@@ -224,8 +226,8 @@ A chunk went missing after a rollout or did not arrive from the CDN:
 - the app did not come up within 45 seconds: a report to Sentry; waiting for the session (`waitForSession`) does not count toward this limit.
 
 Until the app is mounted, a loading screen is shown instead of a blank page: the background immediately, dots after 0.6 s, after 8 s the text «Загрузка идёт дольше
-обычного» with a reload link. It is visible as soon as the app's CSS has arrived. Your own screen takes precedence: `app/spa-loading-template.html` in the project
-or in a layer, or `spaLoadingTemplate` in `nuxt.config.ts`; `spaLoadingTemplate: false` leaves the page blank. With a strict `style-src` in CSP
+обычного» with a reload link. It is visible as soon as the app's CSS has arrived, or after two seconds without it; the app itself still waits for its CSS. Your own screen takes precedence: `app/spa-loading-template.html` in the project
+or in a layer, or `spaLoadingTemplate` in `nuxt.config.ts`; it is not shown before the CSS has arrived. `spaLoadingTemplate: false` leaves the page blank. With a strict `style-src` in CSP
 the screen needs `'unsafe-inline'` or your own template: without styles the text about slow loading is visible immediately.
 
 Add `<canvas aria-hidden="true" style="position:absolute;top:0;left:0;pointer-events:none"></canvas>` to your own template: without it Safari will not

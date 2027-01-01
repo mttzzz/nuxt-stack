@@ -30,6 +30,8 @@ export interface Kit {
   rows: (rows: Row[]) => string
   /** A list that reports a failure and comes back to life when the network does. */
   live: (id: string, url: string) => void
+  /** The page in place of its loading screen `place`, once it has the data. */
+  instead: (url: string) => void
   /** A form that cannot be submitted twice. */
   form: (send: () => Promise<void>) => void
   /** The `open` button shows and hides the window; `byEscape: false`: Escape does not close it. */
@@ -100,6 +102,19 @@ export function installKit(routes: string[]): void {
     addEventListener('online', () => {
       if (!isRead) void load()
     })
+  }
+
+  function instead(url: string): void {
+    let isRead = false
+    const load = async (): Promise<void> => {
+      if (isRead) return
+      const rows = await read(url).catch(() => undefined)
+      if (rows === undefined) return
+      isRead = true
+      show('place', `<h1>Отчёт за неделю</h1><p>Отгрузки по складам.</p><ul>${items(rows)}</ul>`)
+    }
+    void load()
+    addEventListener('online', () => void load())
   }
 
   function form(send: () => Promise<void>): void {
@@ -200,6 +215,7 @@ export function installKit(routes: string[]): void {
       items,
       rows: (rows: Row[]) => rows.map(({ id, name }) => `<tr><td>${id}</td><td>${name}</td></tr>`).join(''),
       live,
+      instead,
       form,
       popover,
       anchored,

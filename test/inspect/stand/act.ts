@@ -21,6 +21,14 @@ const opener = (name: string): string =>
   `<button id="open" aria-haspopup="dialog" aria-label="${name}">${ICON}</button><div id="place"></div>`
 const BOTTOM_BUTTON = '<button style="position:fixed;bottom:16px;right:16px">Отправить</button>'
 
+/** A loading screen of CSS alone, with these delays of its words. */
+const SLOW_WORDS = (first: string, second: string): string => `<main id="place">
+  <style>@keyframes come { from { visibility: hidden } } @keyframes turn { to { rotate: 1turn } }</style>
+  <i style="display:block;width:24px;height:24px;border:2px solid;animation:turn 1s linear infinite"></i>
+  <p style="animation:come .2s ${first} both">Загрузка идёт дольше обычного.</p>
+  <p style="animation:come .2s ${second} both">Связи с сервером всё ещё нет, обновите страницу.</p>
+</main>`
+
 const READS: Record<string, Acted> = {
   '/silent-list': {
     step: 'сбои чтения',
@@ -103,6 +111,13 @@ const READS: Record<string, Acted> = {
         document.body.innerHTML = ''
       }
     },
+  },
+  /* Something moves there, and the words come when nobody is waiting any more. */
+  '/blank-moving': {
+    step: 'сбои чтения',
+    rule: 'сбой: пустой экран',
+    html: SLOW_WORDS('120s', '300s'),
+    script: () => kit.instead('/api/report'),
   },
   '/hammer': {
     step: 'сбои чтения',
@@ -920,6 +935,11 @@ export const ACTED_CORRECT: Record<string, { html: string; script?: () => unknow
         await kit.save().catch(() => kit.show('said', 'Не удалось сохранить, попробуйте ещё раз'))
         kit.show('send', 'Сохранить')
       }),
+  },
+  /* The loading screen of a project: its words are brought by CSS. */
+  '/ok-slow-words': {
+    html: SLOW_WORDS('5s', '15s'),
+    script: () => kit.instead('/api/report'),
   },
   '/ok-retry': {
     html: page('Сводка дня', LIST),
