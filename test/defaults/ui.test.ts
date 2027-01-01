@@ -468,8 +468,9 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   })
 
   describe('a phone header, tabs, steps and warnings', () => {
-    async function openPhone(width = 390): Promise<void> {
-      page = await browser.newPage({ viewport: { width, height: 844 } })
+    async function openPhone(width = 390, hasFinger = false): Promise<void> {
+      const finger = hasFinger && { hasTouch: true, isMobile: true }
+      page = await browser.newPage({ viewport: { width, height: 844 }, ...finger })
       await page.goto(`${origin}/phone`)
       await page.getByRole('tab', { name: 'Переписка с клиентом' }).first().waitFor()
     }
@@ -491,6 +492,21 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
             clamp: style.webkitLineClamp,
           }
         })
+    /* WebKit here has no coarse pointer. */
+    test.skipIf(engine !== 'chromium')(
+      'on a tablet a title that does not fit takes two lines, and the header stays as high',
+      async () => {
+        await openPhone(744, true)
+        expect(await titleOf('plain')).toMatchObject({ lines: 2, clamp: '2' })
+        expect(await titleOf('wrapper')).toMatchObject({ lines: 2, clamp: '2' })
+        expect(await titleOf('important')).toMatchObject({ lines: 1 })
+        expect((await header().boundingBox())!.height).toBe(64)
+        await page.close()
+        /* A mouse finds it as it was. */
+        await openPhone(744)
+        expect(await titleOf('plain')).toMatchObject({ lines: 1 })
+      },
+    )
     /** Where the active tab or step stands in its row, and whether the focus ring around its button has room. */
     const activeIn = (testid: string, row: string) =>
       page.getByTestId(testid).evaluate((root, selector) => {
