@@ -1,6 +1,6 @@
 /* Boxes, texts and names of elements: what the rules are built from. */
 
-import { PRESSABLE } from '../../../defaults/runtime/pressable.ts'
+import { PRESSABLE } from '../../../version/runtime/pressable.ts'
 import { steady } from '../keys.ts'
 import type { Finding } from './api.ts'
 

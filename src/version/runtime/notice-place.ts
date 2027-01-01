@@ -1,10 +1,10 @@
-/* A NOTICE COVERS NOTHING THE PERSON CANNOT UNCOVER. Nuxt UI puts notices at the bottom of the window, over the field of a chat, a bar of tabs, the
-   buttons of a form. While one is shown, what lies under its place is looked at:
-   - what stands there by itself has the notice above it;
-   - what scrolls stays under it, and the end of the scroll gets room to come out, if the notice waits to be closed.
-   With nothing there the notice is where Nuxt UI puts it. */
+/* THE NOTICE OF A NEW VERSION COVERS NOTHING THE PERSON CANNOT UNCOVER: it stays for hours. All other notices have one place, the bottom of the window, over
+   whatever is there. While this one is shown, what lies under it is looked at:
+   - what stands there by itself has the notice above it, and the notices beside it go along: they are one stack;
+   - what scrolls stays under it, and the end of the scroll gets room to come out.
+   With nothing there, and once it is gone, the notices are where Nuxt UI puts them. */
 
-import { type Ref, watch } from 'vue'
+import { watch } from 'vue'
 
 import { PRESSABLE } from './pressable.ts'
 
@@ -139,7 +139,7 @@ function lift(notices: HTMLElement, px: number): void {
   held = { notices, lift: px }
 }
 
-function place(isWaiting: boolean): void {
+function place(): void {
   const notices = document.querySelector<HTMLElement>(NOTICES)
   /* Those at the top of the window stand in nobody's way but the header's. */
   if (!notices || notices.style.getPropertyValue('--translate-factor') === '1px') return
@@ -194,17 +194,16 @@ function place(isWaiting: boolean): void {
     if (edge > area.top)
       needed.set(bar ?? scroller, { scroller, side: bar ? 'marginTop' : 'paddingBottom', px: edge - area.top + GAP_PX })
   }
-  /* One that goes by itself in a few seconds moves nothing on the page. */
-  giveRoom(isWaiting ? needed : new Map(), isChat)
+  giveRoom(needed, isChat)
 }
 
-/** Keeps the notices clear of the page for as long as it lives; while there are none, does nothing. */
-export function keepClear(toasts: Readonly<Ref<readonly { duration?: number }[]>>): void {
+/** Keeps the page free of the notice whenever `isShown`; at any other time nothing is looked at. Called once in the life of a tab. */
+export function keepClear(isShown: () => boolean): void {
   let pause = PAUSE_MS
   let timer: ReturnType<typeof setTimeout> | undefined
   function look(): void {
     const began = performance.now()
-    place(toasts.value.some(({ duration }) => duration === 0))
+    place()
     /* A look is a few milliseconds, and seventy over a table of 1,500 rows: a page that changes all the time gives it a tenth of its time. */
     pause = Math.max(PAUSE_MS, (performance.now() - began) * 10)
   }
@@ -220,33 +219,35 @@ export function keepClear(toasts: Readonly<Ref<readonly { duration?: number }[]>
     if (records.some(({ type, target }) => type === 'childList' && notices?.contains(target))) look()
     else lookLater()
   })
-  let stop: AbortController | undefined
-  watch(
-    () => toasts.value.length > 0,
-    (isShown) => {
-      if (isShown) {
-        stop = new AbortController()
-        const options = { capture: true, passive: true, signal: stop.signal }
-        for (const event of ['scrollend', 'input', 'transitionend', 'animationend'] as const)
-          document.addEventListener(event, lookLater, options)
-        window.addEventListener('resize', lookLater, options)
-        changes.observe(page, {
-          subtree: true,
-          childList: true,
-          attributes: true,
-          attributeFilter: ['class', 'style', 'hidden'],
-        })
-        look()
-        return
-      }
-      stop?.abort()
+  function start(): () => void {
+    const stop = new AbortController()
+    const options = { capture: true, passive: true, signal: stop.signal }
+    for (const event of ['scrollend', 'input', 'transitionend', 'animationend'] as const)
+      document.addEventListener(event, lookLater, options)
+    window.addEventListener('resize', lookLater, options)
+    changes.observe(page, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['class', 'style', 'hidden'],
+    })
+    look()
+    return () => {
+      stop.abort()
       changes.disconnect()
       clearTimeout(timer)
       timer = undefined
       giveRoom(new Map(), false)
       if (held) lift(held.notices, 0)
       held = undefined
+    }
+  }
+  /* `post`: the one that is gone has left the page too. */
+  watch(
+    isShown,
+    (isNow, _before, onCleanup) => {
+      if (isNow) onCleanup(start())
     },
-    { immediate: true },
+    { immediate: true, flush: 'post' },
   )
 }

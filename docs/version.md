@@ -49,8 +49,11 @@ useNewVersion({ isSaving: () => uploading.value })
 
 Pitfalls:
 
-- Where the notice stands is in [Notices](interface.md#notices). In a toast of your own with `orientation: 'horizontal'` the button sits right against the cross: check that a
-  finger hits the right one.
+- There is one place for toasts on all screens: we do not raise them above a dialog's buttons or the field of a chat; the person closes the toast. The one exception is the
+  package's notice of a new version, which stays for hours. Where it would cover a button, a link or a field that stands at the bottom (a chat, a bar of tabs, the buttons of a
+  form or of a window), it stands 16 px above it, and toasts beside it go along: they are one stack. What scrolls stays under it and gets room at its end for the last row to come
+  out. Nothing is to be declared; a bar inside a scroll area is known by Tailwind's `sticky bottom-*`. A notice of your own (`notify`) is not raised.
+- In a toast of your own with `orientation: 'horizontal'` the button sits right against the cross: check that a finger hits the right one.
 - `isSaving` is for writes the package does not see: your own `XMLHttpRequest`, a client that captured `fetch` when it was created, a pause between the steps
   of an operation longer than half a second. It is consulted on the button, before a navigation and after an error.
 - `canReload` is for everything else that must not be lost without asking: an unsaved draft, open work. It is not consulted on the button.

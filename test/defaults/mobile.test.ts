@@ -187,7 +187,7 @@ describe.each(engines)('$name', ({ launch }) => {
   })
 
   /* iOS usually shifts the page all the way down, and whatever is pinned to the bottom ends up above the keys
-     by itself. But not always: on an iPad with a window open there is no shift. The field stands on the keys, and the notice on the field. */
+     by itself. But not always: on an iPad with a window open there is no shift. */
   test.each([
     ['страница сдвинута до низа', { top: 336, height: 508 }],
     ['страница на месте', { top: 0, height: 508 }],
@@ -197,11 +197,12 @@ describe.each(engines)('$name', ({ launch }) => {
     await press('Уведомить')
     const toast = page.locator('[data-slot="base"], li').filter({ hasText: 'Уведомление' }).last()
     await toast.waitFor()
-    await field('сообщение').click()
+    /* Not by clicking: the toast lies on top of the field. */
+    await field('сообщение').focus()
     await keyboard(area)
     await inside(toast, area)
     await until(
-      async () => Math.abs((await edges(toast)).bottom - ((await edges(field('сообщение'))).top - 16)) <= 1,
+      async () => Math.abs((await edges(toast)).bottom - (area.top + area.height - 16)) < 1,
       () => edges(toast),
     )
   })

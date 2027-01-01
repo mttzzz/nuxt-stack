@@ -29,7 +29,7 @@ const DESK = { width: 1280, height: 800 }
 /** As Nuxt UI leaves to the edge. */
 const GAP = 16
 
-describe.each(engines)('$name', ({ launch }) => {
+describe.each(engines)('$name', ({ name: engine, launch }) => {
   let browser: Browser
   let page: Page
   let errors: string[]
@@ -49,7 +49,6 @@ describe.each(engines)('$name', ({ launch }) => {
     page.on('pageerror', ({ message }) => errors.push(message))
     await page.goto(from.origin + path)
     await page.waitForFunction(() => 'act' in window)
-    /* The code of the place comes beside the page. */
     await page.waitForLoadState('networkidle')
   }
 
@@ -374,17 +373,63 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(top).toBeGreaterThan(0)
     })
 
-    test('any other notice does not cover them either; one that goes by itself moves nothing on the page', async () => {
-      await open('/chat')
-      const scrolled = () =>
-        page.getByTestId('feed').evaluate(({ scrollTop, scrollHeight }) => [scrollTop, scrollHeight])
-      const before = await scrolled()
-      await page.evaluate(() => act.tell(4000))
+    test('any other notice has its one place, a lasting one too, and nothing looks at the page for it', async () => {
+      await open('/chat?own')
+      const moved = () => page.getByTestId('feed').evaluate(({ scrollTop, scrollHeight }) => [scrollTop, scrollHeight])
+      const before = await moved()
+      await page.evaluate(() => {
+        const look = document.elementsFromPoint.bind(document)
+        Object.assign(window, { looks: 0 })
+        document.elementsFromPoint = (x, y) => {
+          Reflect.set(window, 'looks', Number(Reflect.get(window, 'looks')) + 1)
+          return look(x, y)
+        }
+      })
+      await page.evaluate(() => act.tell(0))
       const own = noticeOf('Сохранено')
       await own.waitFor()
-      await page.waitForTimeout(500)
-      expect((await boxOf(own)).bottom).toBe((await boxOf(page.getByLabel('Сообщение'))).top - GAP)
-      expect(await scrolled()).toEqual(before)
+      await page.waitForTimeout(800)
+      expect((await boxOf(own)).bottom).toBe(PHONE.height - GAP)
+      /* Nor the project's own notice of a new version. */
+      await release(page)
+      await noticeOf('Своё уведомление').waitFor()
+      await page.waitForTimeout(800)
+      expect((await boxOf(noticeOf('Своё уведомление'))).bottom).toBe(PHONE.height - GAP)
+      expect(await moved()).toEqual(before)
+      expect(await page.evaluate(() => Reflect.get(window, 'looks'))).toBe(0)
+    })
+
+    /* Safari does not fetch ahead: there, and without a CDN, the notice is at the usual place once the files of the build are gone. */
+    test.if(engine === 'chromium')(
+      'the code of the place is in the browser before the rollout that may take its file away',
+      async () => {
+        await open('/')
+        const ahead = await page.evaluate(async () => {
+          const links = [...document.querySelectorAll<HTMLLinkElement>('link[rel="prefetch"][as="script"]')]
+          const texts = await Promise.all(links.map(async ({ href }) => (await fetch(href)).text()))
+          return texts.some((text) => text.includes('scrollend'))
+        })
+        expect(ahead).toBe(true)
+      },
+    )
+
+    test('another notice beside it: one stack above the field; once it is closed, the other is at the usual place', async () => {
+      await open('/chat')
+      await told()
+      await restsAt()
+      await page.evaluate(() => act.tell(0))
+      const own = noticeOf('Сохранено')
+      await own.waitFor()
+      const { bottom } = await restsAt()
+      const field = (await boxOf(page.getByLabel('Сообщение'))).top
+      expect((await boxOf(own)).bottom).toBe(field - GAP)
+      expect(bottom).toBe((await boxOf(own)).top - GAP)
+      await notice().locator('[data-slot="close"]').click()
+      await notice().waitFor({ state: 'detached' })
+      await page.waitForTimeout(800)
+      expect((await boxOf(own)).bottom).toBe(PHONE.height - GAP)
+      expect(await page.locator('[style*="padding-bottom"], [style*="margin-top"]').count()).toBe(0)
+      await expectStill()
     })
   })
 })
