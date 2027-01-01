@@ -105,10 +105,11 @@ export async function boot(
     device.udid ?? (await mac.run(`simctl create nuxt-stack-${device.kind.id} ${device.type} ${device.runtime}`))
   onCreated(udid)
   /* The network reads its rules «only over https» when the device starts: a stand of somebody else may have left such a rule here for years,
-     and Safari then opens no page at all. */
+     and Safari then opens no page at all. The tabs of former walks are dead, and their row takes a tenth of a phone held sideways. */
   await mac.run(
     `simctl shutdown ${udid} 2>/dev/null
 find sims/${udid}/data -name HSTS.plist -delete 2>/dev/null
+rm -f sims/${udid}/data/Library/Safari/{SafariTabs,BrowserState}.db*
 ${removeApps(udid)}
 simctl boot ${udid} && simctl bootstatus ${udid} -b >/dev/null`,
     400,

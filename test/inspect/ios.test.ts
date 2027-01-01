@@ -142,7 +142,21 @@ describe('on a stand-in for the phone', () => {
   })
 
   test('the ruler finds where the page lies on the screen and where the keyboard begins', () => {
-    expect(hand.window.frame()).toEqual({ screen: { width: 400, height: 850 }, left: 0, top: 50, keyboard: 490 })
+    expect(hand.window.frame()).toEqual({
+      screen: { width: 400, height: 850 },
+      left: 0,
+      top: 50,
+      keyboard: 490,
+      areas: { top: 0, right: 0, bottom: 34, left: 0 },
+    })
+  })
+
+  test('after a turn the areas of the notch are waited for', async () => {
+    const { window } = hand
+    await window.reload('/ok-held')
+    await window.turn('LANDSCAPE')
+    expect((await window.held()).areas).toMatchObject({ left: 60, right: 60 })
+    await window.turn('PORTRAIT')
   })
 
   test('the page is opened as somebody: cookies and storage of the sign-in, none of whoever was here before', async () => {

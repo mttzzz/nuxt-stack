@@ -23,12 +23,17 @@ export async function fakeDevice(browser: Browser, home: string): Promise<FakeDe
   const context = await browser.newContext({ viewport: viewport(), isMobile: true, hasTouch: true })
   const page = await context.newPage()
   const session = await context.newCDPSession(page)
-  const fit = async (): Promise<void> => {
-    await page.setViewportSize(viewport())
+  const setAreas = async (): Promise<void> => {
     const insets = held === 'PORTRAIT' ? { bottom: 34 } : { left: 60, right: 60, bottom: 20 }
     await session.send('Emulation.setSafeAreaInsetsOverride', { insets })
   }
-  await fit()
+  /* As on a phone, the areas come when all else has come to rest. */
+  const fit = async (): Promise<void> => {
+    await page.setViewportSize(viewport())
+    setTimeout(() => void setAreas().catch(() => {}), 600)
+  }
+  await page.setViewportSize(viewport())
+  await setAreas()
 
   /* The keys follow the focus, as the phone's do. */
   const keys = (): Promise<void> =>

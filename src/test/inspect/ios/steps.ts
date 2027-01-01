@@ -197,7 +197,7 @@ export function lists(hand: Hand): Promise<Finding[] | undefined> {
     ...args: Parameters<PageApi[Name]>
   ): Promise<Awaited<ReturnType<PageApi[Name]>>> =>
     name === 'measure' && (await isTyping(window)) ? ([] as never) : window.call(name, ...args)
-  return popups({ ...window, call }, { raise: (field) => typeInto(hand, field), tried: hand.pressed })
+  return popups({ ...window, call }, { raise: (field) => typeInto(hand, field), tried: hand.pressed, hasKeys: false })
 }
 
 const MOST_WINDOWS = 6

@@ -19,6 +19,8 @@ export interface Frame {
   top: number
   /** Where the keyboard begins, with the strip over its keys. */
   keyboard: number
+  /** The areas of the system over the page. */
+  areas: HeldScreen['areas']
 }
 
 export interface HeldWindow extends Hands {
@@ -220,21 +222,28 @@ export function heldWindow({
     if (!isOpen) throw new Error('клавиатура не открылась')
     await still()
     const keyboard = await pixels.paintedDownTo(await driver.screenshot(), RULER_COLOR, top + 32, screen.width)
-    frames.set(`${mode} ${orientation}`, { screen, left, top, keyboard })
     await call('leave')
     await until(async () => !(await isTyping()), 4_000)
-    await still()
+    /* Read last: the areas come after the turn. */
+    const { areas } = await still()
+    frames.set(`${mode} ${orientation}`, { screen, left, top, keyboard, areas })
   }
 
   let icon: string | undefined
   async function launch(): Promise<void> {
     const before = bridge.page()?.id
-    if (mode === 'Safari') await openAddress(`${origin}${RULER}`)
-    else {
+    if (mode === 'Safari') {
+      await openAddress(`${origin}${RULER}`)
+      return fresh(before, false, 40)
+    }
+    const open = async (): Promise<void> => {
+      await driver.stop(WEB_APP)
       await driver.home()
       await driver.openIcon(icon!)
+      await fresh(before, true, 15)
     }
-    await fresh(before, mode === 'приложение', 40)
+    /* On a Mac that is busy an app may stay white for good; closed and opened again, it is well. */
+    await open().catch(open).catch(open)
   }
 
   const window = {
@@ -286,6 +295,9 @@ export function heldWindow({
       await driver.turn(to)
       orientation = to
       await until(async () => (await held()).width !== width, 5_000)
+      /* The areas of the notch may come after everything else has come to rest. */
+      const areas = JSON.stringify(frames.get(`${mode} ${to}`)?.areas)
+      if (areas !== undefined) await until(async () => JSON.stringify((await held()).areas) === areas, 1_500)
       await still()
     },
     async open(path: string) {
@@ -337,10 +349,7 @@ export function heldWindow({
           .catch(() => load(RULER).then(measureFrame))
       }
       /* An app that has been turned, or has had a keyboard, is another one for iOS until it is opened anew. */
-      if (where === 'приложение') {
-        await driver.stop(WEB_APP)
-        await launch()
-      }
+      if (where === 'приложение') await launch()
     },
   }
   return window satisfies HeldWindow & { start: unknown }
