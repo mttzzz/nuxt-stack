@@ -79,8 +79,12 @@ const COPY = 'invisible h-0 py-0 pe-2.5 overflow-hidden whitespace-nowrap before
 const look = computed(() => ({
   ...ui,
   root: ['max-w-full shrink-[100] flex-col justify-center', ui?.['root']],
-  /* `UInput` keeps the room of a slot whether it holds something or not. WebKit and Chromium have a cross of their own. */
-  base: ['text-ellipsis placeholder-shown:pe-2.5 [&::-webkit-search-cancel-button]:hidden', ui?.['base']],
+  /* `UInput` keeps the room of a slot whether it holds something or not. WebKit and Chromium have a cross of their own. The margin takes back what
+     the cross adds to the padding: without a width of its own the field would grow with the first letter and push its neighbours. */
+  base: [
+    'self-start pe-7 -me-4.5 text-ellipsis placeholder-shown:me-0 placeholder-shown:pe-2.5 [&::-webkit-search-cancel-button]:hidden',
+    ui?.['base'],
+  ],
   trailing: ['pe-1', ui?.['trailing']],
 }))
 </script>
