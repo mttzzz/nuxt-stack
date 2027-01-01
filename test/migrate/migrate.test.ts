@@ -83,6 +83,25 @@ describe('порядок и лок', () => {
     expect(log.filter((line) => line.includes('жду'))).toEqual(['[migrate] базу уже мигрирует другой процесс, жду его'])
   })
 
+  it('a step that is first runs before the migrations, which may use what it sets up, and after every `before`', async () => {
+    const seen: string[] = []
+    const step = (name: string, options: Partial<MigrationStep> = {}): MigrationStep => ({
+      name,
+      before: async () => void seen.push(`${name}: before`),
+      run: async () => void seen.push(`${name}: ${String(await notesExist())}`),
+      ...options,
+    })
+    await run({ steps: [step('last', { isLast: true }), step('usual'), step('first', { isFirst: true })] })
+    expect(seen).toEqual([
+      'last: before',
+      'usual: before',
+      'first: before',
+      'first: false',
+      'usual: true',
+      'last: true',
+    ])
+  })
+
   it('отказ шага до миграций не меняет в базе ничего', async () => {
     const steps: MigrationStep[] = [
       { name: 'проба', before: () => Promise.reject(new Error('адрес не подходит')), run: async () => {} },

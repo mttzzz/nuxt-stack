@@ -601,7 +601,8 @@ await migrate({ steps: [pgBossSchema({ name: 'my-app' })] })
 ```
 
 Under one lock: drizzle migrations, then the steps. The step installs the pg-boss schema from scratch or upgrades it to the version of the installed package. A database with a
-newer schema (the image was rolled back) is left untouched.
+newer schema (the image was rolled back) is left untouched. A step marked first, `{ ...voiceSchema(), isFirst: true }`, goes before the drizzle migrations: for a migration that
+moves old rows into the tables of the step.
 
 **A migration does not stand in line for a table.** A statement that wants a table for itself waits behind whoever reads it, and everybody after waits behind the statement. So
 the transactions of the migrations (drizzle's, and those of the steps that change a table in use) give a lock up after 1.5 s (`lockTimeoutMs`: above `deadlock_timeout`, only after

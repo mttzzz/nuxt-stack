@@ -18,9 +18,11 @@ export interface MigrationStep {
   name: string
   /** Before migrations: an exception stops the rollout before any table has changed. */
   before?: (url: string, log: Log) => Promise<void>
+  /** `run` goes before the drizzle migrations: they move rows into what it sets up. `{ ...voiceSchema(), isFirst: true }`. */
+  isFirst?: boolean
   /** Runs after every other step, wherever it stands in the list. */
   isLast?: boolean
-  /** After migrations. The client is a single connection; the step opens transactions itself, with `patiently` those that want a table
+  /** After migrations, or before them with `isFirst`. The client is a single connection; the step opens transactions itself, with `patiently` those that want a table
    *  in use. */
   run: (client: postgres.Sql, log: Log) => Promise<void>
 }
@@ -62,8 +64,8 @@ async function applyPatiently(client: postgres.Sql, migrationsFolder: string): P
   })
 }
 
-/** Brings the database to the state of the code under one lock: the steps' `before`, drizzle migrations, the steps' `run`;
- *  then `after`.
+/** Brings the database to the state of the code under one lock: the steps' `before`, the `run` of those that are first, drizzle migrations, the
+ *  `run` of the others; then `after`.
  *
  *  The lock is needed because the drizzle migrator does not take its own: the Job of a failed rollout, its pod still
  *  alive, and the Job of the next one would apply the same SQL twice. */
@@ -103,10 +105,12 @@ export async function migrate({
 
       /* `fromAsync` starts the next step when the previous one has finished. */
       await Array.fromAsync(steps, (step) => step.before?.(url, logOf(step)))
+      const run = (chosen: readonly MigrationStep[]) => Array.fromAsync(chosen, (step) => step.run(client, logOf(step)))
+      await run(steps.filter(({ isFirst }) => isFirst))
       await applyPatiently(client, drizzleFolder)
       log('миграции drizzle применены')
-      const ordered = steps.toSorted((one, other) => Number(one.isLast ?? false) - Number(other.isLast ?? false))
-      await Array.fromAsync(ordered, (step) => step.run(client, logOf(step)))
+      const others = steps.filter(({ isFirst }) => !isFirst)
+      await run(others.toSorted((one, other) => Number(one.isLast ?? false) - Number(other.isLast ?? false)))
     })
     await after?.(client, log)
   } finally {
