@@ -95,11 +95,13 @@ export async function drag({ window }: Hand): Promise<Finding[] | undefined> {
   const grip = await window.call('grip')
   /* A window left open would be dragged in its place. */
   if (grip === undefined || (await window.call('popups')).length > 0) return undefined
+  /* A sheet over the page may begin under its header. */
+  const usual = await window.call('moved')
   const { left, top } = window.frame()
   const from = { x: left + grip.x, y: top + grip.y }
   const moved = await window.driver.hold(from, { x: from.x, y: from.y + 180 }, async () => {
     let most = 0
-    await until(async () => (most = Math.max(most, await window.call('moved'))) > 200, 1_300)
+    await until(async () => (most = Math.max(most, Math.abs((await window.call('moved')) - usual))) > 200, 1_300)
     return most
   })
   await window.still()
