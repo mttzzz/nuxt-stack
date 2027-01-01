@@ -43,6 +43,7 @@
     "./tables/date-presets": "./src/tables/date-presets.ts",
     "./tables/filter-bar": "./src/tables/filter-bar.vue",
     "./tables/sortable-header": "./src/tables/sortable-header.ts",
+    "./search-field": "./src/search-field/search-field.vue",
     "./sidebar/menu": "./src/sidebar/menu.vue",
     "./sidebar/person": "./src/sidebar/person.vue",
     "./sidebar/theme-button": "./src/sidebar/theme-button.vue",

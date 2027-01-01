@@ -158,6 +158,22 @@ export const DEFECTS: Record<string, Defect> = {
       </div>
     </main>`,
   },
+  '/hint-cut': {
+    rule: 'подсказка обрезана',
+    html: `<main><h1>Заказы склада</h1>
+      <input aria-label="Найти заказ" placeholder="Найти заказ" style="width:120px;box-sizing:border-box;padding:4px 36px"></main>`,
+  },
+  /* The words fit as they are written, not as they are drawn. */
+  '/hint-cut-capitals': {
+    rule: 'подсказка обрезана',
+    html: `<main><h1>Заказы склада</h1>
+      <input aria-label="Найти заказ" placeholder="найти заказ" style="width:132px;box-sizing:border-box;text-transform:uppercase;font-variant-numeric:tabular-nums"></main>`,
+  },
+  '/hint-cut-spaced': {
+    rule: 'подсказка обрезана',
+    html: `<main><h1>Заказы склада</h1>
+      <input aria-label="Найти заказ" placeholder="найти заказ" style="width:132px;box-sizing:border-box;letter-spacing:2px"></main>`,
+  },
   /* The line kept free for the button is free only while the text fits. */
   '/button-over-long-text': {
     rule: 'значок на тексте',
@@ -327,6 +343,16 @@ export const CORRECT: Record<string, string> = {
   '/ok-endless': `<main><style>@keyframes run{0%,to{width:50%}0%{transform:translateX(-100%)}to{transform:translateX(200%)}}</style>
     <h1>Отправка файлов</h1><div style="overflow:hidden;width:200px"><div style="height:4px;background:#36c;animation:run 2s linear infinite"></div></div></main>`,
   '/ok-tooltip-caption': `<main><h1>Заказы</h1><button data-state="closed" data-grace-area-trigger style="width:120px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">Отправить заказ на склад</button></main>`,
+  /* A field whole in itself goes out of a wide table on purpose; one with text, a hint nobody sees and one that fits to the pixel have nothing cut. */
+  '/ok-hints': `<main><h1>Остатки склада</h1>
+    <div style="overflow-x:auto"><table style="width:1700px"><tbody><tr><td style="width:250px">Дверь белая</td>
+      <td><input aria-label="Комментарий" placeholder="Комментарий к остатку на складе" style="width:320px;box-sizing:border-box"></td></tr></tbody></table></div>
+    <input aria-label="Клиент" value="Анна Ковалёва" placeholder="Имя, телефон или адрес клиента" style="width:140px;box-sizing:border-box">
+    <style>.label::placeholder { color: transparent }</style>
+    <input class="label" aria-label="Город" placeholder="Город, улица, дом и квартира клиента" style="width:140px;box-sizing:border-box">
+    <span style="display:inline-block;position:relative"><span style="visibility:hidden;white-space:nowrap;padding:0 11px">Номер заказа</span><input
+      aria-label="Номер заказа" placeholder="Номер заказа" style="position:absolute;left:0;top:0;width:100%;box-sizing:border-box;border:1px solid #999"></span>
+  </main>`,
   /* A line of the field is kept free for the button. */
   '/ok-button-under-text': `<main>
       <h1>Заметка к заказу</h1>

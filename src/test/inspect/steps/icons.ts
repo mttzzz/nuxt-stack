@@ -12,16 +12,16 @@ const LEAVE_MS = 600
 const MAX_ICONS = 24
 
 /** One of each look. `known`: those of the menu and the header seen on earlier pages, looked at once per portal. */
-export async function hints(window: InspectWindow, known: Set<string>): Promise<Finding[]> {
+export async function icons(window: InspectWindow, known: Set<string>): Promise<Finding[]> {
   const { mouse } = window.page
   const found: Finding[] = []
   const silent = new Set<string>()
   const keyOf = (look: string): string => `подсказка ${look}`
-  const icons = (await window.call('bareIcons')).filter(({ look }) => !known.has(keyOf(look)))
-  if (icons.length === 0) return found
+  const bare = (await window.call('bareIcons')).filter(({ look }) => !known.has(keyOf(look)))
+  if (bare.length === 0) return found
   /* A page may write at a mere hover. */
   window.hold()
-  for (const { look, kind, isShell, spot } of icons.slice(0, MAX_ICONS)) {
+  for (const { look, kind, isShell, spot } of bare.slice(0, MAX_ICONS)) {
     /* The next one of the same place would be the same cause, and a silent one takes the whole wait. */
     if (silent.has(kind)) continue
     await mouse.move(0, 0)

@@ -35,13 +35,13 @@ export const lookStretched = async (window: InspectWindow): Promise<Finding[] | 
 const [NARROWEST, WIDEST, WIDTH_STEP] = [320, 1920, 40]
 
 /** Smoothly from a phone to a large screen: layout breaks between the usual widths. */
-export async function widths(window: InspectWindow): Promise<Finding[]> {
+export async function atWidths(window: InspectWindow, what: 'widths' | 'hints'): Promise<Finding[]> {
   const seen = new Map<string, { finding: Finding; from: number; to: number }>()
   for (let width = NARROWEST; width <= WIDEST; width += WIDTH_STEP) {
     await window.page.setViewportSize({ width, height: 800 })
     await delay(50)
     await window.call('finishAnimations')
-    for (const finding of await window.call('measure', 'widths')) {
+    for (const finding of await window.call('measure', what)) {
       const id = `${finding.rule} | ${finding.kind} | ${finding.where}`
       const before = seen.get(id)
       if (before) before.to = width
@@ -58,6 +58,9 @@ export async function widths(window: InspectWindow): Promise<Finding[]> {
       }))
   )
 }
+
+/** The page as it has opened. */
+export const widths = (window: InspectWindow): Promise<Finding[]> => atWidths(window, 'widths')
 
 /** A date without a time is the same in any time zone: `goAway` opens a window in another one. */
 export async function dates(

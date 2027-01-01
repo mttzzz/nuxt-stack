@@ -84,10 +84,15 @@ export const rejectedFilesGuard = definePlacesGuard('Чужие файлы', 'о
 const TAKEN_SEARCH =
   /\{[^{}]*(?<![\w$])search(?![\w$]|\s*:)[^{}]*\}\s*=\s*(?:use\w*List\w*|\w*[Ll]ist)\b|(?<![\w$])search\s*=\s*\w*[Ll]ist\.search\b/u
 
+/* The package's own field keeps what is typed to itself, and `lazy` is how it is told to. */
+const isSearchField = (project: Checkout, { name, file }: Tag): boolean =>
+  new RegExp(`\\bimport ${name} from ['"]@mttzzz/nuxt-stack/search-field['"]`, 'u').test(project.source(file).code)
+
 /* `<UInput v-model.lazy>` keeps the model old while the person types, and each re-render of the field, the answer's spinner included, writes
    it back over the typed text. A native `<input>` keeps the text. */
-function isLazyListSearch(project: Checkout, { name, file, props, lazyModels }: Tag): boolean {
-  if (!/^[A-Z]/u.test(name)) return false
+function isLazyListSearch(project: Checkout, tag: Tag): boolean {
+  const { name, file, props, lazyModels } = tag
+  if (!/^[A-Z]/u.test(name) || isSearchField(project, tag)) return false
   const isSpelled = /\blazy\s*:\s*true\b/u.test(props.get('model-modifiers') ?? '')
   return [...lazyModels, ...(isSpelled ? [props.get('v-model') ?? ''] : [])].some(
     (code) => code.endsWith('.search.value') || (code === 'search' && TAKEN_SEARCH.test(project.source(file).code)),
@@ -99,7 +104,7 @@ export const listSearchGuard = definePlacesGuard('List search', 'typed text is n
     .filter((tag) => isLazyListSearch(project, tag))
     .map(
       (tag) =>
-        `${place(tag)}: <${tag.name}> v-model.lazy on a list's search erases what is typed when the field re-renders — keep the text in a ref and write it to the list on @change (docs/tables.md)`,
+        `${place(tag)}: <${tag.name}> v-model.lazy on a list's search erases what is typed when the field re-renders — take SearchField of @mttzzz/nuxt-stack/search-field, whose v-model.lazy keeps it (docs/tables.md)`,
     ),
 )
 

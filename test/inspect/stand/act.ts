@@ -590,6 +590,17 @@ const HINTS: Record<string, Acted> = {
 }
 
 const POPUPS: Record<string, Acted> = {
+  /* The search of the whole portal: a button without `aria-haspopup`, and a hint that is whole on a computer. */
+  '/palette-hint': {
+    step: 'кнопки',
+    rule: 'подсказка обрезана',
+    html: page('Отчёты недели', '<button id="open">Поиск по порталу</button><div id="place"></div>'),
+    script: () =>
+      kit.popover(
+        `<div role="dialog" aria-label="Поиск" style="position:fixed;top:120px;left:50%;translate:-50%;width:min(600px,100vw - 32px);background:#fff">
+          <input type="search" aria-label="Поиск" placeholder="Страница, сотрудник, заказ, клиент или телефон" style="width:100%;box-sizing:border-box"></div>`,
+      ),
+  },
   '/list-leaves': {
     step: 'списки',
     rule: 'список увёл со страницы',

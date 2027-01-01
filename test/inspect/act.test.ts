@@ -60,6 +60,22 @@ describe.concurrent('поломки', () => {
   })
 })
 
+test('a hint inside a window is looked at at every width, and told with the button that opens the window', async () => {
+  const { seen } = await inspect(
+    '/palette-hint',
+    STEPS.filter(({ name }) => name === 'кнопки'),
+  )
+  expect(seen.map(({ rule, where, what }) => [rule, where, what])).toEqual([
+    [
+      'подсказка обрезана',
+      'Поиск по порталу → input «Поиск»',
+      expect.stringMatching(
+        /^видно 2\d\d из 3\d\d px: «Страница, сотрудник, заказ, клиент или телефон» \(ширина 320–(?:360|400) px\)$/u,
+      ),
+    ],
+  ])
+})
+
 /* The browser writes about the same refusal to the console. */
 test('a refused request is named once', async () => {
   const { seen } = await inspect(

@@ -4,7 +4,7 @@ import type { Finding } from './browser/api.ts'
 import type { Seen } from './findings.ts'
 import { failures, idle, version } from './steps/failures.ts'
 import { ofPage } from './steps/finding.ts'
-import { hints } from './steps/hints.ts'
+import { icons } from './steps/icons.ts'
 import { input, search } from './steps/input.ts'
 import { dates, look, lookStretched, widths } from './steps/look.ts'
 import { keyboard, popups, tabs, underKeyboard } from './steps/open.ts'
@@ -77,7 +77,7 @@ export const STEPS: readonly Step[] = [
   {
     name: 'компьютер',
     window: 'компьютер',
-    run: async (window, { pressed }) => [...(await look(window)), ...(await hints(window, pressed))],
+    run: async (window, { pressed }) => [...(await look(window)), ...(await icons(window, pressed))],
   },
   { name: 'компьютер, длинные данные', window: 'компьютер', data: 'длинно', run: lookStretched },
   { name: 'ширины', window: 'компьютер', run: widths },
