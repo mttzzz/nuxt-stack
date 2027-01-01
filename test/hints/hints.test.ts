@@ -341,6 +341,13 @@ describe.each(engines)('$name', ({ launch }) => {
     })
   })
 
+  test('a list that comes to rest under the mouse takes no hint away that is still waited for', async () => {
+    await open('/?delay=400')
+    await at('row-1').hover()
+    await at('rows').evaluate((list) => list.scrollBy(0, 6))
+    await says('Убрать строку 1')
+  })
+
   test('a press before the delay is over: no hint after it', async () => {
     await open()
     await at('plain').hover()

@@ -127,6 +127,11 @@ function onPointer(event: PointerEvent): void {
   if (event.type === 'pointerover') enter(speakerAt(event.target))
 }
 
+/* One that is still waited for stays: whoever the scroll has moved from under the mouse, the browser says so itself. */
+function onScroll({ target }: Event): void {
+  if (state.value && speaker && (target as Node).contains(speaker)) close()
+}
+
 /* Of the focus only the steps of the keyboard count: a menu that gives it back to its button is no reason to speak. */
 let isStep = false
 
@@ -167,7 +172,7 @@ onMounted(() => {
   /* Out of the window. */
   document.addEventListener('pointerout', ({ relatedTarget }) => relatedTarget ?? leave(), options)
   document.addEventListener('pointerdown', close, options)
-  document.addEventListener('scroll', ({ target }) => speaker && (target as Node).contains(speaker) && close(), options)
+  document.addEventListener('scroll', onScroll, options)
   document.addEventListener('focusin', onFocus, options)
   document.addEventListener('focusout', ({ target }) => target === speaker && leave(), options)
   document.addEventListener(OPEN, close, options)
