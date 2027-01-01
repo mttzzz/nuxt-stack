@@ -1,4 +1,5 @@
-/** The production build is running for people, not started for a check. Kubernetes sets the first variable in
+/** The production build is running for people, not started for a check: only then does the package write to anybody
+ *  (Telegram, mail to a server outside). Kubernetes sets the first variable in
  *  every pod, the others exist only where tests run: in the lane and on the test stand. Outside the cluster
  *  `SENTRY_DISABLED=0` indicates a rollout. */
 export function isDeployed(env: Readonly<Record<string, string | undefined>>): boolean {

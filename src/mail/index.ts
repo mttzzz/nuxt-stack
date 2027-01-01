@@ -1,5 +1,10 @@
 import { createTransport, type SMTPPoolOptions, type SMTPPoolSentMessageInfo, type Transporter } from 'nodemailer'
 
+import { isFields } from '../errors/fields.ts'
+import { createLogger } from '../sentry/runtime/logger.ts'
+import { isDeployed } from '../server/deployed.ts'
+import { isInside } from './inside.ts'
+
 export interface Email {
   from: string
   to: string | string[]
@@ -13,9 +18,26 @@ export interface Email {
 }
 
 export interface Mailer {
-  /** Hands the email to the server and returns its Message-ID. Throws if the connection, login or the email itself is rejected. */
+  /** Hands the email to the server and returns its Message-ID. Throws if the connection, login or the email itself is rejected,
+   *  and, before any connection, in a process that is not deployed whose server is outside. */
   send: (email: Email) => Promise<{ messageId: string }>
   close: () => void
+}
+
+let isTold = false
+
+/* Development and a stand hand their mail to a catcher beside them; a name from outside there is a real server with real addressees. */
+function open(options: SMTPPoolOptions): Transporter<SMTPPoolSentMessageInfo, SMTPPoolOptions> {
+  const transport = createTransport({ ...options, pool: true, maxConnections: 3 })
+  if (isDeployed(process.env)) return transport
+  /* Of the transport, not of `options`: there `url` and `service` have been read too. */
+  const { transporter } = transport
+  const read = 'options' in transporter && isFields(transporter.options) && (transporter.options.host ?? 'localhost')
+  const host = typeof read === 'string' ? read : ''
+  if (isInside(host)) return transport
+  if (!isTold) createLogger('mail').info(`сервер не развёрнут (isDeployed): писем через ${host} не отправляем`)
+  isTold = true
+  throw new Error(`письмо не отправлено: сервер не развёрнут (isDeployed), а ${host} — настоящая почта`)
 }
 
 /** Mail over a single connection pool. Settings are read by the first send, not by the call:
@@ -24,7 +46,7 @@ export function createMailer(transportOptions: () => SMTPPoolOptions): Mailer {
   let transport: Transporter<SMTPPoolSentMessageInfo, SMTPPoolOptions> | undefined
   return {
     async send(email) {
-      transport ??= createTransport({ ...transportOptions(), pool: true, maxConnections: 3 })
+      transport ??= open(transportOptions())
       const { messageId } = await transport.sendMail(email)
       return { messageId }
     },
