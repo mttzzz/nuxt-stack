@@ -122,8 +122,10 @@ function placeOf(field: Element): 'page' | 'window' | 'navbar' {
 export default defineNuxtPlugin(() => {
   const isPhone = navigator.userAgent.includes('iPhone')
   const scale = isPhone ? keepScale() : undefined
-  /* The condition is in the script: in styles, `display-mode` does not match in the icon app. */
-  const isInstalled = matchMedia('(display-mode: standalone)').matches
+  /* The condition is in the script: in styles, `display-mode` does not match in the icon app. An app of a site without a manifest says
+     `browser` there, and only iOS's own property tells of it. */
+  const isInstalled =
+    matchMedia('(display-mode: standalone)').matches || ('standalone' in navigator && navigator.standalone === true)
   if (isInstalled) addStatusStrip()
   const root = document.documentElement
   /* A finger on the header drags the whole page, shell and all. In a tab the same gesture reloads it, so only here.

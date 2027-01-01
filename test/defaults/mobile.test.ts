@@ -56,7 +56,11 @@ describe.each(engines)('$name', ({ launch }) => {
   afterAll(() => browser.close())
   afterEach(() => page.context().close())
 
-  async function open(path: string, options: BrowserContextOptions = {}, isInstalled = false): Promise<void> {
+  async function open(
+    path: string,
+    options: BrowserContextOptions = {},
+    isInstalled: boolean | 'no manifest' = false,
+  ): Promise<void> {
     const context = await browser.newContext({ viewport: PHONE, hasTouch: true, reducedMotion: 'reduce', ...options })
     page = await context.newPage()
     await page.addInitScript(
@@ -88,7 +92,9 @@ describe.each(engines)('$name', ({ launch }) => {
         const viewport = new Fake()
         Object.defineProperty(globalThis, 'visualViewport', { value: viewport, configurable: true })
         const real = globalThis.matchMedia.bind(globalThis)
-        globalThis.matchMedia = (query) => real(installed && query === '(display-mode: standalone)' ? 'all' : query)
+        globalThis.matchMedia = (query) =>
+          real(installed === true && query === '(display-mode: standalone)' ? 'all' : query)
+        if (installed === 'no manifest') Object.defineProperty(navigator, 'standalone', { value: true })
       },
       { installed: isInstalled, size: options.screen },
     )
@@ -844,9 +850,10 @@ describe.each(engines)('$name', ({ launch }) => {
   test.each([
     ['an installed iPhone', IPHONE, true, 'none'],
     ['an installed iPad', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15', true, 'none'],
+    ['an installed iPhone, the site has no manifest', IPHONE, 'no manifest', 'none'],
     ['a tab, where it reloads the page', IPHONE, false, 'auto'],
     ['an installed Android', 'Mozilla/5.0 (Linux; Android 17)', true, 'auto'],
-  ])('a finger on the header does not drag the page: %s', async (_name, userAgent, isInstalled, expected) => {
+  ] as const)('a finger on the header does not drag the page: %s', async (_name, userAgent, isInstalled, expected) => {
     await open('/shell', { userAgent, screen: { width: PHONE.width, height: 891 } }, isInstalled)
     await header().waitFor()
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY)).toBe(expected)

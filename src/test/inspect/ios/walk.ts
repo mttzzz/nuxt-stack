@@ -92,7 +92,7 @@ export interface HeldWalkOptions {
 /** On the Mac, for WebDriverAgent. */
 const DRIVER_PORT = 47_100
 const STEP_MS = 90_000
-const START_MS = 120_000
+const START_MS = 180_000
 
 const GUEST: Visitor = { cookies: [], storage: [] }
 

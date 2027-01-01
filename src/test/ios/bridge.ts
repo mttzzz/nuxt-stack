@@ -122,7 +122,10 @@ const script = (code: string): string => `<script>${code.replaceAll('</script', 
 const APP_TAGS =
   /<link[^>]+rel="?(?:manifest|apple-touch-icon)\b[^>]*>|<meta[^>]+name="?(?:apple-mobile|mobile-web-app|application-name)[^>]*>|<title>[^<]*<\/title>/gu
 
-const rulerPage = (head: string): string => `<!doctype html><html><head>${head}
+/* An app is found on the Home Screen by its name, and a portal without a manifest and a title would have none. */
+const rulerPage = (
+  head: string,
+): string => `<!doctype html><html><head>${head}${/<title>[^<]/u.test(head) ? '' : '<title>Inspect</title>'}
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <style>html,body{margin:0;height:100%;overflow:hidden;background:${RULER_COLOR}}
 input{position:fixed;top:12px;left:25%;width:50%;height:40px;border:0;outline:0;border-radius:0;appearance:none;font-size:16px;background:${RULER_COLOR};color:${RULER_COLOR};caret-color:transparent}</style>
