@@ -1,6 +1,6 @@
 {
   "name": "@mttzzz/nuxt-stack",
-  "version": "3.37.1",
+  "version": "3.39.0",
   "description": "Общий стек проектов на Nuxt 4, Nitro 3 и Bun: Sentry, защита вкладок от выкатки, сервер и его выключение, задачи pg-boss, миграции, хранилище S3, тестовый стек и гарды",
   "license": "MIT",
   "repository": "github:mttzzz/nuxt-stack",
@@ -43,6 +43,7 @@
     "./tables/date-presets": "./src/tables/date-presets.ts",
     "./tables/filter-bar": "./src/tables/filter-bar.vue",
     "./tables/sortable-header": "./src/tables/sortable-header.ts",
+    "./search-field": "./src/search-field/search-field.vue",
     "./sidebar/menu": "./src/sidebar/menu.vue",
     "./sidebar/person": "./src/sidebar/person.vue",
     "./sidebar/theme-button": "./src/sidebar/theme-button.vue",
@@ -92,6 +93,7 @@
     "./logger/client": "./src/sentry/runtime/client-logger.ts",
     "./sentry/task": "./src/sentry/runtime/define-sentry-task.ts",
     "./server/shutdown": "./src/server/shutdown.ts",
+    "./server/deployed": "./src/server/deployed.ts",
     "./server/readiness": "./src/server/readiness.ts",
     "./server/requests": "./src/server/requests.ts",
     "./server/process-errors": "./src/server/process-errors.ts",

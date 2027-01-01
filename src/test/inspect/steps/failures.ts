@@ -33,6 +33,22 @@ interface Minute {
   lines: string[]
 }
 
+/* Words may be brought by CSS alone, as on a loading screen, and the fake clock does not move animations: each goes as far as the clock went,
+   its delay included. */
+async function moveAnimations({ page }: InspectWindow, ms: number): Promise<void> {
+  const move = page.evaluate((passed) => {
+    for (const animation of document.getAnimations()) {
+      /* A scroll-linked one is moved by scrolling, not by time. */
+      if (animation.timeline !== document.timeline || animation.playState !== 'running') continue
+      animation.currentTime = Number(animation.currentTime) + passed * animation.playbackRate
+    }
+  }, ms)
+  /* The page has gone elsewhere meanwhile: the next one starts its own. */
+  await move.catch((error: unknown) => {
+    if (!String(error).includes('Execution context was destroyed')) throw error
+  })
+}
+
 /** A minute with the page; `usual` is the lines it has anyway. */
 async function minute(window: InspectWindow, usual: ReadonlySet<string>): Promise<Minute> {
   const said = new Set<string>()
@@ -46,6 +62,7 @@ async function minute(window: InspectWindow, usual: ReadonlySet<string>): Promis
   const isHanging = window.faults.reads?.how === 'hang'
   for (let tick = 0; tick < MINUTE.ticks; tick += 1) {
     await window.skip(MINUTE.tickMs)
+    await moveAnimations(window, MINUTE.tickMs)
     await delay(REACT_MS)
     /* The page clock is fake, but the network is real: on a busy machine a response takes longer. */
     if (!isHanging) await until(window.isQuiet, 1_000)
@@ -191,6 +208,9 @@ export async function version(window: InspectWindow): Promise<Finding[] | undefi
     await until(window.isQuiet, 1_000)
   }
   if (!(await isTold())) return undefined
+  /* The notice steps aside for what the page has at its bottom. */
+  await window.skip(1_000)
+  await until(window.isQuiet, 1_000)
   await window.call('finishAnimations')
   const found = (await window.call('measure', 'layout'))
     .filter((finding) => ['накрыто', 'закреплённое закрыло'].includes(finding.rule) && !covered.has(idOf(finding)))

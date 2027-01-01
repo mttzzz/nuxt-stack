@@ -10,7 +10,7 @@ is rolled out with a Helm chart. Each part came out of a real failure; the reaso
 ## Installation
 
 ```sh
-bun add github:mttzzz/nuxt-stack#v3.37.1
+bun add github:mttzzz/nuxt-stack#v3.39.0
 ```
 
 The package is TypeScript sources without a build: the project itself compiles them. It needs Bun ≥ 1.5, Nuxt ≥ 4.7.1 and `nitro` 3 in `dependencies`.
@@ -30,6 +30,7 @@ The rest are only for what you connect:
 | `/tables/data-table`                                                                                         | `@nuxt/ui`                                |
 | `/tables/filter-bar`                                                                                         | `@nuxt/ui`, `@internationalized/date`     |
 | `/tables/sortable-header`                                                                                    | `@nuxt/ui`                                |
+| `/search-field`                                                                                              | `@nuxt/ui`                                |
 | `/sidebar/menu`, `/sidebar/top`, `/sidebar/person`, `/sidebar/theme-button`                                  | `@nuxt/ui`                                |
 | `/avatars/person`, `/avatars/edit`                                                                           | `@nuxt/ui`                                |
 | `/profile/board`                                                                                             | `@nuxt/ui`                                |
@@ -73,7 +74,7 @@ export default defineNuxtConfig({
 | `stack.requiredEnv`    | [what the server will not start without](docs/boot-check.md): not checked by default                       | —        |
 | `stack.headers`        | [security headers](docs/defaults.md); an app inside a frame needs `frameAncestors`                         | `false`  |
 | `stack.search`         | [whether search engines see the site](docs/defaults.md#search-engines--stacksearch): an answer is required | `true`   |
-| `stack.version`        | [polling for a new build](docs/version.md)                                                                 | `false`  |
+| `stack.version`        | [polling for a new build and the notice of it](docs/version.md)                                            | `false`  |
 | `stack.unknownApi`     | [404 for an unknown `/api/**`](docs/version.md)                                                            | `false`  |
 | `stack.mobile`         | [Nuxt UI shell and modals above the phone keyboard](docs/interface.md#phone-and-tablet)                    | `false`  |
 | `stack.keepFetchRetry` | [`$fetch` without retries](docs/errors.md)                                                                 | `true`   |
@@ -117,6 +118,7 @@ With `client: false` there is neither the Sentry script in `<head>` nor `/api/se
 | `/sessions`                                                                 | [device list, revocation, end of sessions](docs/sessions.md)                                                                                                                                                                             |
 | `/lists`                                                                    | [infinite lists, filters and selects on the server](docs/lists.md)                                                                                                                                                                       |
 | `/tables`, `/tables/data-table`                                             | [list table, filter panel; rows, address and filters separately](docs/tables.md)                                                                                                                                                         |
+| `/search-field`                                                             | [a search field that is never narrower than its hint](docs/interface.md#the-search-field)                                                                                                                                                |
 | `/sidebar/menu`, `/sidebar/top`, `/sidebar/person`, `/sidebar/theme-button` | [a sidebar: its menu, its top with the logo, theme and collapse, the person at the bottom; the one theme switch](docs/interface.md#the-top-of-the-sidebar-and-the-theme)                                                                 |
 | `/money`, `/money/byn.css`                                                  | [amount in Belarusian rubles and the ruble currency symbol](docs/money.md)                                                                                                                                                               |
 | `/live`, `/live/redis`                                                      | [live connection, bridge between pods](docs/live.md)                                                                                                                                                                                     |
@@ -214,7 +216,9 @@ a map is found by its debug id. The address is the public one the store knows it
 
 A chunk went missing after a rollout or did not arrive from the CDN:
 
-- before the app starts: one automatic retry, during which assets come from the app's own address, not from the CDN; if that did not help, a screen with a button;
+- before the app starts: one automatic retry, during which assets come from the app's own address, not from the CDN; if that did not help, a screen with a button. The screen also loads the
+  page again by itself when the network is back or the tab is on the screen again: no more than once in 15 seconds, and only if the server answers (`?sdg-retry=back` in the log of requests).
+  It is not reported a second time;
 - in a running app: the tab reloads only if the chunk really no longer exists, and no more than three times in five minutes;
 - the user clicked and the page code did not arrive: the tab opens the page with a full load. If there is no network or the server does not respond, the tab and everything typed stay in place,
   and on Nuxt UI «Страница не открылась» pops up with a «Повторить» button. Without Nuxt UI, tell the user yourself: the window event `app:page-unreachable`, retry with
@@ -224,8 +228,8 @@ A chunk went missing after a rollout or did not arrive from the CDN:
 - the app did not come up within 45 seconds: a report to Sentry; waiting for the session (`waitForSession`) does not count toward this limit.
 
 Until the app is mounted, a loading screen is shown instead of a blank page: the background immediately, dots after 0.6 s, after 8 s the text «Загрузка идёт дольше
-обычного» with a reload link. It is visible as soon as the app's CSS has arrived. Your own screen takes precedence: `app/spa-loading-template.html` in the project
-or in a layer, or `spaLoadingTemplate` in `nuxt.config.ts`; `spaLoadingTemplate: false` leaves the page blank. With a strict `style-src` in CSP
+обычного» with a reload link. It is visible as soon as the app's CSS has arrived, or after two seconds without it; the app itself still waits for its CSS. Your own screen takes precedence: `app/spa-loading-template.html` in the project
+or in a layer, or `spaLoadingTemplate` in `nuxt.config.ts`; it is not shown before the CSS has arrived. `spaLoadingTemplate: false` leaves the page blank. With a strict `style-src` in CSP
 the screen needs `'unsafe-inline'` or your own template: without styles the text about slow loading is visible immediately.
 
 Add `<canvas aria-hidden="true" style="position:absolute;top:0;left:0;pointer-events:none"></canvas>` to your own template: without it Safari will not
@@ -502,7 +506,10 @@ import { createRedisClient } from '@mttzzz/nuxt-stack/redis'
   longer (`BLPOP`, `XREAD BLOCK`), set your own `socketTimeout` and `commandTimeout`. `closeRedisClients` closes them all.
 - `retryOnFreshConnection` retries a request exactly once when the server closed a keep-alive connection without responding. Whether it received the request cannot be
   seen, so the request must tolerate a repeat.
-- `createMailer(() => gatewayTransport(…))` or `smtpTransport(…)`: the first send reads the settings.
+- `createMailer(() => gatewayTransport(…))` or `smtpTransport(…)`: the first send reads the settings. A server that is not deployed
+  ([the sign](docs/telegram.md#only-a-deployed-server-writes)) sends only to a mail server beside it, such as the mail catcher of a lane:
+  loopback, a private address, a name of one word (`mailpit`) or one ending in `.svc`, `.local`, `.internal`, `.localhost`, `.test`, `.invalid`.
+  With any other host `send` throws before it connects.
 - `portal({ open })` is a Better Auth plugin: from outside only sign-in and the named endpoints respond, and the client address is taken from the part of
   `X-Forwarded-For` that the gateway writes, not the client ([docs/sign-in.md](docs/sign-in.md#what-responds-to-the-outside--portal)).
 

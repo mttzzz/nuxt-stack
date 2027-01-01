@@ -18,6 +18,7 @@ A custom element also means keyboard, focus, screen reader, dark theme and phone
 | a field with «+» and «−», `<input type="number">`         | `UInputNumber`                                                                                                   |
 | `<input type="date">`, a custom calendar                  | `UInputDate`, `UCalendar`                                                                                        |
 | `<input type="range">`, `role="slider"`                   | `USlider`                                                                                                        |
+| a field of a search, with its magnifier and cross         | [`/search-field`](#the-search-field)                                                                             |
 | tags in a field                                           | `UInputTags`                                                                                                     |
 | a hidden `<input type="file">` and a file drop area       | `UFileUpload`: for your own button — the slot with `open()`, for the drop area, use the component's built-in one |
 | `<details>`, «Показать ещё»                               | `UCollapsible`, `UAccordion`                                                                                     |
@@ -149,6 +150,58 @@ async function returnToSelf() {
 - **The footer has the padding of the body above it**, or the picture stands beside the line of the icons: of itself both have the same. Where you gave the body `p-2`, give the footer `p-2` too.
 - The page `to` leads to is marked as an entry of the menu is, for a screen reader too.
 
+## The search field
+
+`UInput` with a magnifier and a cross, for a list, a page or a window. Its hint is never cut by the cross or by the neighbours.
+
+```vue
+<script setup lang="ts">
+import SearchField from '@mttzzz/nuxt-stack/search-field'
+</script>
+
+<template>
+  <SearchField
+    v-model="search"
+    placeholder="Имя или телефон"
+    :loading="isReading"
+    class="w-80"
+  />
+</template>
+```
+
+- **`placeholder` is the hint and the name for a screen reader:** say what can be searched for. Without one it is «Поиск». Another name goes into `aria-label`.
+- **The cross** is there only with text and takes no room before that. It clears the field and sends at once; a finger gets 40 px around it.
+- **Escape** clears too, and only the next press closes the window around the field.
+- **`/`** brings the focus here, by the place of the key, so in a Russian layout too. Not while something is typed elsewhere, and not from under an open window.
+  `:slash="false"` switches it off: for a second field of a page, or where the portal has given the key to something else.
+- **`v-model.lazy`** sends on Enter or on leaving the field. Until then the text stays in the field whatever is drawn anew around it, so a list's search needs no copy
+  of your own. Without `lazy` every letter is sent: put the delay on the request (`refDebounced`), not on the field.
+- **`autofocus`** works where there are keys; on a finger's screen it would raise the keyboard over the list. `loading` turns the magnifier into a spinner,
+  only while something is searched for.
+- The rest is `UInput`: `size`, `variant`, `:ui`, `maxlength`, `@keydown`, and `inputRef` of a template ref. It is `type="search"`: a test finds it by
+  `getByRole('searchbox', { name: 'Имя или телефон' })`.
+
+**A `UInput` or `UInputMenu` of your own** keeps the room of `#trailing`, 36 of its pixels and more, whether the slot shows anything or not. Where the slot is empty until something is
+typed, or hidden (`trailing: 'hidden'`), give the room back while the hint is seen: `:ui="{ base: 'placeholder-shown:pe-2.5' }"`. Not where the slot always shows something (a unit, an
+eye, an arrow), or the hint goes under it.
+
+### A full row
+
+A toolbar with more than it has room for takes it from somebody. Decide from whom, or the browser takes it from everybody at once, and words are cut that had room a moment ago.
+
+1. **The search gives way first,** down to its hint and no further: `SearchField` does so by itself, whatever `w-*` you gave it. That width is where it starts. A width of your own
+   smaller than the hint stays as you wrote it, and a `min-w-0` takes the limit off.
+2. **Then a label with two parts loses the second:** «5 января · сегодня» becomes «5 января». A container query does it without a script: `@container` and a least width
+   on the button, `@max-[13rem]:hidden` on the second part.
+3. **Buttons and switches do not shrink** (`shrink-0`): a word cut in a button is worse than a button in the next row.
+4. **What still does not fit goes to the next row** (`flex-wrap`) or into a menu. In a row that wraps nothing shrinks before it has wrapped: give the search `flex-1`
+   there.
+
+- A group inside the row has to be allowed to shrink too, or the search in it keeps its full width: `:ui="{ left: 'min-w-0' }"` of a `UDashboardToolbar`.
+- **On a phone a hint has about 300 px, 35 letters, in a row of its own.** A longer one ends with dots. Say less there: the hint tells what to type, and a list of everything
+  that can be found belongs into the empty list under the field. `UDashboardSearch` takes it from `placeholder`.
+- `nuxt-stack inspect` names every hint that is cut: [«подсказка обрезана»](inspect.md#what-it-sees).
+
 ## Pitfalls
 
 - `UTable`: `table-fixed` does not hold widths under a grouped header, set them on the leaf columns. The cells of pinned columns
@@ -156,8 +209,8 @@ async function returnToSelf() {
   `meta.class` of the column. `virtualize` is read once, on creation.
 - The package has already neutralized the mouse wheel over a number field: `disableWheelChange` and your own handlers are not needed.
 - `UInput` does not notice a `#trailing` slot that appears later (`<template v-if="query" #trailing>`): it leaves no room for it, and the typed words
-  run under the cross. Draw it always and give the cross `:class="{ invisible: !query }"`. A `v-if` inside the slot will not do either: an empty
-  slot shows the field's `icon` a second time.
+  run under the cross. For a search take [`SearchField`](#the-search-field). In another field keep the slot there always, with a `v-if` on what is inside it and
+  `leading-icon` in place of `icon`, which an empty slot would show a second time; `placeholder-shown:pe-2.5` gives its room back to the hint.
 - The package makes `UTooltip` a narrow column. The text must be a phrase, not a paragraph: a long explanation belongs in `UPopover`, which also opens on tap.
   On a phone the tooltip does not appear at all, so show important things on the page.
 - `UToggleGroup`: a second click on the selected item clears the selection, and `required` does not change that. Where something is always selected, use
@@ -342,11 +395,17 @@ your own that fakes `visualViewport` needs `hasTouch: true` and a quiet network 
 - Your own `compoundVariants` in the `modal`, `slideover` and `toaster` theme come before the default ones. Change position and height in `:ui` in place.
 - **If the project handles the insets itself** (an app inside a messenger, its own shell), set `stack: { mobile: false }`.
 - **An installed app on iPhone and iPad stands still:** a finger on the header no longer drags the page (`overscroll-behavior: none` on `html`, only there). iOS sometimes brings such
-  an app back from the background without its status bar: the page is as tall as the screen, scrolls, and is blurred under the clock. The package notices it and gives up
+  an app back from the background without its status bar, or starts it so: the page is as tall as the screen, scrolls, and is blurred under the clock. The package notices it and gives up
   `viewport-fit=cover` until the next start; `--safe-bottom` keeps its value, so take the insets from the variables, never from `env()`. A start is no loss: every
-  app takes the whole screen without insets until the bar comes. How often it happens stands in the log of requests, two lines each time:
-  `/robots.txt?ios-status-bar=<lost|start>_<ms since the start>_<screen>_<document>_<window>_<visible>_<top>_<right>_<bottom>_<left>_<looked after, ms>_<window then>`;
-  `start`: the bar had not come for five seconds.
+  app takes the whole screen without insets until the bar comes.
+- **Where that does not bring the bar back, the page makes the room itself**, half a second later, or 1.5 seconds after a start. `--view-top` is the height of the bar then,
+  `--view-h` the rest of the window, `--safe-bottom` the inset the phone does not tell of; `body` gets a padding at its top for a page without `UDashboardGroup`.
+  It is given back as soon as the bar comes, and on its side. The numbers are those of an earlier start that was in order (`nuxt-stack:status-bars` in `localStorage`), and the usual ones until there was one: 47 and 34, 20 and 0 with a button.
+  What you pin to the top yourself stands on `--view-top`, not on `0`; a page as tall as the window (`100svh`) takes `var(--status-room, 0px)` off, or it scrolls by that. The classes `h-*` and `min-h-*` with `svh`, `dvh` and `screen` do so by themselves.
+- **How often it happens** stands in the log of requests, two lines each time:
+  `/robots.txt?ios-status-bar=<lost|start>_<ms since the start>_<screen>_<document>_<window>_<visible>_<top>_<right>_<bottom>_<left>_<looked after, ms>_<window then>_<room the page made then, px>`;
+  `start`: the bar had not come for five seconds. A start in order leaves one line until the app is closed, `ok_<ms until the bar was there>_<bar>_<bottom inset>`, with `_seen` at the end
+  if it was there before the page looked. The looks of the other two are after 1000 and 5000 ms; a person who leaves sooner sends the last one then, with its own time.
 - The status bar of the Home Screen app follows the theme. A known leftover: on an iPad where someone typed before the theme change, it keeps the previous color until restart.
 - Headless Chromium can show the system zones too: `Emulation.setSafeAreaInsetsOverride({ insets: { left, right, bottom } })` over CDP. Only real WebKit
   shows the keyboard.

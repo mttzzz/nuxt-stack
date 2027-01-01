@@ -1,6 +1,7 @@
 import { isConnectionClosed, isNotConnected, retryOnFreshConnection } from '../net/index.ts'
 import { createLogger } from '../sentry/runtime/logger.ts'
 import { clipHtml, escapeHtml } from './html.ts'
+import { mayWrite } from './reach.ts'
 
 /* SENDING TO TELEGRAM. The token is in the request address, and Bun puts the address into the `path`
    field of its errors: they don't get out, `BotApiError` without the address is thrown instead.
@@ -15,7 +16,8 @@ export interface BotApiFailure {
   description?: string | undefined
   /** Seconds from `parameters.retry_after` on 429. */
   retryAfter?: number | undefined
-  /** Network error code (`ECONNRESET`, `ECONNREFUSED`): `isConnectionClosed` from `/net` recognizes a dropped connection by it. */
+  /** Network error code (`ECONNRESET`, `ECONNREFUSED`): `isConnectionClosed` from `/net` recognizes a dropped connection by it.
+   *  `NOT_DEPLOYED`: nothing was asked of Telegram. */
   code?: string | undefined
 }
 
@@ -45,8 +47,12 @@ interface BotApiAnswer {
   parameters?: { retry_after?: number }
 }
 
+/* `getUpdates` is none: it takes the updates away from the server that serves the bot. Telegram reads the names in any case. */
+const READS = /^get(?!updates$)[a-z]+$/iu
+
 /**
- * POST of a Bot API method: returns `result`, throws `BotApiError` on any failure. `budgetMs` is a single
+ * POST of a Bot API method: returns `result`, throws `BotApiError` on any failure. A process that is not deployed only
+ * reads (`get…`): anything else is refused with `code: 'NOT_DEPLOYED'` before a request. `budgetMs` is a single
  * deadline for both attempts and for reading the response. There is one retry, on a new connection,
  * and only if the connection failed before the response; after the deadline there is no retry —
  * the message may have been sent.
@@ -57,6 +63,11 @@ export async function callBotApi(
   body: Record<string, unknown>,
   { budgetMs }: { budgetMs: number },
 ): Promise<unknown> {
+  if (!READS.test(method) && !mayWrite()) {
+    throw new BotApiError(`Telegram ${method}: не отправлено, сервер не развёрнут (isDeployed)`, {
+      code: 'NOT_DEPLOYED',
+    })
+  }
   const hide = (text: string): string => (token === '' ? text : text.replaceAll(token, '<token>'))
   const signal = AbortSignal.timeout(budgetMs)
   const json = JSON.stringify(body)
@@ -135,6 +146,7 @@ export function createTelegram(
           skipLogged = true
           return { status: 'skipped' }
         }
+        if (!mayWrite()) return { status: 'skipped' }
         await callBotApi(
           token,
           'sendMessage',

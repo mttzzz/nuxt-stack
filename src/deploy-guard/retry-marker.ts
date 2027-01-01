@@ -6,3 +6,7 @@ export const RETRY_MARKER = 'sdg-retry'
 
 /** Whether `location.search` has the marker. Goes into the ES5 script as a literal. */
 export const RETRY_MARKER_IN_SEARCH = /[?&]sdg-retry(?:=|&|$)/
+
+/** The reason of a load that «Страница не загрузилась» started by itself. */
+export const OWN_TRY = 'back'
+export const OWN_TRY_IN_URL = /[?&]sdg-retry=back(?:&|#|$)/

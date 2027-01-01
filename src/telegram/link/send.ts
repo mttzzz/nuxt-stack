@@ -9,11 +9,12 @@ import { createLogThrottle } from '../../sentry/runtime/utils/log-throttle.ts'
 import { forEachPooled } from '../../storage/pooled.ts'
 import { clipHtml } from '../html.ts'
 import { BotApiError, callBotApi } from '../index.ts'
+import { mayWrite } from '../reach.ts'
 import type { TelegramDatabase, TelegramLinkOptions } from './options.ts'
 import { PATIENCE } from './patience.ts'
 import { links } from './schema.ts'
 
-/** `none`: there is no chat of this person, or no bot here. `blocked`: the person has stopped the bot. */
+/** `none`: there is no chat of this person, no bot here, or the server is not deployed. `blocked`: the person has stopped the bot. */
 export type TelegramOutcome = 'sent' | 'blocked' | 'none' | 'failed'
 
 export const BUDGET_MS = 10_000
@@ -42,6 +43,8 @@ export interface Sender {
   signal: (persons: readonly string[]) => Promise<void>
   /** A refused token is loud once an hour: every message is lost silently otherwise. */
   report: (error: unknown, what: string) => void
+  /** The token where this process may write to people. */
+  writer: () => string | undefined
   /** One message to one chat. */
   post: (token: string, chat: string, html: string) => Promise<'sent' | 'blocked' | 'failed'>
   send: {
@@ -54,6 +57,11 @@ export interface Sender {
 
 export function createSender<Db extends TelegramDatabase>({ db, bot, changed }: TelegramLinkOptions<Db>): Sender {
   const refusals = createLogThrottle(60 * 60_000)
+
+  function writer(): string | undefined {
+    const { token } = bot()
+    return token && mayWrite() ? token : undefined
+  }
 
   function report(error: unknown, what: string): void {
     if (!isRefused(error)) logger.info(`${what}: ${error instanceof Error ? error.message : String(error)}`)
@@ -148,8 +156,8 @@ export function createSender<Db extends TelegramDatabase>({ db, bot, changed }: 
     const persons = typeof to === 'string' ? [to] : [...new Set(to)]
     const outcomes: Record<string, TelegramOutcome> = Object.fromEntries(persons.map((person) => [person, 'none']))
     try {
-      const { token } = bot()
-      if (token && persons.length > 0) {
+      const token = persons.length > 0 ? writer() : undefined
+      if (token) {
         const rows = await db
           .select({ person: links.person, chat: links.chat })
           .from(links)
@@ -167,5 +175,5 @@ export function createSender<Db extends TelegramDatabase>({ db, bot, changed }: 
     return typeof to === 'string' ? outcomes[to]! : outcomes
   }
 
-  return { signal, report, post, send, note }
+  return { signal, report, writer, post, send, note }
 }

@@ -1,7 +1,7 @@
 import { defineNuxtPlugin, useRouter, useRuntimeConfig } from 'nuxt/app'
-import type { ComponentPublicInstance } from 'vue'
+import { type ComponentPublicInstance, inject } from 'vue'
 
-import { emitManifestUpdate, navigationReload } from '#nuxt-stack/version/config'
+import { emitManifestUpdate, hasNotice, navigationReload } from '#nuxt-stack/version/config'
 
 import { loadState } from '../../deploy-guard/runtime/load-state.ts'
 import { describeFailure } from '../../errors/index.ts'
@@ -70,7 +70,14 @@ function isWrite(input: RequestInfo | URL, init: RequestInit | undefined): boole
   return !isDetached && !isRead(input, init)
 }
 
-const isSaving = (): boolean => writes.inFlight > 0 || state.options?.isSaving?.() === true
+/** The running mutations of vue-query, if the project has it. */
+let mutations: (() => number) | undefined
+
+/* A project that shows a notice of its own has words of its own for what it waits for, and names it all in `isSaving`. */
+const isSaving = (): boolean =>
+  writes.inFlight > 0 ||
+  state.options?.isSaving?.() === true ||
+  (state.options?.notify === undefined && (mutations?.() ?? 0) > 0)
 
 /* Whether this navigation can be done as a full load. */
 function mayLeave(): boolean {
@@ -84,6 +91,10 @@ export default defineNuxtPlugin((nuxtApp) => {
   const { app } = useRuntimeConfig()
   const router = useRouter()
   const request = globalThis.fetch
+  /* The name it has in vue-query itself, which is not imported: a project may not have it. Its plugin may run after this one. */
+  const queries = () =>
+    nuxtApp.vueApp.runWithContext(() => inject<{ isMutating: () => number } | undefined>('VUE_QUERY_CLIENT', undefined))
+  mutations = () => queries()?.isMutating() ?? 0
 
   const assets = app.buildAssetsDir.replace(/^\/|\/$/gu, '')
   const watch = createBuildWatch({
@@ -127,7 +138,7 @@ export default defineNuxtPlugin((nuxtApp) => {
 
   function tick(): void {
     const build = watch.newBuild()
-    /* The project has already been told: there is nothing more to ask. */
+    /* The person has already been told: there is nothing more to ask. */
     if (document.visibilityState === 'visible' && (build === undefined || build === read(ACCEPTED_KEY))) {
       void watch.poll()
     }
@@ -161,7 +172,7 @@ export default defineNuxtPlugin((nuxtApp) => {
   }
 
   nuxtApp.hook('vue:error', (error, instance, info) => {
-    if (state.options === undefined) return
+    if (state.options === undefined && !hasNotice) return
     /* A new build does not fix a failed request: we reload only because of a code error. */
     const isBroken = BROKEN_PAGE.test(info) && !isShownByBoundary(instance) && describeFailure(error).kind === 'bug'
     void reloadAfterError(isBroken)

@@ -105,8 +105,8 @@ beforeAll(async () => {
     POSTGRES_URL: database.url,
     FAKE_BOT_API: api.origin,
     BOT_TOKEN: TOKEN,
-    NUXT_TEST_MODE: '1',
-    SENTRY_DISABLED: '1',
+    /* Deployed: only such a server writes to Telegram. */
+    SENTRY_DISABLED: '0',
   })
 }, 900_000)
 

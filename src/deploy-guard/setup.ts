@@ -8,6 +8,7 @@ import { addInlineScript } from '../inline-scripts/setup.ts'
 import { languagesOf } from '../words/languages.ts'
 import { buildDeadLoadScript } from './inline/dead-load.ts'
 import { buildImportmapCheckScript } from './inline/importmap-check.ts'
+import { buildLateStylesScript } from './inline/late-styles.ts'
 import { buildLoadWatchdogScript } from './inline/load-watchdog.ts'
 import { buildLoadingScreen } from './inline/loading-screen.ts'
 import { screenWords } from './inline/words.ts'
@@ -18,15 +19,15 @@ import type { DeployGuardOptions } from './types.ts'
 const DEFAULT_LOAD_TIMEOUT_MS = 45_000
 
 /* The project's own template takes precedence: both the file and `spaLoadingTemplate`, including `false`,
-   an empty page. We look for the file where Nuxt does. */
-function setupLoadingScreen(theme: DeployGuardOptions['theme'], nuxt: Nuxt): void {
+   an empty page. We look for the file where Nuxt does. Answers whether the screen is ours. */
+function setupLoadingScreen(theme: DeployGuardOptions['theme'], nuxt: Nuxt): boolean {
   const { options } = nuxt
-  if (options.spaLoadingTemplate !== null) return
+  if (options.spaLoadingTemplate !== null) return false
   // oxlint-disable-next-line no-underscore-dangle -- Nuxt has no other list of layers
   const own = options._layers.map(({ config }) =>
     resolve(config.srcDir, config.dir?.app ?? 'app', 'spa-loading-template.html'),
   )
-  if (own.some((path) => existsSync(path))) return
+  if (own.some((path) => existsSync(path))) return false
   const { dst } = addTemplate({
     filename: 'nuxt-stack/loading-screen.html',
     write: true,
@@ -35,6 +36,7 @@ function setupLoadingScreen(theme: DeployGuardOptions['theme'], nuxt: Nuxt): voi
   options.spaLoadingTemplate = dst
   /* The project added its own template while `nuxt dev` is running: Nuxt already points at our file, so a restart is needed. */
   options.watch.push(...own)
+  return true
 }
 
 /* A tab survives a rollout and a CDN failure. Server: cache headers, `x-app-build-id`, assets from its own
@@ -50,7 +52,7 @@ export function setupDeployGuard(options: DeployGuardOptions, nuxt: Nuxt): void 
   }
   addNitroPlugin({ nitro3: resolver.resolve('./runtime/server/headers.ts') })
   addRendererPlugin(resolver.resolve('./runtime/server/origin-retry.ts'))
-  setupLoadingScreen(theme, nuxt)
+  const isOurScreen = setupLoadingScreen(theme, nuxt)
 
   /* In dev, chunks fail on every Vite rebuild; reloads and screens would only get in the way there. */
   if (nuxt.options.dev) {
@@ -75,7 +77,12 @@ export function setupDeployGuard(options: DeployGuardOptions, nuxt: Nuxt): void 
     {
       name: 'deploy-guard-dead-load',
       get code() {
-        return buildDeadLoadScript({ theme, buildAssetsDir, words: screenWords('deadLoad', languagesOf(nuxt)) })
+        const deadLoad = buildDeadLoadScript({
+          theme,
+          buildAssetsDir,
+          words: screenWords('deadLoad', languagesOf(nuxt)),
+        })
+        return isOurScreen ? `${deadLoad}\n${buildLateStylesScript()}` : deadLoad
       },
       position: 'head',
     },

@@ -15,6 +15,7 @@ export const BROWSER = [
   './tables/date-presets',
   './tables/filter-bar',
   './tables/sortable-header',
+  './search-field',
   './sidebar/menu',
   './sidebar/theme-button',
   './sidebar/person',

@@ -336,7 +336,7 @@ describe.each(engines)('$name', ({ launch }) => {
       const old = feed()[150]!
       await open('/inbox')
       await item(8).getByRole('button', { name: 'Сделано в обновлении…' }).click()
-      await dialog().getByRole('textbox', { name: 'Поиск по обновлениям' }).fill(old.title)
+      await dialog().getByRole('searchbox', { name: 'Поиск по обновлениям' }).fill(old.title)
       await dialog().locator(`[data-voice-entry="${old.version}"]`).click()
       await until(() => dialog().count(), 0)
       expect(asked('POST /api/voice/inbox/8/done')).toEqual([

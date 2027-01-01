@@ -22,6 +22,8 @@ export interface LoadState {
   openedUrl: string
   /** What failed to load before mounting. */
   failedKind?: 'chunk' | 'entry'
+  /** The styles that were late have come or failed. Absent while none is late (inline/late-styles.ts). */
+  styled?: Promise<void>
   /** The same URL with the `sdg-retry=<kind>` marker. */
   retryUrl: (url: string, kind: string) => string
 }

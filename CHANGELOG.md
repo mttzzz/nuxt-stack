@@ -1,5 +1,68 @@
 # Changes
 
+## 3.39.0
+
+Роботу: можно
+
+- **The notice «Вышла новая версия» is the package's.** A project on Nuxt UI that does not call `useNewVersion({ notify })` gets it with not a line of its own. Nothing changes for
+  a project with a notice of its own until it drops it.
+  - **Delete:** `notify` with its toast, the composable around it, and `isSaving: () => queryClient.isMutating() > 0`, which the package now counts itself. If nothing is left in
+    `useNewVersion`, the call too.
+  - **Keep:** in `useNewVersion({ … })` what the package does not see: `isSaving` for a write without a request and without a mutation, `canReload`.
+  - A test that looks for the words of the old notice finds the new ones: «Закончите начатое и обновите страницу, когда будет удобно.».
+  - Not wanted: `stack.version: { notice: false }`.
+- **This one notice covers nothing that stands at the bottom of the window**: the field of a chat, a bar of tabs, the buttons of a form or of a window. It stands above them, and
+  the last row of what scrolls comes out from under it. All other toasts have their one usual place, as before.
+  - **Delete:** the lift of your own notice (`ui.root`, `data-chat-field`), and, together with `notify`, the finding «уведомление закрыло кнопку» in `test/known-findings.json`.
+    While the notice is your own, it is not raised and the finding stays.
+  - Lifts for other toasts (`mb-*`, `bottom-*` in `ui.toaster`) are against the rule of one place: delete them, nothing replaces them.
+- **A search field of the package: `@mttzzz/nuxt-stack/search-field`.** `<SearchField v-model="search" placeholder="Имя или телефон" />` is a `UInput` with a magnifier and a cross that is there, and takes room, only with text. In a full row it gives way first, down to its hint and no further; a hint longer than its place ends with dots. Escape clears, and only the next press closes the window around it; `/` brings the focus there in any layout (`:slash="false"` switches it off); `v-model.lazy` sends on Enter or on leaving the field and keeps what is typed until then; a finger gets 40 px around the cross and no keyboard over what was opened. `size`, `variant`, `:ui` and the theme are those of `UInput` (`docs/interface.md`, «The search field»).
+- **What a portal may replace with it:** a search component of its own around `UInput` with a draft, a `watch` and `@change` (`v-model.lazy`); a cross in `#trailing` with `invisible`, or with a `v-if` and `pe-*` by the text; `@keydown.esc` that clears; a listener of `/`. It is a `searchbox`, not a `textbox`: a test that finds the field by role has to change. A portal whose `/` opens something else gives the field `:slash="false"`.
+- **The old recipe of the docs cut hints:** a hidden cross kept 36 px and more of the field. Where you stay with `UInput` or `UInputMenu`, add `:ui="{ base: 'placeholder-shown:pe-2.5' }"`; not where the slot always shows something. `docs/interface.md` has a section on a full row: who gives way, and how.
+- **`nuxt-stack inspect` has a new finding, «подсказка обрезана»:** the hint of an empty field does not fit between its paddings. It is looked for at every width, and in every window a button opens, the search of the portal (Ctrl+K) included. Not at the end of every e2e test: no suite turns red by it.
+- The guard `listSearch` lets `v-model.lazy` on a list's search be, if the field is `SearchField`.
+- `/voice`: the searches of «Сообщения людей» and of the window «Сделано в обновлении» are this field: a cross, Escape and `/`. Chromium no longer draws a cross of its own in the first one.
+- **An app on an iPhone that starts without its status bar no longer lies under the clock.** A real phone has shown that giving up `viewport-fit=cover` does not bring the bar back at a start. Now the page remembers the height of the bar and the inset at the bottom from a start that was in order, and makes that room itself: 1.5 seconds after such a start, and half a second after a bar lost in the background does not come back. The shell, windows, notices and a page without a shell keep clear of the clock, and the page has nothing to be dragged by. The room is given back as soon as the bar comes. Until there was such a start the usual sizes are taken: 47 and 34 px, 20 and 0 on a phone with a button.
+- The line `/robots.txt?ios-status-bar=…` has one number more at its end, the room the page made, px. A start in order leaves a line too, once until the app is closed: `ok_<ms until the bar was there>_<bar>_<bottom inset>`, with `_seen` if it was there before the page looked. A person who leaves before the last look sends it on leaving, with its own time.
+- Your own elements pinned to the top of an installed app stand on `--view-top`; a page of your own with `min-height: 100svh` in CSS takes `var(--status-room, 0px)` off (`docs/interface.md`, «Phone and tablet»).
+- **A window of your own content (`#content` of a `UModal`, no body of ours) scrolls** over the on-screen keyboard and on a low screen: what did not fit was cut, its buttons with it.
+- **A small iPhone in Safari no longer leaves a blank strip over the keys:** the field is brought into view at once, before the phone moves the page after it.
+- `nuxt-stack inspect --ios`: no question of the system lies over the page while it is measured.
+- **Only a deployed server writes to Telegram, whatever token it has.** Until now a production build tried out in a development copy or on a test stand
+  with a real token in its environment wrote to real chats. Now every sender asks for the sign only production has: Kubernetes without the marks of a
+  lane and of a test stand, or `SENTRY_DISABLED=0` outside Kubernetes. Without it `createTelegram().send` answers `skipped`, `send` of `/telegram/link`
+  answers `none`, the trial message of the profile is answered «Telegram здесь не настроен», and `callBotApi` throws `BotApiError` with
+  `code: 'NOT_DEPLOYED'` before any request. Methods that read (`get…`, except `getUpdates`) still work. One log line per process.
+- **A server that is not deployed sends mail only to a mail server beside it** (`createMailer`): loopback, a private address, a name of one word such as
+  `mailpit`, or one ending in `.svc`, `.local`, `.internal`, `.localhost`, `.test`, `.invalid`. With any other host `send` throws before it connects. Mail catchers go on
+  receiving; production is unchanged.
+- What to do:
+  - Production outside Kubernetes that sends Telegram or mail must have `SENTRY_DISABLED=0`. In Kubernetes there is nothing to do.
+  - Unit tests that put their own function in place of `fetch` (`spyOn`, `vi.stubGlobal`, an assignment) need no change. A test that reached Telegram
+    without a fake is refused now.
+  - A development copy whose mail settings name a real server: its letters, sign-in codes included, no longer leave. Put a mail catcher beside it,
+    or sign in the way the project has for development.
+  - A switch of your own that lets a development copy write to real chats no longer does anything: delete it.
+  - Code that tells the failures of `callBotApi` apart may treat `code: 'NOT_DEPLOYED'` as «nothing was sent, and a retry will not help».
+- `isDeployed()` from `/server/deployed` is that sign, for senders of your own.
+
+## 3.38.0
+
+Роботу: можно
+
+- **The first screen is lighter: 1.4 KB of JS less on a sign-in page, 1.8 KB on a page of the portal, 2.0 KB on one with a table; 0.2 KB of CSS less everywhere** (brotli, measured on a made-up portal against 3.37.1). Of the JS that 3.36.0-3.37.1 had added to a page with a table, four fifths are gone; of the CSS one sixth, the rest is what a finger and a low screen need. The numbers of `firstScreenTest` move by less than its 4 KB.
+- **The code that keeps the page above the on-screen keyboard comes only to a touch screen, beside the page.** A computer does not ask for it at all. A phone gets it as one more file of 2.2 KB at the start, which nothing waits for: 0.8 KB more in all than before; if it does not come, the next field asks for it again. A browser test of your own that fakes the keyboard through `visualViewport` needs `hasTouch: true`, and has to wait for the network to go quiet (`networkidle`) after opening the page.
+- The areas a finger presses around buttons and the icons-only header of a phone are rules of their own (`nuxt-stack-press`, `nuxt-stack-press-row`, `nuxt-stack-press-header`, `nuxt-stack-icons-only`) instead of long arbitrary classes. A test that looked for those classes has to change; `:ui` and `app.config.ts` work as before.
+- The styles of `DataTable` are no longer `scoped`; its elements have no `data-v-…` attribute.
+- **«Страница не загрузилась» tries again by itself** when the network is back or the tab is on the screen again: at most once in 15 seconds, and only if the server answers, so the screen never gives way to the browser's own error page. The button works as before and does not wait. Where `sessionStorage` is forbidden there is one such try. A failure after it is not reported again; in the log of requests such a load has `?sdg-retry=back`.
+- `nuxt-stack inspect`: «сбой: пустой экран» no longer names a loading screen whose words are brought by a CSS animation with a delay. A screen that stays empty for the whole minute is found as before.
+- **The loading screen is seen while the app's CSS hangs.** Until now the page stayed blank for as long as a stylesheet did not come. Now the screen appears after two seconds, and the app still starts only with its styles. A template of the project's own (`app/spa-loading-template.html`) is not shown earlier than before.
+- **A card at the bottom of a page on a low screen is no longer squeezed** (`UCard`, `UAlert` in the body of a panel): what did not fit was cut, its last button with it, and there was nothing to scroll. One with a scroller inside shrinks as before, and a `shrink-*` or `flex-1` of yours wins.
+- **An app on the Home Screen of a site without a manifest is known as an app:** the strip under the clock, the rubber page and the cures of the keyboard's height did not work there.
+- **A page that scrolls itself** (sign-in, a public form: no shell) **no longer scrolls the field back under the keyboard** on an iPhone.
+- `nuxt-stack inspect --ios`: walks a page as the role that may see it, opens an app again that stays white, saves nothing while a device looks, and has fewer false alarms (a form's words about an empty field, a page that scrolls itself, a sheet under the header).
+- **The words that scroll under a pinned column of a `UTable` are no longer read through it:** its cells have the ground of the page (`ui.table.variants.pinned`); Nuxt UI's own is translucent. A `bg-default` of yours for that may go. A table on another ground (`bg-elevated`) gives the pinned cells its own. `DataTable` had it already.
+
 ## 3.37.1
 
 Роботу: можно

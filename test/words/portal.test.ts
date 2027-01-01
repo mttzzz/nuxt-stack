@@ -400,8 +400,12 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     expect(problems).toEqual([])
   })
 
-  test('a new version: the words are the project’s, a page that did not open is ours', async () => {
-    await tab('ru')
+  test.each([
+    ['ru', 'Вышла новая версия', 'Страница не открылась', 'Сервер не отвечает.'],
+    ['en', 'A new version is out', 'The page didn’t open', 'The server is not responding.'],
+    ['es', 'Hay una versión nueva', 'La página no se abrió', 'El servidor no responde.'],
+  ])('%s: a new version and a page that did not open are told in the language', async (language, out, title, why) => {
+    await tab(language)
     await page.goto(portal.origin)
     await sees('A-1,A-2')
     await page.route('**/builds/latest.json*', (route) => route.fulfill({ json: { id: 'next', timestamp: 1 } }))
@@ -409,13 +413,13 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       route.request().method() === 'HEAD' ? route.fulfill({ headers: { 'x-app-build-id': 'next' } }) : route.continue(),
     )
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-    await sees('Вышла новая версия')
+    await sees(out)
     await page.evaluate(
       (name) => window.dispatchEvent(new CustomEvent(name, { detail: { retry: () => {}, isHeld: false } })),
       PAGE_UNREACHABLE_EVENT,
     )
-    await sees('Страница не открылась')
-    await sees('Сервер не отвечает.')
+    await sees(title)
+    await sees(why)
   })
 
   test('the page gate: our words in the language, the project’s as they are', async () => {

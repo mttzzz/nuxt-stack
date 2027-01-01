@@ -7,9 +7,9 @@ export type { NewVersionOptions, ReloadReason } from './state.ts'
 export type { BuildStatus } from './watch.ts'
 
 /**
- * What to do with a new build. Polling and the full load on the next navigation work without this call too;
- * it adds the notice, `canReload` and a reload after a render error. One call per application, in `app.vue`;
- * does nothing on the server and in dev.
+ * What the package cannot know of a new build's arrival: `isSaving`, `canReload`, or a notice of the project's own. Polling, the full load on the
+ * next navigation and, on Nuxt UI, the notice work without this call too. One call per application, in `app.vue`; does nothing on the server
+ * and in dev.
  */
 export function useNewVersion(options: NewVersionOptions): void {
   /* The server renders `app.vue` too, and module state there is shared by all requests. */

@@ -311,6 +311,44 @@ const captionTruncated: Rule = ({ texts }, add) => {
   }
 }
 
+/* The text as it is drawn: `text-transform` changes its width, and the canvas does not know of it. */
+function drawnWidth(canvas: CanvasRenderingContext2D, text: string, style: CSSStyleDeclaration): number {
+  const { fontStyle, fontWeight, fontSize, fontFamily, letterSpacing, textTransform } = style
+  const drawn =
+    textTransform === 'uppercase'
+      ? text.toLocaleUpperCase()
+      : textTransform === 'lowercase'
+        ? text.toLocaleLowerCase()
+        : textTransform === 'capitalize'
+          ? text.replaceAll(/(?<!\p{L})\p{L}/gu, (letter) => letter.toLocaleUpperCase())
+          : text
+  /* Not the computed `font`: it is empty as soon as the digits are tabular. */
+  canvas.font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`
+  return canvas.measureText(drawn).width + (Number.parseFloat(letterSpacing) || 0) * drawn.length
+}
+
+/** A field tells what to type by its hint, and no scrolling brings back the end of one that did not fit. Of the walk alone, not of every e2e test. */
+export const hintCut: Rule = (_, add) => {
+  let canvas: CanvasRenderingContext2D | null | undefined
+  for (const field of document.querySelectorAll<HTMLInputElement>('input:placeholder-shown')) {
+    const hint = field.placeholder.trim()
+    if (!hint || !isShown(field) || opacityOf(field) < 0.1) continue
+    const style = getComputedStyle(field, '::placeholder')
+    /* A hint that is there for `:placeholder-shown` only: a label lies in its place. */
+    if (isTransparent(style.color) || Number(style.opacity) < 0.1) continue
+    canvas ??= document.createElement('canvas').getContext('2d')
+    if (!canvas) return
+    const { paddingLeft, paddingRight, borderLeftWidth, borderRightWidth } = styleOf(field)
+    /* Not `clientWidth`: Chromium gives that of an `<input>` without the paddings. */
+    const room = [paddingLeft, paddingRight, borderLeftWidth, borderRightWidth].reduce(
+      (left, side) => left - Number.parseFloat(side),
+      field.getBoundingClientRect().width,
+    )
+    const need = drawnWidth(canvas, hint, style)
+    if (need > room + 1) add('подсказка обрезана', field, `видно ${px(Math.max(room, 0))} из ${px(need)} px: «${hint}»`)
+  }
+}
+
 /* Header buttons have squeezed the title to zero or to a couple of letters. */
 const titleLost: Rule = (_, add) => {
   for (const title of document.querySelectorAll('h1')) {
@@ -422,6 +460,14 @@ function openedOver(): Element | undefined {
       isShown(popup) &&
       [popup, ...ancestorsOf(popup)].some((element) => ['fixed', 'absolute'].includes(styleOf(element).position)),
   )
+}
+
+/** The hints of what has opened; without it those of the page. */
+export const openedHintCut: Rule = (scene, add) => {
+  const over = openedOver()
+  hintCut(scene, (rule, field, what) => {
+    if (over === undefined || over.contains(field)) add(rule, field, what)
+  })
 }
 
 const controlCovered: Rule = ({ width, height, toasts, controls }, add) => {

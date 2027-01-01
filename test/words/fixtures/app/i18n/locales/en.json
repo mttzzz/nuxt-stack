@@ -1,7 +1,6 @@
 {
   "orders": "Orders",
   "notSaved": "Not saved",
-  "newVersion": "A new version is out",
   "stack": {
     "errors": {
       "refusals": { "BODY_TOO_LARGE": "Too big, {limitMb} MB at most" }

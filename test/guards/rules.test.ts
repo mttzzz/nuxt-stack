@@ -2431,6 +2431,21 @@ const { search: query } = useList()
 `,
     },
   ],
+  [
+    "the package's search field, which keeps what is typed to itself",
+    'listSearch',
+    'typed text is not erased',
+    {
+      [SCREEN]: `<script setup lang="ts">
+import SearchField from '@mttzzz/nuxt-stack/search-field'
+</script>
+
+<template>
+  <SearchField v-model.lazy="list.search.value" />
+</template>
+`,
+    },
+  ],
   ['проект без дорожки', 'laneReset', 'сброс гасит задачи и расписания pg-boss', removed('lanes/lane.toml')],
   ['проект без таблиц входа', 'emailCase', 'у таблицы входа почта уникальна без учёта регистра', removed(USERS)],
   ['проект без формата', 'formatConfig', 'формат — общий', removed('.oxfmtrc.json')],
