@@ -195,7 +195,10 @@ function stickyIn(box: Element): Finding[] {
     found.push(findingOn('просвет над шапкой', element, `в щели ${Math.round(gap)} px видно ${labelOf(seen)}`))
   }
   const height = isPage ? innerHeight : box.clientHeight
-  const eaten = held.reduce((sum, element) => sum + element.getBoundingClientRect().height, 0)
+  /* A column at the side leaves the rest its height. */
+  const room = isPage ? innerWidth : box.clientWidth
+  const wide = held.map((element) => element.getBoundingClientRect()).filter(({ width }) => width > room / 2)
+  const eaten = wide.reduce((sum, { height: own }) => sum + own, 0)
   if (eaten > height * 0.4)
     found.push(findingOn('закреплённое съело экран', box, `${Math.round(eaten)} из ${height} px`))
   return found

@@ -93,7 +93,8 @@ export async function look({ window, radius }: Hand): Promise<Finding[]> {
 export async function drag({ window }: Hand): Promise<Finding[] | undefined> {
   if (window.mode() !== 'приложение' || !(await window.held()).isShell) return undefined
   const grip = await window.call('grip')
-  if (grip === undefined) return undefined
+  /* A window left open would be dragged in its place. */
+  if (grip === undefined || (await window.call('popups')).length > 0) return undefined
   const { left, top } = window.frame()
   const from = { x: left + grip.x, y: top + grip.y }
   const moved = await window.driver.hold(from, { x: from.x, y: from.y + 180 }, async () => {

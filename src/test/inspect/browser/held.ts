@@ -43,7 +43,8 @@ function shellOf(): Element | undefined {
       styleOf(element).position === 'fixed' &&
       width >= innerWidth * 0.9 &&
       height >= innerHeight * 0.8 &&
-      !element.matches(POPUP)
+      !element.matches(POPUP) &&
+      !element.matches('[data-slot="overlay"]')
     )
   })
 }
@@ -180,6 +181,8 @@ export const underEdges: PageApi['underEdges'] = ({ above, screen, radius }) => 
     /* The corners of the screen are round where no area says so: at the bottom of an iPad, say. */
     for (const x of [box.left + 1, box.right - 1]) {
       for (const y of [box.top + AIR, box.bottom - AIR]) {
+        /* At the lower corners stands what is there at the end, at the upper ones what is there at the beginning: the rest passes by. */
+        if (y > innerHeight / 2 !== isAtEnd) continue
         const [across, along] = [Math.min(x, screen.width - x), Math.min(y + above, screen.height - y - above)]
         if (across >= radius || along >= radius) continue
         const past = Math.hypot(radius - across, radius - along) - radius
@@ -242,7 +245,10 @@ function pillars(): Landmark[] {
     /* Where it stands in what it scrolls with: a field brought into view has not broken the page. */
     let scrolled = isInShell(element) ? 0 : scrollY
     for (const holder of holdersOf(element)) if (isScroller(styleOf(holder).overflowY)) scrolled += holder.scrollTop
-    marks.push({ kind: kindOf(element), box: [left, top - from + scrolled, width, height].map(px) as Landmark['box'] })
+    /* What sticks goes along with the page only until it sticks: of it only the size is compared. */
+    const isSticky = [element, ...ancestorsOf(element)].some((one) => styleOf(one).position === 'sticky')
+    const y = isSticky ? 0 : top - from + scrolled
+    marks.push({ kind: kindOf(element), box: [left, y, width, height].map(px) as Landmark['box'] })
     if (marks.length === 60) break
   }
   return marks
