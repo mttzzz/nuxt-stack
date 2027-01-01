@@ -446,6 +446,20 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await scrolled()).toBe(0)
     })
 
+    test('for a field in the shell the page is not moved, be it some pixels under the edge', async () => {
+      await open('/shell', { viewport: { width: 375, height: 640 }, userAgent: IPHONE })
+      await field('сообщение').click()
+      await page.evaluate(() => {
+        Reflect.set(globalThis, 'moves', 0)
+        globalThis.scrollBy = () => Reflect.set(globalThis, 'moves', Reflect.get(globalThis, 'moves') + 1)
+      })
+      await field('сообщение').evaluate((element) => (element.style.transform = 'translateY(40px)'))
+      await keyboard({ top: 0, height: 316 })
+      await page.waitForTimeout(600)
+      expect((await edges(field('сообщение'))).bottom).toBeGreaterThan(317)
+      expect(await page.evaluate(() => Reflect.get(globalThis, 'moves'))).toBe(0)
+    })
+
     test('an iPad is left alone: it tells of less than is seen and scrolls by itself', async () => {
       await open('/bare', { viewport: { width: 1376, height: 1000 } })
       await page.addStyleTag({ content: 'main { padding-bottom: 900px !important }' })

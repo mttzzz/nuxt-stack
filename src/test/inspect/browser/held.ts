@@ -295,7 +295,7 @@ export const typing: PageApi['typing'] = (bottom, usualHeader) => {
   const shown = Math.min(own.bottom, bottom) - Math.max(own.top, top)
   /* One that will not fit entirely shows what it can: three lines of a tall field are enough. */
   const isSeen =
-    shown >= own.height - 2 || (own.height > (bottom - top) * 0.6 && shown > Math.min(60, (bottom - top) * 0.6))
+    shown >= own.height - AIR || (own.height > (bottom - top) * 0.6 && shown > Math.min(60, (bottom - top) * 0.6))
   /* Safari held sideways may leave less than a line: what is seen then is up to the phone. */
   const hasRoom = bottom - top > own.height + 8 || bottom - top > 60
   if (!isSeen && hasRoom) found.push(findingOn('поле под клавиатурой', field, `поле на ${spanOf(field)}, ${range}`))
