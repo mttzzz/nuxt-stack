@@ -42,9 +42,11 @@ const botReply = (request: BotRequest): BotReply => {
   return ok({ message_id: 1, chat: { id: chat, username: `user${String(chat)}`, first_name: 'Имя' } })
 }
 
-/* `lane`: a server of a lane or a test, which tells Telegram nothing; `cluster`: a pod of a rollout. */
-const LANE = { NUXT_TEST_MODE: '1', SENTRY_DISABLED: '1' }
+/* `stand`: a server of a test stand, which tells Telegram nothing; `cluster`: a pod of a rollout; `quiet`: one that does not take the
+   webhook. */
+const STAND = { NUXT_TEST_MODE: '1', SENTRY_DISABLED: '1' }
 const CLUSTER = { SENTRY_DISABLED: '0' }
+const QUIET = { ...CLUSTER, BOT_SITE: '' }
 
 async function start(env: Record<string, string>): Promise<RunningServer> {
   const pod = await startServer(dir, {
@@ -91,7 +93,7 @@ beforeAll(async () => {
     project: ['@tanstack', 'drizzle-orm', 'postgres'],
   })
   await buildFixture(dir, {})
-  server = await start(LANE)
+  server = await start(QUIET)
 }, 600_000)
 
 afterAll(async () => {
@@ -171,11 +173,11 @@ const linkedCount = async (): Promise<number> => {
 
 describe('the webhook of the bot', () => {
   test('a lane tells Telegram nothing, a pod of a rollout tells it once, and two say the same', async () => {
-    const lane = await start(LANE)
+    const stand = await start(STAND)
     /* Past the moment a deployed pod would tell: nothing to wait for, in its own process. */
     await Bun.sleep(2_500)
     expect(webhooksSet()).toEqual([])
-    lane.kill('SIGKILL')
+    stand.kill('SIGKILL')
 
     const first = await start(CLUSTER)
     const second = await start(CLUSTER)
@@ -258,7 +260,7 @@ describe('the webhook of the bot', () => {
   })
 
   test('the same update brought twice, or to two pods at once, does nothing twice', async () => {
-    const other = await start(LANE)
+    const other = await start(QUIET)
     const update = await startUpdate('anna', 11)
     const bare = message(12, '/start')
 
@@ -291,6 +293,62 @@ describe('the webhook of the bot', () => {
 
     expect((await bot(update)).status).toBe(200)
     expect(sent()).toEqual(['11 Готово, anna: сообщения портала придут сюда.'])
+  })
+})
+
+/* The very build that goes to production, with a real token in its environment. Its `fetch` is not the runtime's own here (fake-bot.ts), as
+   one wrapped by tracing would not be: whatever it lets out arrives at the fake. */
+describe('a production build that is not deployed writes to nobody', () => {
+  test.each([
+    ['tried out in a development copy', { KUBERNETES_SERVICE_HOST: '10.0.0.1', HOSTSTACK_DB_BASE: 'my_app' }],
+    ['on a test stand', STAND],
+    ['started from a test', { NODE_ENV: 'test' }],
+  ])('%s', async (_name, env) => {
+    const pod = await start(env)
+    try {
+      expect((await bot(await startUpdate('anna', 11, pod), pod)).status).toBe(200)
+      expect([await linkedCount(), (await stateOf('anna', pod)).state]).toEqual([1, 'on'])
+      expect((await bot(message(12, '/start'), pod)).status).toBe(200)
+      /* As without a bot, and every time: the pause between two trials is not begun. */
+      for (let press = 0; press < 2; press += 1) {
+        expect(await refusalOf(await call('anna', 'POST', '/trial', {}, pod))).toEqual([
+          409,
+          'Telegram здесь не настроен',
+        ])
+      }
+      const said = await fetch(`${pod.origin}/api/say?person=anna`, { method: 'POST' })
+      expect(await said.json()).toEqual({
+        chat: { status: 'skipped' },
+        person: 'none',
+        direct: 'NOT_DEPLOYED Telegram sendPhoto: не отправлено, сервер не развёрнут (isDeployed)',
+        updates: 'NOT_DEPLOYED Telegram getUpdates: не отправлено, сервер не развёрнут (isDeployed)',
+        read: 'done',
+      })
+      expect((await call('anna', 'DELETE', '', {}, pod)).status).toBe(200)
+      /* Real time, in another process: a goodbye the answer has not waited for would come by now. */
+      await Bun.sleep(300)
+
+      expect(api.requests.map(methodOf)).toEqual(['getMe'])
+      expect(pod.output().match(/сервер не развёрнут/gu)).toHaveLength(1)
+    } finally {
+      pod.kill('SIGKILL')
+    }
+  })
+
+  test('the same build deployed writes', async () => {
+    await connect('anna', 11)
+    api.requests.length = 0
+
+    const said = await fetch(`${server.origin}/api/say?person=anna`, { method: 'POST' })
+
+    expect(await said.json()).toEqual({
+      chat: { status: 'sent' },
+      person: 'sent',
+      direct: 'done',
+      updates: 'done',
+      read: 'done',
+    })
+    expect(api.requests.map(methodOf)).toEqual(['sendMessage', 'sendMessage', 'sendPhoto', 'getUpdates', 'getMe'])
   })
 })
 

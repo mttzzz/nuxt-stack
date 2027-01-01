@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, type Mock, spyOn, test } from 
 import { setTimeout as delay } from 'node:timers/promises'
 
 import { BotApiError, callBotApi, createTelegram } from '../../src/telegram/index.ts'
+import { mayWrite } from '../../src/telegram/reach.ts'
 import { startSdk } from '../sentry/helpers/sdk.ts'
 import { type BotReply, type FakeBotApi, json, ok, redirectBotApi, startBotApi } from './fake-bot-api.ts'
 
@@ -118,6 +119,27 @@ describe('отправка', () => {
 
   test('экранирует подстановки', () => {
     expect(telegram().escape('<a href="x">&</a>')).toBe('&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;')
+  })
+})
+
+/* Asked of the gate alone: with a broken one a message would go to the real Telegram. What a built server does is in link-app.test.ts. */
+describe('a test of a project', () => {
+  test('writes where it has put its own fetch, of whatever kind, and nowhere without one', () => {
+    const real = globalThis.fetch
+    expect(mayWrite()).toBe(false)
+
+    const answer = async () => Response.json({ ok: true })
+    const spy = spyOn(globalThis, 'fetch').mockImplementation(Object.assign(answer, { preconnect: () => {} }))
+    expect(mayWrite()).toBe(true)
+    spy.mockRestore()
+    expect(mayWrite()).toBe(false)
+
+    globalThis.fetch = Object.assign(answer, { preconnect: () => {} })
+    try {
+      expect(mayWrite()).toBe(true)
+    } finally {
+      globalThis.fetch = real
+    }
   })
 })
 

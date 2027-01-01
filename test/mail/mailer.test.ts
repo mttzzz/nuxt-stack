@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, spyOn, test } from 'bun:test'
 
 import { createMailer, type Email, gatewayTransport, type Mailer, smtpTransport } from '../../src/mail/index.ts'
+import { isInside } from '../../src/mail/inside.ts'
 import { type FakeSmtp, type FakeSmtpScript, startFakeSmtp } from './helpers/fake-smtp.ts'
 
 /* Real nodemailer against a fake server: which errors it throws and what it does on a signal is decided by
@@ -102,6 +103,65 @@ describe('отмена по сигналу', () => {
 
     busy.abort()
     await Promise.all(stuck)
+  })
+})
+
+describe('a process that is not deployed', () => {
+  /* Where the guard is broken, the letter goes no further than this: no name of these tests is ever looked up. */
+  const nowhere = (calls: unknown[]) => ({
+    getSocket: (options: { host?: string }, callback: (error: Error) => void) => {
+      calls.push(options.host)
+      callback(new Error('a connection was asked for'))
+    },
+  })
+  const real = { host: 'smtp.example.com', user: 'robot', password: 'secret' }
+
+  test('hands nothing to a server outside, however it is named, and says so once in the log', async () => {
+    const calls: unknown[] = []
+    const info = spyOn(console, 'info').mockImplementation(() => {})
+    for (const settings of [
+      smtpTransport(real),
+      gatewayTransport({ host: 'mailer.example.com' }),
+      gatewayTransport({ host: '203.0.113.7' }),
+      { url: 'smtps://robot:secret@smtp.example.com' },
+      { service: 'gmail' },
+    ]) {
+      const mailer = createMailer(() => ({ ...settings, ...nowhere(calls) }))
+      cleanup.push(() => {
+        mailer.close()
+      })
+      await expect(mailer.send(MAIL)).rejects.toThrow('сервер не развёрнут')
+    }
+    const lines = info.mock.calls.flat().filter((part) => String(part).includes('не развёрнут'))
+    info.mockRestore()
+
+    expect(calls).toEqual([])
+    expect(lines).toHaveLength(1)
+  })
+
+  test('a deployed one hands it over', async () => {
+    const calls: unknown[] = []
+    const mailer = createMailer(() => ({ ...smtpTransport(real), ...nowhere(calls), maxRequeues: 0 }))
+    const before = process.env.SENTRY_DISABLED
+    process.env.SENTRY_DISABLED = '0'
+    try {
+      await expect(mailer.send(MAIL)).rejects.toThrow('a connection was asked for')
+    } finally {
+      if (before === undefined) delete process.env.SENTRY_DISABLED
+      else process.env.SENTRY_DISABLED = before
+      mailer.close()
+    }
+
+    expect(calls).toEqual(['smtp.example.com'])
+  })
+
+  test.each([
+    [true, ['localhost', 'mailpit', 'mailer.default.svc', 'mailer.default.svc.cluster.local', 'mailer.test']],
+    [true, ['127.0.0.1', '10.1.2.3', '172.31.0.1', '192.168.1.1', '::1', 'fd00::1']],
+    [false, ['example.com', 'localhost.example.com', 'svc.example.com', 'mailpit.', '', '134744072']],
+    [false, ['8.8.8.8', '172.32.0.1', '2001:db8::1', '::ffff:8.8.8.8']],
+  ])('inside %p: %j', (inside, hosts) => {
+    expect(hosts.filter((host) => isInside(host) !== inside)).toEqual([])
   })
 })
 

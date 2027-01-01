@@ -15,13 +15,30 @@ export const telegram = createTelegram(() => {
 
 - `send(html)` does not throw and returns `{ status: 'sent' | 'skipped' }` or `{ status: 'failed', reason }`. Pass every interpolated value through `telegram.escape` yourself.
   Anything longer than 4096 characters is truncated, tags and `&amp;` stay intact. Link preview is off.
-- An empty token or chat gives `skipped` and one log line per process: this is how the lane and the test stand stay silent.
+- An empty token or chat gives `skipped` and one log line per process. So does a server that is not deployed, whatever token it has
+  ([below](#only-a-deployed-server-writes)).
 - One deadline for the whole send, 10 seconds by default (`{ budgetMs }`). There is one retry, on a new connection, if the connection failed before the response;
   there is no retry after the deadline. If Telegram accepts the request and drops the connection without a response, it will get the message twice.
 - A failure is an `info` line without the token or the message text; the package does not create a Sentry event: the caller knows whether the failure matters. If you need an event, call
   `logger.error` on `status: 'failed'`, otherwise nobody will find out about a revoked token.
 - Other Bot API methods (buttons, `sendRichMessage`): `callBotApi(token, method, body, { budgetMs })` returns `result` and throws `BotApiError`
   with `status`, `description`, `retryAfter` and `code`. The error does not contain the token.
+
+### Only a deployed server writes
+
+A token in the environment is no permission, and neither is a production build: one started in a development copy or on a test stand
+would write to real people. Everything described here asks for the sign only production has before it writes: Kubernetes, without the
+marks of a lane and of a test stand. Production outside Kubernetes says it by `SENTRY_DISABLED=0`. Nothing switches this off.
+
+| Not deployed                                     | What happens                                                                                                        |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `createTelegram().send`                          | `skipped`                                                                                                           |
+| `send` of `/telegram/link`, the words of the bot | `none`, silence; the trial message is answered «Telegram здесь не настроен»                                         |
+| `callBotApi`                                     | `BotApiError` with `code: 'NOT_DEPLOYED'`, before any request; methods that read (`get…`, except `getUpdates`) work |
+
+One log line per process says so. In `bun test` a message goes to the function the test has put in place of `fetch` (`spyOn`, `vi.stubGlobal`, an
+assignment); a test that has put none there is refused like any other process. A built server on a test stand has no such way: what it
+would send is checked in unit tests, or with the server started as a deployed one (`SENTRY_DISABLED=0`) whose `fetch` leads to a fake.
 
 ## Connecting people — `/telegram/link`
 
@@ -41,7 +58,7 @@ import { useRuntimeConfig } from 'nuxt/server'
 
 export default defineTelegramLink({
   db, // drizzle over postgres.js or Bun.SQL
-  // Read at every use. An empty token: no bot here, nothing is offered and nothing is sent (lanes, test stands).
+  // Read at every use. An empty token: no bot here, nothing is offered and nothing is sent.
   bot: () => {
     const config = useRuntimeConfig()
     return { token: config.telegramToken, name: 'my_portal_bot', site: 'https://example.com' }
@@ -132,7 +149,7 @@ await telegram.forget(person, tx?) // the person is deleted: `save` is not calle
 await telegram.move(from, to, tx?) // two logins are one person
 ```
 
-- `send` never throws and never logs the token or the text. `none`: no chat, or no bot here. A chat shared by several of them gets one
+- `send` never throws and never logs the token or the text. `none`: no chat, no bot here, or the server is not deployed. A chat shared by several of them gets one
   message. A short «too many requests» (up to 5 s) is waited out. A stopped bot is remembered and forgotten at the next delivery.
   Send after your transaction commits: inside one that has changed the link, the message goes to the former chat and what it told of the
   chat is not written down.
