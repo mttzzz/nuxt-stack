@@ -112,11 +112,14 @@ interface Room {
 /** What was there before the room. */
 const given = new Map<HTMLElement, Pick<Room, 'side'> & { own: number; written: string }>()
 
-function giveRoom(needed: ReadonlyMap<HTMLElement, Room>, isChat: boolean): void {
+/** Whether anything on the page has changed by it. */
+function giveRoom(needed: ReadonlyMap<HTMLElement, Room>, isChat: boolean): boolean {
+  let isChanged = false
   for (const [element, { side, written }] of given) {
     if (needed.get(element)?.side === side) continue
     element.style[side] = written
     given.delete(element)
+    isChanged = true
   }
   for (const [element, { scroller, side, px }] of needed) {
     const written = element.style[side]
@@ -128,12 +131,14 @@ function giveRoom(needed: ReadonlyMap<HTMLElement, Room>, isChat: boolean): void
     given.set(element, room)
     const size = `${String(Math.max(room.own, Math.ceil(px)))}px`
     if (size === written) continue
+    isChanged = true
     const { scrollTop, scrollHeight, clientHeight } = scroller
     element.style[side] = size
     /* A chat read to its end follows new messages only from there. Anywhere else the rows do not move from under the finger. */
     if (isChat && scrollTop > 0 && scrollHeight - clientHeight - scrollTop <= 1)
       scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'instant' })
   }
+  return isChanged
 }
 
 let held: { notices: HTMLElement; lift: number } | undefined
@@ -144,7 +149,7 @@ function lift(notices: HTMLElement, px: number): void {
   held = { notices, lift: px }
 }
 
-function place(): void {
+function place(isAgain = false): void {
   const notices = document.querySelector<HTMLElement>(NOTICES)
   /* Those at the top of the window stand in nobody's way but the header's. */
   if (!notices || notices.style.getPropertyValue('--translate-factor') === '1px') return
@@ -207,7 +212,8 @@ function place(): void {
     if (table) needed.set(table, { scroller, side: 'marginBottom', px: room })
     else needed.set(bar ?? scroller, { scroller, side: bar ? 'marginTop' : 'paddingBottom', px: room })
   }
-  giveRoom(needed, isChat)
+  /* A window as tall as its content grows by the room, and the buttons at its foot move: not after the next pause, or the notice is seen to step. */
+  if (giveRoom(needed, isChat) && !isAgain) place(true)
 }
 
 /** Keeps the page free of the notice whenever `isShown`; at any other time nothing is looked at. Called once in the life of a tab. */

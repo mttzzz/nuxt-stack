@@ -374,6 +374,28 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect((await restsAt()).bottom).toBe((await boxOf(button('Сохранить'))).top - GAP)
     })
 
+    test('a window as tall as its content grows by the room: the notice takes its place once', async () => {
+      await open('/window')
+      const before = await boxOf(page.getByRole('dialog'))
+      await page.evaluate(() => {
+        const lifts: string[] = []
+        Object.assign(globalThis, { lifts })
+        const note = () => {
+          const lift = document.querySelector<HTMLElement>('ol[data-slot="viewport"]')?.style.transform
+          if (lift && lift !== lifts.at(-1)) lifts.push(lift)
+          requestAnimationFrame(note)
+        }
+        requestAnimationFrame(note)
+      })
+      await told()
+      const { bottom } = await restsAt()
+      const grown = await boxOf(page.getByRole('dialog'))
+      expect(grown.bottom - grown.top).toBeGreaterThan(before.bottom - before.top + 10)
+      expect(bottom).toBe(Math.floor((await boxOf(button('Добавить'))).top) - GAP)
+      expect(await page.evaluate(() => Reflect.get(globalThis, 'lifts'))).toHaveLength(1)
+      await expectStill()
+    })
+
     test('the page changes under a standing notice: each place is its own, and nothing is left behind', async () => {
       await open('/')
       await told()
