@@ -134,6 +134,8 @@ describe.each(engines)('$name', ({ launch }) => {
 
     test.each(['window', 'late-window'])('the cross of a window, over it: %s', async (id) => {
       await open()
+      await at('plain').hover()
+      await says('Удалить заявку')
       await at(id).click()
       await page.getByRole('dialog').getByRole('button', { name: 'Закрыть' }).hover()
       await says('Закрыть')
@@ -238,20 +240,57 @@ describe.each(engines)('$name', ({ launch }) => {
     expect(await at('logo').getAttribute('href')).toBeNull()
   })
 
-  /* The mouse crosses the gap while the last one is still going away. */
-  test('from icon to icon over the gap between them', async () => {
+  test('one at a time with a tooltip the project opens by itself', async () => {
     await open()
-    await page.addStyleTag({
-      content: '[data-state=closed]:has(> [role=tooltip]) { animation-duration: 5s !important }',
-    })
     await at('plain').hover()
     await says('Удалить заявку')
-    await away()
-    await page.waitForTimeout(50)
+    await at('own').evaluate((button) => button.dispatchEvent(new FocusEvent('focus')))
+    await says('Своя подсказка')
+    /* Called up by the focus, it does not go with the mouse. */
     await at('fold').hover()
     await says('Свернуть')
-    await page.waitForTimeout(200)
-    expect(await hints()).toEqual(['Свернуть'])
+  })
+
+  test('at the edge of the window it turns to the other side and stays whole', async () => {
+    await open()
+    await page.evaluate(() => {
+      const button = document.querySelector<HTMLElement>('[data-testid=long]')!
+      button.style.cssText = 'position:fixed;right:2px;bottom:2px;z-index:1'
+    })
+    await at('long').hover()
+    await expect.poll(hints).toHaveLength(1)
+    const [hint, button] = [
+      await page.locator('[data-slot=content][role=tooltip]').boundingBox(),
+      await at('long').boundingBox(),
+    ]
+    expect(hint!.x + hint!.width).toBeLessThanOrEqual(1200 - 7)
+    expect(hint!.y + hint!.height).toBeLessThanOrEqual(button!.y)
+  })
+
+  /* The same place and the same look as of a tooltip of the project. */
+  test('it is drawn as a UTooltip is', async () => {
+    await open()
+    const lookOf = async (id: string): Promise<Record<string, unknown>> => {
+      await at(id).hover()
+      await expect.poll(hints).toHaveLength(1)
+      await page.waitForTimeout(200)
+      const button = (await at(id).boundingBox())!
+      return page
+        .locator('[data-slot=content]:is([role=tooltip], :has(> [role=tooltip]))')
+        .evaluate((hint, { x, y, width, height }) => {
+          const own = hint.getBoundingClientRect()
+          const { backgroundColor, color, font, borderRadius, boxShadow, padding } = getComputedStyle(hint)
+          return {
+            ...{ backgroundColor, color, font, borderRadius, boxShadow, padding, height: own.height },
+            below: Math.round(own.top - y - height),
+            aside: Math.abs(Math.round(own.left + own.width / 2 - x - width / 2)) <= 1,
+          }
+        }, button)
+    }
+    const theirs = await lookOf('own')
+    await away()
+    await expect.poll(hints).toEqual([])
+    expect(await lookOf('fold')).toEqual(theirs)
   })
 
   test('a large block has its hint at the mouse, an icon under itself', async () => {

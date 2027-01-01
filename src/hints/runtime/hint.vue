@@ -10,7 +10,8 @@ import { tv } from '@nuxt/ui/utils/tv'
 import { useAppConfig } from 'nuxt/app'
 import { computed, nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue'
 
-import theme from '#build/ui/tooltip'
+/* `?own`: a copy of these few lines, or the file would be cut out of the chunk of the pages. */
+import theme from '#build/ui/tooltip?own'
 import { injectTooltipProviderContext } from '#nuxt-stack/hints/reka'
 
 import { ICON_MAX, speakerAt, wordsOf } from '../words.ts'
