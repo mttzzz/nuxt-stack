@@ -266,7 +266,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await page.locator('[style*="padding-bottom"], [style*="margin-top"]').count()).toBe(0)
     })
 
-    test.each(['flow', 'mark'])(
+    test.each(['flow', 'former', 'mark'])(
       'a map dragged by hand stays under it, and only what stands beside lifts it: %s',
       async (by) => {
         const drag = async (): Promise<number[]> => {

@@ -12,8 +12,9 @@ import { PRESSABLE } from './pressable.ts'
 const NOTICES = 'ol[data-slot="viewport"]'
 const CONTROL = `${PRESSABLE}, [role="option"], [contenteditable="true"]`
 const FIELD = 'input, textarea, [contenteditable="true"]'
-/** What the person drags to and fro: of Vue Flow, and of whatever else the project marks. The buttons beside it stand. */
-const DRAGGED = '.vue-flow__transformationpane, [data-pannable]'
+/** What the person drags to and fro: of Vue Flow (`@xyflow/vue`, and its former package), and of whatever else the project marks. The buttons beside it
+ *  stand. */
+const DRAGGED = '.vue-flow__viewport, .vue-flow__transformationpane, [data-pannable]'
 
 /** As Nuxt UI leaves between a notice and the edge of the window. */
 const GAP_PX = 16
