@@ -16,6 +16,8 @@ export interface Hand {
   radius: number
   /** Buttons pressed on earlier pages. */
   pressed: Set<string>
+  /** Fields in a row that were tapped and have opened no keyboard. */
+  deaf?: number
 }
 
 /** The boxes come in whole points, and a line may round otherwise. */
@@ -23,6 +25,8 @@ const SLACK = 2
 /** After a turn an iPhone tells of the strip over the keys only, or of the keyboard it had before. A number this far from the measured one is
  *  wrong; keyboards differ by less: one offers passwords, another has digits. */
 const LIE = 60
+/** So many fields without a keyboard one after another are no chance. */
+const MOST_DEAF = 8
 const TOASTS = 'ol[data-slot="viewport"]'
 /** A page moves its shell only when the numbers of the keyboard have settled. */
 const FOLLOW_MS = 1_200
@@ -132,18 +136,22 @@ async function covered(window: HeldWindow, header: string | undefined): Promise<
 }
 
 /** Taps the field and looks at what the keyboard leaves; `whileOpen`: something more to do before it is closed. */
-export async function typeInto(
-  { window }: Hand,
-  field: Spot,
-  whileOpen?: () => Promise<Finding[]>,
-): Promise<Finding[]> {
+export async function typeInto(hand: Hand, field: Spot, whileOpen?: () => Promise<Finding[]>): Promise<Finding[]> {
+  const { window } = hand
   const header = await window.call('header')
   /* A list with a search puts the finger's keyboard up by itself. */
   const isUp = await isTyping(window)
   const before = await poseOf(window)
   if (!isUp) await window.click(field)
-  /* A field of a date or a list opens no keyboard. */
-  if (!(await until(() => isTyping(window), 1_500))) return []
+  if (!(await until(() => isTyping(window), 1_500))) {
+    /* A field of a date or a list opens no keyboard. Many of them one after another are a device that does not hear the finger, and nothing found on
+       it means nothing. */
+    hand.deaf = (hand.deaf ?? 0) + 1
+    if (hand.deaf < MOST_DEAF) return []
+    hand.deaf = 0
+    throw new Error(`${String(MOST_DEAF)} полей подряд не открыли клавиатуру`)
+  }
+  hand.deaf = 0
   await window.still()
   const found = await covered(window, header)
   if (whileOpen) found.push(...(await whileOpen()))

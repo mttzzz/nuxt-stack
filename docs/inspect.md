@@ -144,7 +144,7 @@ bunx nuxt-stack inspect --ios --only /orders
   `.tmp/inspect/pictures/ios/`, the summary in `.tmp/inspect/ios.json`. What a device did not reach is named in `failures`.
 - Writes are refused from the first press, as in the walk above. The pages get no live messages. No file is saved: iOS would show it over the whole screen instead
   of the app.
-- A hundred pages take about ten minutes, twenty about five: three quarters of a minute of it is the start of the devices.
+- Twenty pages take about five minutes, a hundred about eighteen: the newest iPhone, which turns every page, is the last to end.
 
 ### What is looked at, and on what
 
