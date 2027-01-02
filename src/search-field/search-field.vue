@@ -75,7 +75,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
 
 /* The least width of an element in a row is that of what is in it, and never more than `max-width`: so a hidden copy of the hint holds the field, and
    a place narrower than the hint does not burst. The copy has the classes of the field itself, whatever size and padding the project gave it. */
-const COPY = 'invisible h-0 py-0 pe-2.5 overflow-hidden whitespace-nowrap before:content-[attr(data-hint)]'
+const COPY = 'invisible h-0 min-h-0! py-0 pe-2.5 overflow-hidden whitespace-nowrap before:content-[attr(data-hint)]'
 const look = computed(() => ({
   ...ui,
   root: ['max-w-full shrink-[100] flex-col justify-center', ui?.['root']],
