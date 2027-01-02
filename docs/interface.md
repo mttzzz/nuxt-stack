@@ -25,7 +25,7 @@ A custom element also means keyboard, focus, screen reader, dark theme and phone
 | `<dialog>`, a custom layer, `role="dialog"`               | `UModal`, `USlideover`, `UPopover`                                                                               |
 | `animate-pulse` on a `div`                                | `USkeleton`                                                                                                      |
 | a chart made of `div`s, your own SVG or `UChart`          | Unovis (`@unovis/vue`) — an exception to the rule, see below                                                     |
-| a browser tooltip, `title`                                | `UTooltip`, its text as `aria-label` for a bare icon; guard `browserTooltips`                                    |
+| a browser tooltip, `title`                                | an `aria-label` for [a bare icon](#a-bare-icon-says-what-it-does), `UTooltip` elsewhere; guard `browserTooltips` |
 | `confirm()`, `alert()`                                    | `UModal` via `useOverlay`                                                                                        |
 | a card made of a `div` with your own class                | `UCard`, the look goes in the theme; clickable as a whole — `UPageCard`                                          |
 | a metric tile                                             | `UPageCard`                                                                                                      |
@@ -149,6 +149,30 @@ async function returnToSelf() {
 - A test finds the link by the name and the e-mail together: `getByRole('link', { name: 'Anna Kim' })` without `exact`.
 - **The footer has the padding of the body above it**, or the picture stands beside the line of the icons: of itself both have the same. Where you gave the body `p-2`, give the footer `p-2` too.
 - The page `to` leads to is marked as an entry of the menu is, for a screen reader too.
+
+## A bare icon says what it does
+
+The package has one tooltip for the whole portal, and it goes to whatever the mouse is over. Nothing is written for it:
+
+```vue
+<UButton icon="i-lucide-trash-2" aria-label="Удалить заказ" />
+```
+
+- **Who speaks:** a button or a link whose words cannot be seen: none at all, only a symbol or a number beside the icon, or words kept for a screen reader (`sr-only`, or hidden on a
+  narrow window). It says its `aria-label`, otherwise those unseen words. A disabled one speaks too, and so does a small image with `role="img"` and an `aria-label`.
+- **Who is silent:** what has words to be seen; what has a `UTooltip`, a card under the mouse or a `title` of its own; a button whose menu or window is open; a switch and a checkbox
+  (their words stand beside them); the arrow inside a field with a list; an image beside the same words; anything larger than 240×96 px: a picture, a chart, a link over a whole card.
+- **`data-hint="…"`** on anything says those words instead: a block of a calendar, a mark in a list of hundreds, where a `UTooltip` around each would cost more than the
+  rows. The same words as those of the element are shown only while they are cut. On a large block the tooltip stands at the mouse.
+- **`data-hint=""`** keeps an element silent with all that is in it.
+- **The keyboard:** a step onto such an icon (Tab, the arrows) says its name too. A focus given back by a closed menu does not.
+- **Its look and its delay** are those of every `UTooltip` of yours: the `tooltip` of your theme and `<UApp :tooltip>`. Only one tooltip stands at a time. It needs `UApp`.
+- **A `UTooltip` of your own around a bare icon** is needed only for words other than its name or for a key (`kbds`): remove the rest, each is a component per icon.
+- **A finger sees no tooltips:** what matters stands on the page. A phone does not even load the code of the hints, a computer does with the first move of the mouse.
+- **Escape** closes the list or the window under a tooltip at once, a `UTooltip` of yours too. Reka alone closes the tooltip first, and the list only at the next press.
+- **A browser test** that looks for the words of an icon by text while the mouse rests on it finds them twice: look for the button by its role and name.
+- **A tooltip layer of your own** that serves `data-hint` or bare icons has to go: the two would take the place from each other.
+- `stack: { hints: false }` turns all of this off, the cure of Escape included.
 
 ## The search field
 

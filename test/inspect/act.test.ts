@@ -93,6 +93,23 @@ describe.concurrent('правильные страницы', () => {
   })
 })
 
+test('icons are hovered one of each look, and nothing is pressed', async () => {
+  const step = STEPS.find(({ name }) => name === 'компьютер')!
+  let seen: unknown
+  const { failures } = await inspect('/icon-rows', [
+    {
+      ...step,
+      async run(window, tools) {
+        const found = await step.run(window, tools)
+        seen = await window.page.evaluate('({ hovered, pressed })')
+        return found
+      },
+    },
+  ])
+  expect(failures).toEqual([])
+  expect(seen).toEqual({ hovered: ['Изменить 1', 'Удалить 1'], pressed: 0 })
+})
+
 describe('a write that leaves long after its button', () => {
   const buttons = STEPS.find(({ name }) => name === 'кнопки')!
   const next: Step = {

@@ -145,6 +145,7 @@ export const FINDS: ReadonlySet<keyof PageApi> = new Set<keyof PageApi>([
   'underEdges',
   'uninvited',
   'typing',
+  'verdictOnHint',
 ])
 
 const contextOptions = (origin: string, zone = 'Europe/Minsk'): BrowserContextOptions => ({

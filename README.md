@@ -77,6 +77,7 @@ export default defineNuxtConfig({
 | `stack.version`        | [polling for a new build and the notice of it](docs/version.md)                                            | `false`  |
 | `stack.unknownApi`     | [404 for an unknown `/api/**`](docs/version.md)                                                            | `false`  |
 | `stack.mobile`         | [Nuxt UI shell and modals above the phone keyboard](docs/interface.md#phone-and-tablet)                    | `false`  |
+| `stack.hints`          | [a bare icon says what it does](docs/interface.md#a-bare-icon-says-what-it-does)                           | `false`  |
 | `stack.keepFetchRetry` | [`$fetch` without retries](docs/errors.md)                                                                 | `true`   |
 
 The factory defaults of `nuxt.config.ts` (the `bun` preset, server auto-import, compression, icons) are in [docs/defaults.md](docs/defaults.md); what the

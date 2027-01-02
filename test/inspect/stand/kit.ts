@@ -36,6 +36,8 @@ export interface Kit {
   form: (send: () => Promise<void>) => void
   /** The `open` button shows and hides the window; `byEscape: false`: Escape does not close it. */
   popover: (html: string, options?: { byEscape: boolean }) => void
+  /** One tooltip for all bare icons, as the package has it. */
+  hints: () => void
   /** The button opens a popup that follows it, as floating-ui places one. */
   anchored: (id: string, html: string) => void
   /**
@@ -177,6 +179,22 @@ export function installKit(routes: string[]): void {
     void list()
   }
 
+  function hints(): void {
+    const tooltip = document.createElement('div')
+    tooltip.role = 'tooltip'
+    tooltip.style.cssText = 'position:fixed;pointer-events:none;background:#fff'
+    document.addEventListener('pointerover', ({ target, pointerType }) => {
+      const icon = (target as Element).closest('button')
+      const words = icon?.innerText.trim() ?? ''
+      if (pointerType === 'touch' || !icon || (/\p{L}/u.test(words) && !icon.querySelector('span')))
+        return tooltip.remove()
+      const { left, bottom } = icon.getBoundingClientRect()
+      Object.assign(tooltip.style, { left: `${left}px`, top: `${bottom + 4}px` })
+      tooltip.textContent = icon.ariaLabel ?? words
+      document.body.append(tooltip)
+    })
+  }
+
   function anchored(id: string, html: string): void {
     const holder = document.body.appendChild(document.createElement('div'))
     const place = (): void => {
@@ -218,6 +236,7 @@ export function installKit(routes: string[]): void {
       instead,
       form,
       popover,
+      hints,
       anchored,
       cardList,
     } satisfies Kit,
