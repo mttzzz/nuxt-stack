@@ -1,0 +1,65 @@
+/* What a form tells of what has come back, and where the quiet word about it stands. */
+
+import { type ComponentInternalInstance, shallowReactive, watch } from 'vue'
+
+import { keeping } from './keepers.ts'
+import type { KeptWork } from './types.ts'
+
+/** Of the state of a form, as `toRaw` gives it. */
+const byState = new WeakMap<object, KeptWork>()
+/** Of the component that has called `useEditForm`, for a form that is given a copy of the state. */
+const byOwner = new WeakMap<ComponentInternalInstance, KeptWork>()
+/** Which form of the page draws the word; also where the form stands. */
+export const formOf = new WeakMap<KeptWork, HTMLElement>()
+
+export function register(work: KeptWork, state: object, owner: ComponentInternalInstance | null): void {
+  byState.set(state, work)
+  if (owner) byOwner.set(owner, work)
+}
+
+export function workOf(state: object | undefined, owner: ComponentInternalInstance | null): KeptWork | undefined {
+  const own = state && byState.get(state)
+  if (own) return own
+  for (let at = owner; at; at = at.parent) {
+    const work = byOwner.get(at)
+    if (work) return work
+  }
+  return undefined
+}
+
+type Told = { -readonly [Name in Exclude<keyof KeptWork, 'insist' | 'undo' | 'isKept'>]: KeptWork[Name] }
+
+export const NOTHING: Told = { isReturned: false, hasGaps: false, files: [], isOutdated: false, isUnsure: false }
+
+export const createWork = (
+  actions: Pick<KeptWork, 'undo' | 'isKept'> & Partial<Pick<KeptWork, 'insist'>>,
+): Told & KeptWork => shallowReactive({ ...NOTHING, insist() {}, ...actions })
+
+export const isTold = ({ isReturned, isOutdated, files }: KeptWork): boolean =>
+  isReturned || isOutdated || files.length > 0
+
+/** Draws the word as soon as there is one; until then its code is not asked for. */
+export function tell(work: KeptWork, form?: HTMLElement): () => void {
+  let isOver = false
+  let erase: (() => void) | undefined
+  async function draw(): Promise<void> {
+    try {
+      const put = await keeping.draw?.()
+      if (!isOver) erase = put?.(work, form)
+    } catch {
+      /* The code has not come: what was typed is back all the same. */
+    }
+  }
+  const stop = watch(
+    () => isTold(work),
+    (isSaid) => {
+      if (isSaid && erase === undefined) void draw()
+    },
+    { immediate: true },
+  )
+  return () => {
+    isOver = true
+    stop()
+    erase?.()
+  }
+}

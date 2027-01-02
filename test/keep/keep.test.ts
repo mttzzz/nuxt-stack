@@ -1,0 +1,673 @@
+import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+
+import type { Browser, Page } from 'playwright-core'
+
+import { engines } from '../errors/helpers/browsers.ts'
+import { release } from '../version/helpers/portal.ts'
+import { KEY, keptOver, openTab, reload, settled, startPortal } from './helpers/portal.ts'
+
+/* What a reload of the tab brings back, in a production build of a portal that has written nothing for it. */
+setDefaultTimeout(120_000)
+
+declare const sign: (who: string) => void
+declare const go: (path: string) => Promise<void>
+declare const stateOf: () => Record<string, unknown>
+declare const draftOf: () => { script: unknown[]; prompt: string; model: string }
+declare const dayOf: () => number | undefined
+declare const fill: (lines: number) => void
+declare const attach: () => void
+declare const wizard: { isReturned: boolean; hasGaps: boolean; files: string[]; undo: () => void }
+
+let portal: Awaited<ReturnType<typeof startPortal>>
+beforeAll(async () => {
+  portal = await startPortal()
+}, 300_000)
+afterAll(() => portal?.stop())
+
+describe.each(engines)('$name', ({ launch }) => {
+  let browser: Browser
+  let page: Page
+  const errors: string[] = []
+  beforeAll(async () => {
+    browser = await launch()
+  })
+  afterAll(() => browser.close())
+  afterEach(async () => {
+    await page.context().close()
+    expect(errors.splice(0)).toEqual([])
+  })
+
+  async function open(path: string, options?: Parameters<typeof openTab>[2]): Promise<void> {
+    page = await openTab(browser, portal.origin + path, options)
+    page.on('pageerror', ({ message }) => errors.push(message))
+  }
+  const field = (name: string) => page.getByLabel(name, { exact: true })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const word = () => page.getByRole('status').filter({ hasText: /Вернули|Файлы|изменили, их/u })
+  const option = (name: string) => page.getByRole('option', { name, exact: true }).click()
+  const colleague = (changes: object) =>
+    page.evaluate((next) => {
+      const row = JSON.parse(localStorage.getItem('client') ?? '{}')
+      localStorage.setItem('client', JSON.stringify({ ...row, ...next, updatedAt: '2027-01-01T00:00:09.000Z' }))
+    }, changes)
+  const sent = () => page.evaluate(() => JSON.parse(localStorage.getItem('sent') ?? '[]') as object[])
+
+  describe('the edit form', () => {
+    test('what was changed is back, with a word about it; the rest is the record as it is now', async () => {
+      await open('/edit')
+      expect(await word().count()).toBe(0)
+      await field('Имя').fill('Анна Мария')
+      await field('Ответственный').click()
+      await option('Вера')
+      await field('Цена').fill('250')
+      await colleague({ note: 'чужая' })
+      await reload(page)
+      expect(await field('Имя').inputValue()).toBe('Анна Мария')
+      expect(await field('Ответственный').innerText()).toBe('Вера')
+      expect(await field('Цена').inputValue()).toBe('250')
+      expect(await field('Заметка').inputValue()).toBe('чужая')
+      await word().getByText('Вернули то, что вы вводили.').waitFor()
+
+      await button('Сохранить').click()
+      await page.getByText('Сохранено').waitFor()
+      expect(await sent()).toEqual([{ name: 'Анна Мария', owner: 3, price: 250 }])
+      expect(await word().count()).toBe(0)
+      await reload(page)
+      expect(await word().count()).toBe(0)
+    })
+
+    test('a colleague has changed the same field meanwhile: the dispute the form always shows, nothing written over', async () => {
+      await open('/edit')
+      await field('Телефон').fill('200')
+      await colleague({ phone: '300' })
+      await reload(page)
+      expect(await field('Телефон').inputValue()).toBe('200')
+      await page.getByText('Новый вариант: 300').waitFor()
+      await button('Сохранить').click()
+      await page.getByText('кто-то изменил те же поля').waitFor()
+      expect(await sent()).toEqual([])
+    })
+
+    test('he has typed what the record holds by now: there is nothing to tell', async () => {
+      await open('/edit')
+      await field('Телефон').fill('300')
+      await colleague({ phone: '300' })
+      await reload(page)
+      expect(await word().count()).toBe(0)
+      await field('Имя').waitFor()
+    })
+
+    test('«Убрать введённое» gives the record back, and the next reload has nothing', async () => {
+      await open('/edit')
+      await field('Имя').fill('Другая')
+      await reload(page)
+      await button('Убрать введённое').click()
+      expect(await field('Имя').inputValue()).toBe('Анна')
+      expect(await word().count()).toBe(0)
+      await reload(page)
+      expect(await field('Имя').inputValue()).toBe('Анна')
+    })
+
+    test('reset by the person: nothing is kept', async () => {
+      await open('/edit')
+      await field('Имя').fill('Другая')
+      await button('Сбросить').click()
+      await reload(page)
+      expect(await field('Имя').inputValue()).toBe('Анна')
+      expect(await word().count()).toBe(0)
+    })
+
+    test('a second reload keeps it as well', async () => {
+      await open('/edit')
+      await field('Имя').fill('Другая')
+      await reload(page)
+      await page.reload({ waitUntil: 'commit' })
+      await reload(page)
+      expect(await field('Имя').inputValue()).toBe('Другая')
+    })
+
+    test('without `UForm` the word stands where all notices do', async () => {
+      await open('/edit?bare')
+      await field('Имя').fill('Другая')
+      await reload(page)
+      expect(await field('Имя').inputValue()).toBe('Другая')
+      await page.locator('ol[data-slot="viewport"] > li').filter({ hasText: 'Вернули то, что вы вводили.' }).waitFor()
+    })
+
+    test('a form that saves by itself does not save because it was filled back', async () => {
+      await open('/edit?auto')
+      await page.route('**/api/save', (route) => route.abort())
+      await field('Имя').fill('Другая')
+      await page.waitForTimeout(300)
+      await page.evaluate(() => localStorage.removeItem('sent'))
+      await page.unroute('**/api/save')
+      await reload(page)
+      await page.waitForTimeout(500)
+      expect(await field('Имя').inputValue()).toBe('Другая')
+      expect(await sent()).toEqual([])
+      await page.getByText('Проверьте и сохраните.').waitFor()
+      await button('Сохранить').click()
+      await page.getByText('Сохранено').waitFor()
+      expect(await sent()).toEqual([{ name: 'Другая' }])
+    })
+  })
+
+  describe('a plain form', () => {
+    test('every kind of field is back, a list that depends on another one too', async () => {
+      await open('/plain')
+      await field('Название').fill('Заказ')
+      await field('Описание').fill('Две\nстроки')
+      await field('Ответственный').click()
+      await option('Борис')
+      await field('Город').click()
+      await option('Минск')
+      await field('Улица').click()
+      await option('Немига')
+      await field('Количество').fill('12')
+      await page.getByRole('switch', { name: 'Срочно' }).click()
+      await page.getByRole('checkbox', { name: 'Оплачено' }).click()
+      await page.getByRole('radio', { name: 'two' }).click()
+      await field('Метки').fill('важно')
+      await page.keyboard.press('Enter')
+      await field('День').fill('2027-02-03')
+      await page.locator('[data-testid="editor"] [contenteditable]').fill('Жирный текст')
+      await field('Строка 1').fill('первая')
+      await button('Добавить строку').click()
+      await field('Строка 2').fill('вторая')
+      const before = await page.evaluate(() => stateOf())
+      expect(before).toMatchObject({ owner: 2, street: 'Немига', count: 12, isUrgent: true, isPaid: true, kind: 'two' })
+
+      await reload(page)
+      expect(await page.evaluate(() => stateOf())).toEqual(before)
+      await word().getByText('Вернули то, что вы вводили.').waitFor()
+      expect(await field('Строка 2').inputValue()).toBe('вторая')
+      expect(await field('Улица').innerText()).toBe('Немига')
+      expect(await sent()).toEqual([])
+    })
+
+    test('a list or a tick alone is a change as well', async () => {
+      await open('/plain')
+      await page.getByRole('checkbox', { name: 'Оплачено' }).click()
+      await reload(page)
+      expect(await page.getByRole('checkbox', { name: 'Оплачено' }).isChecked()).toBe(true)
+    })
+
+    test('a form filled by an answer: what was typed comes back after it', async () => {
+      await open('/plain?late')
+      expect(await field('Название').inputValue()).toBe('Анна')
+      await field('Название').fill('Анна Мария')
+      await field('Описание').fill('Моё')
+      await reload(page)
+      expect(await field('Название').inputValue()).toBe('Анна Мария')
+      expect(await field('Описание').inputValue()).toBe('Моё')
+    })
+
+    test('somebody has changed the field since: it is left alone, and the person decides', async () => {
+      await open('/plain?late')
+      await field('Название').fill('Анна Мария')
+      await field('Описание').fill('Моё')
+      await colleague({ name: 'Ольга' })
+      await reload(page)
+      expect(await field('Название').inputValue()).toBe('Ольга')
+      expect(await field('Описание').inputValue()).toBe('Моё')
+      await word().getByText('Часть полей с тех пор изменили, их не трогали.').waitFor()
+      await button('Вернуть мои').click()
+      expect(await field('Название').inputValue()).toBe('Анна Мария')
+      await button('Убрать введённое').click()
+      expect(await field('Название').inputValue()).toBe('Ольга')
+      expect(await field('Описание').inputValue()).toBe('')
+    })
+
+    test('«Сбросить» after it has come back empties the form for good', async () => {
+      await open('/plain')
+      await field('Название').fill('Заказ')
+      await reload(page)
+      await button('Сбросить').click()
+      await page.waitForTimeout(200)
+      expect(await field('Название').inputValue()).toBe('')
+      await reload(page)
+      expect(await field('Название').inputValue()).toBe('')
+      expect(await word().count()).toBe(0)
+    })
+
+    test('a form that is sent and stays is saved; one that was refused is not', async () => {
+      await open('/plain')
+      await field('Название').fill('Заказ')
+      await button('Сохранить').click()
+      await page.getByText('Сохранено', { exact: true }).waitFor()
+      await reload(page)
+      expect(await field('Название').inputValue()).toBe('')
+
+      await field('Название').fill('Ещё один')
+      await page.route('**/api/save', (route) => route.fulfill({ status: 500, json: {} }))
+      await button('Сохранить').click()
+      await page.getByText('Не сохранено').waitFor()
+      await reload(page)
+      expect(await field('Название').inputValue()).toBe('Ещё один')
+    })
+
+    test('it was on its way when the page left: the word says to look first, and nothing is sent again', async () => {
+      await open('/plain')
+      await field('Название').fill('Платёж')
+      await button('Сохранить').click()
+      await page.waitForTimeout(200)
+      await reload(page)
+      await word().getByText('Форма уже отправлялась').waitFor()
+      expect(await sent()).toHaveLength(1)
+    })
+
+    test('a file is only named', async () => {
+      await open('/plain')
+      await field('Название').fill('Заказ')
+      await field('Файл').setInputFiles({ name: 'смета.pdf', mimeType: 'application/pdf', buffer: Buffer.from('x') })
+      await reload(page)
+      await word().getByText('Файлы выберите заново: смета.pdf.').waitFor()
+      expect(await field('Название').inputValue()).toBe('Заказ')
+    })
+
+    test('a form nobody submits may save on a change: it is not filled, so it saves nothing', async () => {
+      await open('/plain?auto')
+      await field('Название').fill('Заказ')
+      await page.waitForTimeout(300)
+      await page.evaluate(() => localStorage.removeItem('sent'))
+      await reload(page)
+      await page.waitForTimeout(300)
+      expect(await sent()).toEqual([])
+    })
+  })
+
+  describe('windows', () => {
+    test('what was typed in the window of one order comes back there, and not in that of another', async () => {
+      await open('/windows')
+      await button('Комментарий 1').click()
+      await page.getByRole('textbox', { name: 'Комментарий' }).fill('Позвонить')
+      await page.getByRole('switch', { name: 'Срочно' }).click()
+      await reload(page)
+      expect(await page.getByRole('dialog').count()).toBe(0)
+      await button('Комментарий 2').click()
+      expect(await page.getByRole('textbox', { name: 'Комментарий' }).inputValue()).toBe('')
+      await page.keyboard.press('Escape')
+      await button('Комментарий 1').click()
+      expect(await page.getByRole('textbox', { name: 'Комментарий' }).inputValue()).toBe('Позвонить')
+      expect(await page.getByRole('switch', { name: 'Срочно' }).isChecked()).toBe(true)
+      await word().waitFor()
+
+      await page.keyboard.press('Escape')
+      await page.getByRole('dialog').waitFor({ state: 'detached' })
+      await reload(page)
+      await button('Комментарий 1').click()
+      expect(await page.getByRole('textbox', { name: 'Комментарий' }).inputValue()).toBe('')
+    })
+
+    test('the window over a record opens by itself with what was typed; closed by the person it does not', async () => {
+      await open('/windows')
+      await button('Изменить клиента').click()
+      await field('Имя').fill('Другая')
+      await reload(page)
+      await page.getByRole('dialog', { name: 'Клиент' }).waitFor()
+      expect(await field('Имя').inputValue()).toBe('Другая')
+      await word().waitFor()
+
+      await page.keyboard.press('Escape')
+      await page.getByRole('dialog').waitFor({ state: 'detached' })
+      await reload(page)
+      expect(await page.getByRole('dialog').count()).toBe(0)
+      await button('Изменить клиента').click()
+      expect(await field('Имя').inputValue()).toBe('Анна')
+    })
+  })
+
+  describe('whose it is, and for how long', () => {
+    test('«Обновить» of the notice brings it back, and a page that asks «leave?» keeps quiet about what is kept', async () => {
+      await open('/edit?ask')
+      const asked: string[] = []
+      page.on('dialog', (dialog) => {
+        asked.push(dialog.type())
+        void dialog.accept()
+      })
+      await field('Имя').fill('Другая')
+      await release(page)
+      const loaded = page.waitForEvent('load')
+      await button('Обновить').click()
+      await loaded
+      await settled(page)
+      expect(asked).toEqual([])
+      expect(await field('Имя').inputValue()).toBe('Другая')
+      await reload(page)
+      expect(asked).toEqual(['beforeunload'])
+    })
+
+    test('another person in the same tab gets nothing, and the first one neither after that', async () => {
+      await open('/plain')
+      await field('Название').fill('Заказ')
+      await page.evaluate(() => localStorage.setItem('who', 'boris'))
+      await reload(page)
+      expect(await field('Название').inputValue()).toBe('')
+      await page.evaluate(() => localStorage.setItem('who', 'anna'))
+      await reload(page)
+      expect(await field('Название').inputValue()).toBe('')
+    })
+
+    test('signing out forgets what waits in another page of the tab', async () => {
+      await open('/plain')
+      await field('Название').fill('Заказ')
+      await page.reload()
+      await page.waitForFunction(() => 'go' in window)
+      await page.evaluate(() => go('/'))
+      await page.evaluate(() => sign(''))
+      await page.evaluate(() => sign('anna'))
+      await page.evaluate(() => go('/plain'))
+      await settled(page)
+      expect(await field('Название').inputValue()).toBe('')
+    })
+
+    test('signed out and then reloaded: the storage is empty', async () => {
+      await open('/plain')
+      await field('Название').fill('Заказ')
+      await page.evaluate(() => sign(''))
+      expect(await keptOver(page)).toBe('')
+    })
+
+    test('an «enter as» visit keeps nothing and is given nothing', async () => {
+      await open('/plain')
+      await field('Название').fill('Заказ')
+      await page.evaluate(() => localStorage.setItem('who', 'by anna'))
+      await reload(page)
+      expect(await field('Название').inputValue()).toBe('')
+      await field('Название').fill('В гостях')
+      expect(await keptOver(page)).toBe('')
+      expect(await field('Название').inputValue()).toBe('')
+    })
+
+    test('a guest: nothing is kept', async () => {
+      await open('/public', { who: '' })
+      await field('Вопрос').fill('Сколько?')
+      expect(await keptOver(page)).toBe('')
+    })
+
+    test('a day later, or opened anew, it is not there', async () => {
+      await open('/plain')
+      await field('Название').fill('Заказ')
+      await page.goto(`${portal.origin}/plain`)
+      await settled(page)
+      expect(await field('Название').inputValue()).toBe('')
+
+      await field('Название').fill('Заказ')
+      await page.context().addInitScript((key) => {
+        const text = sessionStorage.getItem(key)
+        if (text)
+          sessionStorage.setItem(
+            key,
+            text.replaceAll(/"at":(?<at>\d+)/gu, (_, at) => `"at":${at - 90_000_000}`),
+          )
+      }, KEY)
+      await reload(page)
+      expect(await field('Название').inputValue()).toBe('')
+    })
+
+    test('another tab gets nothing, though it starts with a copy of the storage', async () => {
+      await open('/plain')
+      await field('Название').fill('Заказ')
+      await page.reload()
+      await settled(page)
+      await field('Описание').fill('Ещё')
+      const opening = page.waitForEvent('popup')
+      await page.evaluate(() => void window.open('/plain'))
+      const copy = await opening
+      await settled(copy)
+      await copy.reload()
+      await settled(copy)
+      expect(await copy.getByLabel('Название').inputValue()).toBe('')
+      await reload(page)
+      expect(await field('Название').inputValue()).toBe('Заказ')
+    })
+
+    test('a phone throws the hidden page away: what was typed is back; a page that is looked at leaves nothing behind', async () => {
+      await open('/plain')
+      await field('Название').fill('Заказ')
+      const look = (state: string) =>
+        page.evaluate((next) => {
+          Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => next })
+          document.dispatchEvent(new Event('visibilitychange'))
+        }, state)
+      const stored = () => page.evaluate((key) => sessionStorage.getItem(key), KEY)
+      expect(await stored()).toBeNull()
+      await look('hidden')
+      expect(await stored()).toContain('Заказ')
+      await look('visible')
+      expect(await stored()).toBeNull()
+    })
+
+    test('a storage that is forbidden or full: everything works, nothing is kept', async () => {
+      for (const kind of ['forbidden', 'full']) {
+        const tab = await openTab(browser, `${portal.origin}/`)
+        tab.on('pageerror', ({ message }) => errors.push(message))
+        await tab.context().addInitScript((how) => {
+          const fail = () => {
+            throw new DOMException('no', how === 'full' ? 'QuotaExceededError' : 'SecurityError')
+          }
+          if (how === 'full') Storage.prototype.setItem = fail
+          else Object.defineProperty(window, 'sessionStorage', { get: fail })
+        }, kind)
+        page = tab
+        await page.evaluate(() => localStorage.setItem('client', '{}'))
+        await page.goto(`${portal.origin}/plain`)
+        await field('Название').fill('Заказ')
+        await button('Добавить строку').click()
+        await reload(page)
+        expect(await field('Название').inputValue()).toBe('')
+        await field('Название').fill('Работает')
+        if (kind === 'full') await tab.context().close()
+      }
+    })
+  })
+
+  describe('another build', () => {
+    const rewrite = (change: string) =>
+      page.context().addInitScript(
+        ([key, code]) => {
+          const text = sessionStorage.getItem(key)
+          if (!text) return
+          const bundle = JSON.parse(text)
+          // oxlint-disable-next-line typescript/no-implied-eval -- the test says what the other build has written
+          for (const entry of bundle.entries) new Function('entry', code)(entry)
+          sessionStorage.setItem(key, JSON.stringify(bundle))
+        },
+        [KEY, change] as const,
+      )
+
+    test('a field that is gone or holds something else is dropped, the rest is back, and the word says so', async () => {
+      await open('/plain')
+      await field('Название').fill('Заказ')
+      await field('Описание').fill('Слова')
+      await rewrite(`
+        entry.value.fields.about = [['a'], ['b', 'c']]
+        entry.value.fields.gone = ['', 'x']
+      `)
+      await reload(page)
+      expect(await field('Название').inputValue()).toBe('Заказ')
+      expect(await field('Описание').inputValue()).toBe('')
+      await word().getByText('Вернули не всё').waitFor()
+    })
+
+    test('nonsense in the storage breaks nothing', async () => {
+      await open('/edit')
+      await field('Имя').fill('Другая')
+      await rewrite('entry.value.fields = { name: 5, phone: [{ "~": "calendar", value: 1 }, null], note: null }')
+      await reload(page)
+      expect(await field('Имя').inputValue()).toBe('Анна')
+      await page.context().addInitScript((key) => sessionStorage.setItem(key, '{"person":"anna","entries":[1]}'), KEY)
+      await reload(page)
+      expect(await field('Имя').inputValue()).toBe('Анна')
+    })
+  })
+
+  describe('with a line: `useKept`', () => {
+    test('a text, a chosen tab and the card that was open', async () => {
+      await open('/kept')
+      await field('Ответ').fill('Добрый день')
+      await page.getByRole('tab', { name: 'Вторая' }).click()
+      await button('Карточка 7').click()
+      await reload(page)
+      await page.getByRole('dialog', { name: 'Карточка 7' }).waitFor()
+      await page.keyboard.press('Escape')
+      await page.getByRole('dialog').waitFor({ state: 'detached' })
+      expect(await field('Ответ').inputValue()).toBe('Добрый день')
+      expect(await page.getByRole('tab', { name: 'Вторая' }).getAttribute('aria-selected')).toBe('true')
+
+      await button('Отправить').click()
+      await reload(page)
+      expect(await field('Ответ').inputValue()).toBe('')
+      expect(await page.getByRole('dialog').count()).toBe(0)
+    })
+
+    test('`forget`: what stands there is saved', async () => {
+      await open('/kept')
+      await field('Ответ').fill('Записано')
+      await button('Запомнить').click()
+      await reload(page)
+      expect(await field('Ответ').inputValue()).toBe('')
+    })
+
+    test('a draft of hundreds of kilobytes, with a date; a file is named', async () => {
+      await open('/kept')
+      await page.evaluate(() => {
+        fill(2000)
+        attach()
+      })
+      const before = await page.evaluate(() => draftOf())
+      expect(JSON.stringify(before).length).toBeGreaterThan(300_000)
+      await reload(page)
+      const after = await page.evaluate(() => draftOf())
+      expect(after.script).toEqual(before.script)
+      expect(after.prompt).toBe('Кот на крыше')
+      expect(await page.evaluate(() => dayOf())).toBe(1_800_000_000_000)
+      await page.getByText('Файлы выберите заново: маска.png.').waitFor()
+      await button('Убрать введённое').click()
+      expect(await page.getByTestId('prompt').innerText()).toBe('')
+      await reload(page)
+      expect(await page.evaluate(() => wizard.isReturned)).toBe(false)
+    })
+
+    test('it no longer fits: the project says so, or the kind of a field', async () => {
+      await open('/kept')
+      await page.evaluate(() => fill(2))
+      await page.context().addInitScript((key) => {
+        const text = sessionStorage.getItem(key)
+        if (text) sessionStorage.setItem(key, text.replace('"model":"two"', '"model":"gone"'))
+      }, KEY)
+      await reload(page)
+      expect(await page.evaluate(() => draftOf())).toEqual({ model: 'one', prompt: '', script: [] } as never)
+    })
+  })
+
+  describe('never kept', () => {
+    test('a kind per field; the rest of the form is', async () => {
+      await open('/secrets')
+      const typed: Record<string, string> = {
+        Вход: 'parol-1',
+        'Из письма': '482913',
+        Карта: '4111111111111111',
+        'Ключ сервиса': 'klyuch-1',
+        'Код из приложения': '990011',
+        'API key': 'api-1',
+        'Строка подключения': 'sk1abcdefghijklmnopqrstuvwxyz0123456789',
+        Подпись: 'podpis-1',
+        Доступ: 'dostup-1',
+        Оклад: '7654',
+      }
+      for (const [name, value] of Object.entries(typed)) {
+        await field(name).fill(value)
+      }
+      await page.getByPlaceholder('Токен бота').fill('token-1')
+      await field('Разряд').click()
+      await option('Второй')
+      await field('Обычное').fill('обычное')
+      await field('Код товара').fill('A-17')
+      await field('Максимум токенов').fill('4096')
+      /* A password that is shown is a text field. */
+      await button('Показать').click()
+      const text = await keptOver(page)
+      for (const value of [...Object.values(typed), 'token-1', 'Второй']) expect(text).not.toContain(value)
+      expect(await field('Обычное').inputValue()).toBe('обычное')
+      expect(await field('Код товара').inputValue()).toBe('A-17')
+      expect((await field('Максимум токенов').inputValue()).replaceAll(/\D/gu, '')).toBe('4096')
+      await word().getByText('Вернули не всё').waitFor()
+    })
+
+    test('in the edit form too: by the name in its state, and by `keep`', async () => {
+      await open('/edit')
+      await field('Имя').fill('Другая')
+      await field('Оклад').fill('7654')
+      await field('Доступ к сервису').fill('dostup-1')
+      const text = await keptOver(page)
+      expect(text).toContain('Другая')
+      for (const value of ['7654', '5000', 'dostup-1']) expect(text).not.toContain(value)
+      expect(await field('Оклад').inputValue()).toBe('5000')
+      await word().getByText('Вернули не всё').waitFor()
+    })
+  })
+
+  describe('the place in what scrolls', () => {
+    const topOf = (selector: string) =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate((box) => Math.round(box.scrollTop))
+    const scrollTo = (selector: string, top: number) =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate((box, to) => box.scrollTo({ top: to }), top)
+    const TABLE = '[data-slot="root"]:has(> table)'
+    const LIST = '[data-testid="list"]'
+    const BODY = '[data-slot="body"]:has([data-testid="list"])'
+
+    test('a table in its own box, the body of the panel, a list read in portions', async () => {
+      await open('/scroll')
+      await scrollTo(TABLE, 1234)
+      await scrollTo(BODY, 777)
+      for (const top of [900, 2100, 3300]) {
+        await scrollTo(LIST, top)
+        await page.waitForTimeout(300)
+      }
+      const list = await topOf(LIST)
+      expect(list).toBeGreaterThan(3000)
+      await reload(page)
+      await page.waitForTimeout(1500)
+      expect([await topOf(TABLE), await topOf(BODY), await topOf(LIST)]).toEqual([1234, 777, list])
+    })
+
+    test('the person who scrolls himself is left alone', async () => {
+      await open('/scroll')
+      await scrollTo(TABLE, 1234)
+      await page.waitForTimeout(100)
+      await page.reload()
+      await page.getByText('Списки').first().waitFor()
+      await page.keyboard.press('Shift')
+      await settled(page)
+      await page.waitForTimeout(500)
+      expect(await topOf(TABLE)).toBe(0)
+    })
+
+    test('`DataTable` returns to its row, deeper than the first portion', async () => {
+      await open('/orders')
+      const table = '.nuxt-stack-table [data-slot="root"]'
+      for (let step = 0; step < 4; step += 1) {
+        await page.locator(table).evaluate((box) => box.scrollTo({ top: box.scrollHeight }))
+        await page.waitForTimeout(400)
+      }
+      const rowAtTop = () =>
+        page.locator(table).evaluate((box) => {
+          const from = box.getBoundingClientRect().top + 60
+          return [...box.querySelectorAll('tr[data-index]')].find((row) => row.getBoundingClientRect().bottom > from)
+            ?.textContent
+        })
+      const before = await rowAtTop()
+      await reload(page)
+      await page.waitForTimeout(1500)
+      expect(await rowAtTop()).toBe(before)
+      expect(Number(/\d+/u.exec(before!)?.[0])).toBeGreaterThan(50)
+    })
+  })
+})

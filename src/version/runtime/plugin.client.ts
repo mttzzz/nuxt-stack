@@ -5,6 +5,7 @@ import { emitManifestUpdate, hasNotice, navigationReload } from '#nuxt-stack/ver
 
 import { loadState } from '../../deploy-guard/runtime/load-state.ts'
 import { describeFailure } from '../../errors/index.ts'
+import { keeping } from '../../keep/keepers.ts'
 import { isRead } from '../../request-kind.ts'
 import { announce, countWrite, holds, state, writes } from '../state.ts'
 import { BUILD_HEADER, createBuildWatch } from '../watch.ts'
@@ -16,6 +17,8 @@ const POLL_INTERVAL_MS = 60_000
 const RELOAD_GAP_MS = 15_000
 /* The next step of the same operation goes out immediately after the previous one's response. */
 const SAVED_GAP_MS = 500
+/* As long as the browser may be asking. */
+const STAYED_MS = 5_000
 const ACCEPTED_KEY = 'nuxt-stack:accepted-build'
 const ERROR_KEY = 'nuxt-stack:error-reload-build'
 const RELOADED_AT_KEY = 'nuxt-stack:reloaded-at'
@@ -56,6 +59,9 @@ function reload(): void {
   const guard = loadState()
   if (guard !== undefined) guard.leaving = true
   write(RELOADED_AT_KEY, String(Date.now()))
+  /* A page that asks «leave?» need not ask about what comes back; whoever stays all the same is asked again by the browser's own reload. */
+  keeping.isReloading = true
+  setTimeout(() => (keeping.isReloading = false), STAYED_MS)
   location.reload()
 }
 

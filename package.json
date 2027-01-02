@@ -33,6 +33,8 @@
     "./errors/server": "./src/errors/server.ts",
     "./forms": "./src/forms/index.ts",
     "./forms/dispute": "./src/forms/dispute.vue",
+    "./keep": "./src/keep/index.ts",
+    "./keep/note": "./src/keep/note.vue",
     "./query": "./src/query/index.ts",
     "./query/notice": "./src/query/notice.vue",
     "./version": "./src/version/index.ts",

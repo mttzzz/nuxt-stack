@@ -5,6 +5,8 @@ export const BROWSER = [
   './errors',
   './forms',
   './forms/dispute',
+  './keep',
+  './keep/note',
   './query',
   './query/notice',
   './version',

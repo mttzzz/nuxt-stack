@@ -5,7 +5,11 @@
 import { computed, type ComputedRef, nextTick, reactive, type Ref, shallowRef, watch } from 'vue'
 
 import { describeFailure } from '../errors/index.ts'
+import { type EditedRecord, keepEdits } from '../keep/edits.ts'
+import type { KeepFields, KeptWork } from '../keep/types.ts'
 import { say } from '../words/forms/index.ts'
+import { say as sayKept } from '../words/keep/index.ts'
+import { clone, isSame } from './values.ts'
 
 type Version = Date | string | null | undefined
 
@@ -38,6 +42,11 @@ export interface EditFormOptions<Row extends object, Fields extends object> {
   refresh?: () => Promise<Row | null | undefined>
   /** Modal: the form is filled anew every time it opens. */
   open?: Ref<boolean>
+  /**
+   * What a reload of the page brings back. By itself every field the person has changed, but for passwords, files and what is called a secret;
+   * `false`: nothing. See docs/forms.md.
+   */
+  keep?: false | KeepFields<keyof Fields & string>
 }
 
 /** A field changed both by the user and by someone else. `forms/dispute.vue` shows it. */
@@ -76,6 +85,8 @@ export interface EditForm<Row extends object, Fields extends object> {
   ) => Promise<Answer>
   /** Discards the typed input. */
   reset: () => void
+  /** What a reload of the page has brought back into the form. `UForm` tells the person of it; without one, `/keep/note` or a notice does. */
+  kept: KeptWork
 }
 
 const disputeError = (isShown: boolean, cause?: unknown): Error =>
@@ -83,38 +94,6 @@ const disputeError = (isShown: boolean, cause?: unknown): Error =>
     statusCode: 409,
     data: { code: 'STALE_RECORD' },
   })
-
-const isPlain = (value: unknown): value is Record<string, unknown> => {
-  if (typeof value !== 'object' || value === null) return false
-  const prototype: unknown = Object.getPrototypeOf(value)
-  return prototype === Object.prototype || prototype === null
-}
-
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
-
-/* Lists, objects and dates compare by content, Nuxt UI dates (`CalendarDate`, `Time`) by fields,
-   and a file, whose content is not visible, by being the same object. `null` and `undefined` are one "empty":
-   a cleared select yields the latter, while the database stores the former. */
-function isSame(left: unknown, right: unknown): boolean {
-  if (Object.is(left ?? null, right ?? null)) return true
-  if (left instanceof Date && right instanceof Date) return left.getTime() === right.getTime()
-  if (Array.isArray(left) && Array.isArray(right)) {
-    return left.length === right.length && left.every((item, index) => isSame(item, right[index]))
-  }
-  if (!isObject(left) || !isObject(right)) return false
-  const keys = Object.keys({ ...left, ...right })
-  if (!(isPlain(left) && isPlain(right)) && (left.constructor !== right.constructor || keys.length === 0)) return false
-  return keys.every((key) => isSame(left[key], right[key]))
-}
-
-/* A copy of the field value: `v-model` edits nested lists in place and would corrupt the cached record.
-   Not `structuredClone`: it does not accept proxies, and vue-query data are proxies. */
-function clone<T>(value: T): T
-function clone(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map((item: unknown) => clone(item))
-  if (!isPlain(value)) return value
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, clone(item)]))
-}
 
 function versionOf(row: object | undefined): Version {
   const version: unknown = row === undefined ? undefined : Reflect.get(row, 'updatedAt')
@@ -128,6 +107,9 @@ function defaultId(row: object): unknown {
     throw new Error('[nuxt-stack] useEditForm: у записи нет `id` — назовите её ключ настройкой `id`')
   return id
 }
+
+const unaskedError = (): Error =>
+  Object.assign(new Error(sayKept.unsent), { statusCode: 409, data: { code: 'STALE_RECORD' } })
 
 const isOlder = (left: Version, right: Version): boolean =>
   Boolean(left && right) && new Date(left!).getTime() < new Date(right!).getTime()
@@ -171,6 +153,7 @@ export function useEditForm<Row extends object, Fields extends object>({
   id = defaultId,
   refresh,
   open,
+  keep,
 }: EditFormOptions<Row, Fields>): EditForm<Row, Fields> {
   const read = (row: Row | undefined): Fields => clone(fields(row))
   const idOf = (row: Row | undefined): unknown => (row === undefined ? undefined : id(row))
@@ -207,6 +190,46 @@ export function useEditForm<Row extends object, Fields extends object>({
   let refusals = 0
   let refusal: unknown
 
+  const isChangedField = (key: keyof Fields): boolean => !isSame(state[key], saved.value[key])
+
+  /* What was typed before a reload goes the way of a live change: a value a colleague has changed since becomes a dispute. */
+  const edited: EditedRecord = {
+    state,
+    open,
+    keep,
+    name: () => (row === undefined ? 'new' : `of ${JSON.stringify(idOf(row))}`),
+    version: () => versionOf(row),
+    isBefore: isOlder,
+    fields: () =>
+      keysOf(saved.value).map(
+        (key) => [String(key), { from: known[key], to: state[key] }, isChangedField(key)] as const,
+      ),
+    bring(typedBefore) {
+      const before: Partial<Fields> = {}
+      for (const [name, { from, to }] of typedBefore) {
+        /* oxlint-disable typescript/no-unsafe-type-assertion -- the names were compared with those of `state` */
+        const key = name as keyof Fields
+        before[key] = from as Fields[keyof Fields]
+        state[key] = to as Fields[keyof Fields]
+        /* oxlint-enable typescript/no-unsafe-type-assertion */
+      }
+      known = { ...known, ...before }
+      noteDisputes(saved.value)
+      return keysOf(saved.value).filter(isChangedField).length > 0
+    },
+    drop(names) {
+      const left = new Map(disputed.value)
+      for (const key of keysOf(saved.value)) {
+        if (!names.has(String(key))) continue
+        put(key, saved.value[key])
+        known = { ...known, [key]: saved.value[key] }
+        left.delete(key)
+      }
+      disputed.value = left
+    },
+  }
+  const kept = keepEdits(edited)
+
   function put(key: keyof Fields, value: Fields[keyof Fields]): void {
     if (!isSame(state[key], value)) state[key] = clone(value)
     shown[key] = clone(value)
@@ -219,6 +242,7 @@ export function useEditForm<Row extends object, Fields extends object>({
     isWarned = false
     disputed.value = new Map()
     fillings += 1
+    kept.settle()
   }
 
   function fill(next: Row | undefined): void {
@@ -241,8 +265,6 @@ export function useEditForm<Row extends object, Fields extends object>({
     for (const key of keysOf(next)) if (!isTyped(key)) put(key, next[key])
     saved.value = next
   }
-
-  const isChangedField = (key: keyof Fields): boolean => !isSame(state[key], saved.value[key])
 
   /* Which field a number is being typed for is not known, so what others have changed in those the person has not touched waits until he has
      left it, and then goes by the usual rule. */
@@ -311,6 +333,7 @@ export function useEditForm<Row extends object, Fields extends object>({
   /* We don't use a vanished record: a colleague deleted it or it is being re-read, and the person needs what they typed. */
   watch(record, (next) => {
     if (next) merge(next)
+    kept.look()
   })
   heedNumbers()
   watch(
@@ -322,9 +345,12 @@ export function useEditForm<Row extends object, Fields extends object>({
   )
   if (open !== undefined) {
     watch(open, (isOpen) => {
-      if (isOpen) refill(record() ?? undefined)
+      if (!isOpen) return
+      refill(record() ?? undefined)
+      kept.look()
     })
   }
+  kept.look()
 
   function changes(): Changes<Fields> {
     const changed = keysOf(saved.value).filter(isChangedField)
@@ -381,6 +407,7 @@ export function useEditForm<Row extends object, Fields extends object>({
     adopt(base, (key) => typed.has(key))
     disputed.value = new Map()
     noteDisputes(base)
+    kept.settle()
     return answer
   }
 
@@ -390,6 +417,8 @@ export function useEditForm<Row extends object, Fields extends object>({
   ): Promise<Answer> {
     /* By Enter: the field has given its number away, and the person is still in it. */
     catchUp()
+    /* A form that saves on a change: nobody has asked for this one. */
+    if (kept.isUnasked()) throw unaskedError()
     if (isDisputed()) refuse(disputeError(isShown()))
     const [target, filling, version] = [row, fillings, versionOf(row)]
     try {
@@ -417,6 +446,7 @@ export function useEditForm<Row extends object, Fields extends object>({
   let running: Promise<unknown> | undefined
   return {
     state,
+    kept: kept.work,
     isChanged: computed(() => keysOf(saved.value).some(isChangedField)),
     changes,
     save<Answer extends SavedAnswer<Row>>(
