@@ -178,6 +178,7 @@ The package has one tooltip for the whole portal, and it goes to whatever the mo
 - **A screen reader** reads out a `data-hint` asked for by a tap or reached by the keyboard. Nobody knows of it before that: what cannot be missed belongs into the name too.
 - **The code** comes with the first move of the mouse, the first step of the keyboard or the first tap on a `data-hint`; a phone that finds none never loads it.
 - **Escape** closes the list or the window under a tooltip at once, a `UTooltip` of yours too. Reka alone closes the tooltip first, and the list only at the next press.
+- **A `UTooltip` that lies over the next button** and goes when the mouse comes to rest there no longer leaves that button silent: Reka alone waits for one more move.
 - **A browser test** that looks for the words of an icon by text while the mouse rests on it finds them twice: look for the button by its role and name.
 - **A tooltip layer of your own** that serves `data-hint` or bare icons has to go: the two would take the place from each other.
 - `stack: { hints: false }` turns all of this off, the cure of Escape included.

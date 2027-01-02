@@ -270,6 +270,27 @@ onMounted(() => Object.assign(globalThis, { page: { isFolded, rows, opened, rout
       </div>
     </div>
 
+    <!-- The tooltip of the upper one lies over the lower one. -->
+    <div class="grid w-6">
+      <UTooltip text="Добавить">
+        <UButton
+          icon="i-lucide-check"
+          aria-label="Верхняя"
+          size="xs"
+          data-testid="upper"
+        />
+      </UTooltip>
+      <UTooltip text="Сбросить">
+        <UButton
+          icon="i-lucide-x"
+          aria-label="Нижняя"
+          size="xs"
+          disabled
+          data-testid="lower"
+        />
+      </UTooltip>
+    </div>
+
     <!-- What a finger asks about, and what it presses. -->
     <div class="flex flex-wrap items-center gap-4">
       <UBadge

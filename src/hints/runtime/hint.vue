@@ -131,11 +131,25 @@ function enter(next: typeof speaker): void {
   else show('instant-open')
 }
 
+const TOOLTIP = '[data-dismissable-layer]:has(> [role=tooltip])'
+let isOnTooltip = false
+
+/* A `UTooltip` often lies over the next button, and is gone a moment after the hand has come to rest there. The browser says only that the mouse is
+   over that button now, while Reka waits for it to move. */
+function wakeTooltip(event: PointerEvent): void {
+  const target = event.target as Element
+  const wasOnTooltip = isOnTooltip
+  isOnTooltip = target.closest(TOOLTIP) !== null
+  if (wasOnTooltip && !isOnTooltip && event.type === 'pointerover')
+    target.dispatchEvent(new PointerEvent('pointermove', event))
+}
+
 function onPointer(event: PointerEvent): void {
   /* A finger has nothing to hover with, it taps; and a pressed button is dragging something. */
   if (event.pointerType === 'touch' || event.buttons !== 0) return
   pointer = event
   if (event.type === 'pointerover') enter(speakerAt(event.target))
+  wakeTooltip(event)
 }
 
 const isFinger = (event?: PointerEvent): boolean => event?.pointerType === 'touch'
@@ -185,7 +199,7 @@ function onFocus({ target }: Pick<FocusEvent, 'target'>): void {
 /* A `UTooltip`, a closing one too, is the top layer of Reka: Escape would close it, and the list or the window under it only the next time. So
    every one of them is gone before Reka hears of the key. */
 function clearTooltips(): void {
-  for (const layer of document.querySelectorAll<HTMLElement>('[data-dismissable-layer]:has(> [role=tooltip])')) {
+  for (const layer of document.querySelectorAll<HTMLElement>(TOOLTIP)) {
     const { animationName } = getComputedStyle(layer)
     /* Without a box there is no animation to wait for, and the one that runs is over. */
     layer.hidden = true

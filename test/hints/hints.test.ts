@@ -222,6 +222,30 @@ describe.each(engines)('$name', ({ launch }) => {
     expect(await everSaid()).toEqual([])
   })
 
+  describe('a tooltip of the project that lies over the next button', () => {
+    test('is no reason for that one to be silent when the mouse has come to rest on it', async () => {
+      await open()
+      await at('upper').hover()
+      await says('Добавить')
+      const [x, y] = await middleOf('lower')
+      const isCovered = await at('lower').evaluate(
+        (button, point) => !button.contains(document.elementFromPoint(point.x, point.y)),
+        { x, y },
+      )
+      expect(isCovered).toBe(true)
+      await page.mouse.move(x, y)
+      await says('Сбросить')
+    })
+
+    test('a button that the page has moved under a resting mouse is as silent as before', async () => {
+      await open()
+      const [x, y] = await middleOf('lower')
+      await page.mouse.move(x, y + 60)
+      await page.evaluate('document.querySelector("main").style.translate = "0 60px"')
+      await isSilent()
+    })
+  })
+
   test('the delay is that of the project, and there is none along a row', async () => {
     await open('/?delay=1000')
     await at('plain').hover()
