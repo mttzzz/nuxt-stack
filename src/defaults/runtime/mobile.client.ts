@@ -2,6 +2,7 @@ import { defineNuxtPlugin, useHead } from 'nuxt/app'
 import { type ShallowRef, shallowRef } from 'vue'
 
 import { importQuietly } from '../../sentry/runtime/utils/quiet-import.ts'
+import { makeRoomAtOnce } from './room-at-once.ts'
 
 /* iOS uses this bar to paint the status bar of the Home Screen icon app. Without it the status bar keeps
    forever the color the app launched with: the full-screen loading screen provides it, and after a theme
@@ -45,7 +46,13 @@ export default defineNuxtPlugin(() => {
   /* Both are asked: a tablet with a mouse says the first, WebKit that only plays a phone in a test the second. */
   const hasTouch = navigator.maxTouchPoints > 0 || matchMedia('(any-pointer: coarse)').matches
   if (!viewport || !hasTouch) return
-  const device = { isPhone, isInstalled, isApple, scale }
+  const device = {
+    isPhone,
+    isInstalled,
+    isApple,
+    scale,
+    roomSheet: isPhone && isInstalled ? makeRoomAtOnce() : undefined,
+  }
   async function load(): Promise<void> {
     try {
       const { followKeyboard } = await importQuietly(() => import('./keyboard.ts'))

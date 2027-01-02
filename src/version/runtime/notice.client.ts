@@ -25,10 +25,14 @@ const ESCAPE = { onEscapeKeyDown: keepOnEscape }
    reload, not to work around it for hours. */
 export default defineNuxtPlugin((nuxtApp) => {
   const toast = useToast()
-  /* While it stands, all toasts are in the common place (notice.css): a notice of the project's own under this id too. */
+  /* While it stands, all toasts are in the common place (notice.css). Under this id a notice of the project's own is held in the same way. */
+  const standing = () => toast.toasts.value.find(({ id }) => id === ID)
   watch(
-    () => toast.toasts.value.some(({ id }) => id === ID),
-    (isTold) => document.documentElement.toggleAttribute('data-nuxt-stack-new-version', isTold),
+    () => standing() !== undefined,
+    (isTold) => {
+      document.documentElement.toggleAttribute('data-nuxt-stack-new-version', isTold)
+      Object.assign(standing() ?? {}, ESCAPE)
+    },
   )
   /* By then `app.vue` has said whether the project has a notice of its own. */
   nuxtApp.hook('app:suspense:resolve', () => {
@@ -40,7 +44,6 @@ export default defineNuxtPlugin((nuxtApp) => {
         color: 'info',
         duration: 0,
         ui: { root: 'nuxt-stack-new-version' },
-        ...ESCAPE,
         actions: [
           {
             label: say.reload,

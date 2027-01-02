@@ -481,7 +481,7 @@ const openDevLogin = (address: string): unknown =>
   align-items: center;
   width: 100%;
   box-sizing: border-box;
-  padding: 18vh 1rem 3rem;
+  padding: calc((100vh - var(--status-room, 0px)) * 0.18) 1rem 3rem;
 }
 
 .above-footer {
@@ -496,7 +496,7 @@ const openDevLogin = (address: string): unknown =>
 
 @media (min-width: 640px) {
   .column {
-    padding-top: 22vh;
+    padding-top: calc((100vh - var(--status-room, 0px)) * 0.22);
   }
 
   .panel {
@@ -630,7 +630,7 @@ const openDevLogin = (address: string): unknown =>
 
 .glow {
   position: fixed;
-  inset: 0;
+  inset: var(--status-room, 0px) 0 0;
   pointer-events: none;
   background:
     radial-gradient(

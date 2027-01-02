@@ -1,5 +1,17 @@
 # Changes
 
+## 3.43.0
+
+Роботу: можно
+
+- **An app on an iPhone whose last start had no status bar keeps clear of the clock from its first frame.** Until now its head stood under the clock for 1.5 seconds, and then the page moved down. If the bar comes after all, it takes the place of that room and nothing moves on the screen; the next start then waits for the bar as before.
+- At a start without the bar `viewport-fit=cover` is no longer given up: it has not brought the bar back on a real phone. After a return from the background it still is.
+- The line `/robots.txt?ios-status-bar=start_…` ends with `_atonce` if the room was there before the app was drawn.
+- The sign-in page does not move by some pixels when the bar comes. A place of your own counted in `vh` does so with `calc((100vh - var(--status-room, 0px)) * 0.2)` (`docs/interface.md`, «Phone and tablet»).
+- **The first press on «Сохранить» is not lost when the line of an error goes from under it.** The press took the focus from the field, the field was checked again, its error line went, and the button slid away before the mouse was released: the browser made no `click` of it.
+  Now it counts, once, for the button it began on. Nothing to do in a project.
+- **A notice of a new version of the project's own** under the id `new-version` stays too when Escape closes a window, as the package's does since 3.42.0. On a computer it is 384 px wide whatever width the project gives its toasts.
+
 ## 3.42.0
 
 Роботу: можно

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -70,6 +70,53 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     await page.goto(origin)
     await page.getByRole('button', { name: 'короткая' }).waitFor()
   }
+
+  describe('a button that slides away under the press', () => {
+    /** Presses at the lower edge of the button: the line above it goes, and the button goes up. */
+    async function press(name: string, moveBy = 0): Promise<void> {
+      const button = page.getByRole('button', { name })
+      const { x, y, height } = (await button.boundingBox())!
+      await page.mouse.move(x + 20, y + height - 3)
+      await page.mouse.down()
+      await page.waitForTimeout(150)
+      if (moveBy > 0) await page.mouse.move(x + 20 + moveBy, y + height - 3)
+      await page.mouse.up()
+      await page.waitForTimeout(150)
+    }
+    const counts = () => page.getByTestId('counts').textContent()
+
+    beforeEach(async () => {
+      page = await browser.newPage({ viewport: { width: 800, height: 600 } })
+      await page.goto(`${origin}/slid`)
+      await page.getByRole('button', { name: 'Создать' }).click()
+      await page.getByText('Заполните поле').nth(1).waitFor()
+      await page.getByLabel('Имя').fill('Анна')
+      await page.getByLabel('Почта').click()
+      await page.getByText('Заполните поле').nth(1).waitFor({ state: 'detached' })
+      await page.getByLabel('Почта').fill('anna@example.com')
+    })
+
+    test('takes the press, once; where nothing slides, once too', async () => {
+      const button = page.getByRole('button', { name: 'Создать' })
+      const before = (await button.boundingBox())!.y
+      await press('Создать')
+      expect((await button.boundingBox())!.y).toBeLessThan(before - 10)
+      expect(await counts()).toBe('1 0')
+      await page.getByLabel('Почта').click()
+      await press('Создать')
+      expect(await counts()).toBe('2 0')
+    })
+
+    test('the press is for the button it began on, not for the one that came in its place', async () => {
+      await press('Другая')
+      expect(await counts()).toBe('0 1')
+    })
+
+    test('dragged away by the person: no press', async () => {
+      await press('Создать', 300)
+      expect(await counts()).toBe('0 0')
+    })
+  })
 
   describe('подсказка', () => {
     async function tooltip(button: string) {

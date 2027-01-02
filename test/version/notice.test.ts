@@ -228,6 +228,15 @@ describe.each(engines)('$name', ({ launch }) => {
       },
     )
 
+    test('a notice of the project under the same id stays as well when Escape is pressed elsewhere', async () => {
+      await open('/?own=new-version', { viewport: DESK })
+      await release(page)
+      await noticeOf('Своё уведомление').waitFor()
+      await page.keyboard.press('Escape')
+      await page.waitForTimeout(600)
+      expect(await noticeOf('Своё уведомление').count()).toBe(1)
+    })
+
     test('the toasts of a project that has them elsewhere stand with it in one stack, and go back once it is closed', async () => {
       await open('/?at=bottom-center&lifted', { viewport: DESK })
       await page.evaluate(() => act.tell(0))
@@ -238,7 +247,8 @@ describe.each(engines)('$name', ({ launch }) => {
       await told()
       await page.waitForTimeout(600)
       expect((await boxOf(own)).right).toBe(DESK.width - GAP)
-      expect((await boxOf(notice())).right).toBe(DESK.width - GAP)
+      const { left, right } = await boxOf(notice())
+      expect([right, right - left]).toEqual([DESK.width - GAP, 384])
       await notice().locator('[data-slot="close"]').click()
       await notice().waitFor({ state: 'detached' })
       await page.waitForTimeout(600)
