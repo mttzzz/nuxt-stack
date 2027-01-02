@@ -12,3 +12,24 @@ html[data-nuxt-stack-new-version] ol[data-slot='viewport'] {
     margin-right: 0;
   }
 }
+
+/* Its look too, where the theme of the project has made its toasts narrow or set their words in another face. */
+.nuxt-stack-new-version {
+  align-items: flex-start;
+  width: 100%;
+  max-width: none;
+  padding: 1rem;
+
+  & [data-slot='title'],
+  & [data-slot='description'] {
+    font: 400 0.875rem / 1.25rem var(--font-sans);
+  }
+
+  & [data-slot='title'] {
+    font-weight: 500;
+  }
+
+  & [data-slot='actions'] {
+    align-self: flex-start;
+  }
+}

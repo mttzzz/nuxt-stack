@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /* A window with its button at the bottom: on a phone the notice lies over it. */
 const isOpen = ref(true)
+onMounted(() => Object.assign(Reflect.get(window, 'act'), { window: () => (isOpen.value = true) }))
 </script>
 
 <template>
