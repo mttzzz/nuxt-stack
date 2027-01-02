@@ -385,6 +385,18 @@ describe('повторное открытие', () => {
     expect(search.selected.value).toBeUndefined()
   })
 
+  test('a closed list whose field is filled by the form asks for that name alone, and says it', async () => {
+    const modelValue = ref<number>()
+    const { search } = open({ modelValue, openRef: ref(false) })
+    await settle()
+    expect(server.hits).toHaveLength(0)
+    modelValue.value = 120
+    await named(search)
+    expect(search.selected.value?.label).toBe('человек 120')
+    expect(askedIds()).toEqual(['120'])
+    expect(server.hits).toHaveLength(1)
+  })
+
   test('смена аккаунта: подпись прежнего читается заново с новыми правами', async () => {
     const modelValue = ref<number | number[] | undefined>(120)
     const openRef = ref(false)

@@ -231,9 +231,18 @@ export function useSelectSearch(settings: SelectSearchOptions<Value>): AnySelect
   const isStale = (): boolean => generation !== cacheGeneration()
   const isAbsent = (id: Value): boolean => absent.value.get(String(id)) === parent()
   const isNamed = (id: Value): boolean => !isStale() && (known.value.has(String(id)) || isAbsent(id))
+  const isMuted = (id: Value): boolean => {
+    const refusal = unread.value.get(String(id))
+    if (refusal === undefined || Date.now() - refusal.at > MUTE_MS) return false
+    return !refusal.offline || !navigator.onLine
+  }
+
+  const isOnScreen = (): boolean => immediate || openRef?.value !== false
   function itemOf(id: Value): SelectMenuItem {
     const item = isStale() ? undefined : known.value.get(String(id))
     if (item !== undefined) return item
+    /* The list is closed, and its button shows the value all the same: a form was filled. In a closed window nobody reads it. */
+    if (!isOnScreen() && !isStale() && !isNamed(id) && !isMuted(id)) void ask([id])
     const blank = {
       value: id,
       label: isAbsent(id) ? say.absent : unread.value.has(String(id)) ? say.unread : say.loading,
@@ -292,13 +301,6 @@ export function useSelectSearch(settings: SelectSearchOptions<Value>): AnySelect
     unread.value = new Map([...unread.value].filter(([id]) => !names.has(id)))
   }
 
-  const isMuted = (id: Value): boolean => {
-    const refusal = unread.value.get(String(id))
-    if (refusal === undefined || Date.now() - refusal.at > MUTE_MS) return false
-    return !refusal.offline || !navigator.onLine
-  }
-
-  const isOnScreen = (): boolean => immediate || openRef?.value !== false
   /* The results provide the captions for the selection, and a separate request covers what is not in them. */
   function nameChosen(): Promise<void> {
     forgetStale()
