@@ -812,6 +812,11 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     const MEMORY = { '428x926 bar': BAR, '428x926 bottom': 34 }
     const ROOM = { top: `${BAR}px`, height: `${HEALTHY}px`, bottom: '34px' }
     const NOTHING = { top: '', height: '', bottom: '' }
+    /* What a start without the bar leaves for the next one, as an earlier version may have left it. */
+    const MARK = '@media (width: 428px) and (min-height: 925px) { :root { --status-room: 47px; --view-top: 47px } }'
+    const mark = () => page.evaluate(() => localStorage.getItem('nuxt-stack:status-room'))
+    const roomSeen = () =>
+      page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--status-room'))
     const strip = () => page.locator('.nuxt-stack-status-strip')
     /** What the page has put into the variables itself. */
     const held = () =>
@@ -835,9 +840,10 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     async function start(
       options: BrowserContextOptions = phone,
       isInstalled = true,
-      { path = '/shell', memory }: { path?: string; memory?: object } = {},
+      { path = '/shell', memory, marked }: { path?: string; memory?: object; marked?: string } = {},
     ): Promise<void> {
       await open(path, options, isInstalled, async () => {
+        if (marked) await page.addInitScript((text) => localStorage.setItem('nuxt-stack:status-room', text), marked)
         if (memory)
           await page.addInitScript(
             (text) => localStorage.setItem('nuxt-stack:status-bars', text),
@@ -922,15 +928,19 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await tag()).not.toContain('viewport-fit')
     })
 
-    test('the bar does not come at all: the edges are given up in five seconds, and an inset that comes later counts', async () => {
+    test('the bar does not come at all: the edges are kept, and an inset that comes later counts', async () => {
       await start(starting)
       await page.waitForTimeout(4000)
-      await until(async () => !(await tag())?.includes('viewport-fit'), tag)
       await until(
         async () => traces.length > 0,
         async () => traces,
       )
       expect(traces[0]).toMatch(/^\?ios-status-bar=start_[5-9]\d{3}_926_926_926_926_0_0_0_0_1000_926_47$/u)
+      /* A return from the background is no second start. */
+      await resize(428, LOST)
+      await page.waitForTimeout(3800)
+      expect(traces).toHaveLength(2)
+      expect(await tag()).toContain('viewport-fit=cover')
       /* Nothing is remembered yet: the page keeps clear of the clock by the usual size of it. */
       expect(await held()).toEqual(ROOM)
       await areas()
@@ -942,7 +952,8 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       ['another phone', { ...phone, userAgent: 'Mozilla/5.0 (Linux; Android 17)' }, true],
       ['a computer', { ...phone, userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/150.0.0.0' }, true],
     ])('%s keeps its tag and gets no room', async (_name, options, isInstalled) => {
-      await start(options, isInstalled, { memory: MEMORY })
+      await start({ ...options, viewport: { width: 428, height: LOST } }, isInstalled, { memory: MEMORY, marked: MARK })
+      expect(await roomSeen()).toBe('')
       await resize(428, HEALTHY)
       await resize(428, LOST)
       await page.waitForTimeout(1500)
@@ -1027,7 +1038,135 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(at).toBeLessThan(before + 350)
     })
 
-    test('a start without the bar: the page makes the room long before it gives up the edges', async () => {
+    interface Frame {
+      head: number
+      foot: number
+      window: number
+    }
+    /** From the next load on: where the head and the foot of the shell stand on the screen of the phone in every frame. The bar is above the window. */
+    const film = () =>
+      page.addInitScript(() => {
+        const sheet = new CSSStyleSheet()
+        sheet.replaceSync(':root { --safe-bottom: 34px }')
+        document.adoptedStyleSheets.push(sheet)
+        const frames: object[] = []
+        Reflect.set(globalThis, 'frames_', frames)
+        function shoot(): void {
+          const head = document.querySelector('[data-testid=header], main')
+          const foot = document.querySelector('[aria-label=сообщение], [aria-label=почта]')
+          const above = screen.height - innerHeight
+          if (head && foot)
+            frames.push({
+              head: head.getBoundingClientRect().top + above,
+              foot: foot.getBoundingClientRect().bottom + above,
+              window: innerHeight,
+            })
+          requestAnimationFrame(shoot)
+        }
+        requestAnimationFrame(shoot)
+      })
+    const frames = () => page.evaluate(() => Reflect.get(globalThis, 'frames_') as Frame[])
+    const places = (seen: Frame[]) => [...new Set(seen.map(({ head, foot }) => `${head} ${foot}`))]
+
+    describe('the last start had no bar', () => {
+      const PLACES = [`${BAR} ${LOST - 34}`]
+      async function startAgain(): Promise<void> {
+        await start(starting, true, { memory: MEMORY })
+        expect(await roomSeen()).toBe('')
+        await holds(ROOM)
+        await film()
+        await page.reload()
+        await header().waitFor()
+      }
+
+      test('the room is there in the first frame of the app, and the line says so', async () => {
+        await startAgain()
+        await holds(ROOM)
+        await page.waitForTimeout(5000)
+        await until(
+          async () => traces.length > 0,
+          async () => traces,
+        )
+        expect(traces[0]).toMatch(/^\?ios-status-bar=start_[5-9]\d{3}_926_926_926_926_0_0_0_0_1000_926_47_atonce$/u)
+        expect(places(await frames())).toEqual(PLACES)
+        expect(await tag()).toContain('viewport-fit=cover')
+        expect(await mark()).not.toBe('')
+      })
+
+      test('the bar comes after all: nothing moves in any frame, and the next start waits for it again', async () => {
+        await startAgain()
+        await holds(ROOM)
+        await page.setViewportSize({ width: 428, height: HEALTHY })
+        await page.waitForTimeout(900)
+        const seen = await frames()
+        expect(new Set(seen.map((frame) => frame.window))).toEqual(new Set([LOST, HEALTHY]))
+        expect(places(seen)).toEqual(PLACES)
+        expect(await held()).toEqual(NOTHING)
+        expect(starts).toEqual([expect.stringMatching(/^\?ios-status-bar=ok_\d+_47_0$/u)])
+
+        expect(await mark()).toBe('')
+        await page.setViewportSize({ width: 428, height: LOST })
+        await page.reload()
+        await header().waitFor()
+        expect((await frames())[0]!.head).toBe(0)
+      })
+
+      test('the same before the late code has come, and on its side', async () => {
+        await start(starting, true, { memory: MEMORY })
+        await holds(ROOM)
+        await film()
+        const assets = join(dir, '.output/public/_nuxt')
+        const names = (await readdir(assets)).filter((name) => name.endsWith('.js'))
+        const texts = await Promise.all(names.map((name) => Bun.file(join(assets, name)).text()))
+        await page.route(`**/${names[texts.findIndex((text) => text.includes('nuxt-stack:keyboards'))]!}`, (route) =>
+          route.abort(),
+        )
+        await page.reload()
+        await header().waitFor()
+        await page.waitForTimeout(300)
+        expect(await edges(strip())).toMatchObject({ top: 0, bottom: BAR })
+        await page.setViewportSize({ width: 428, height: HEALTHY })
+        await page.waitForTimeout(300)
+        const seen = await frames()
+        expect(new Set(seen.map((frame) => frame.window))).toEqual(new Set([LOST, HEALTHY]))
+        expect(places(seen)).toEqual(PLACES)
+        expect(await held()).toEqual(NOTHING)
+
+        await page.setViewportSize({ width: LOST, height: 428 })
+        expect(await roomSeen()).toBe('')
+      })
+
+      test('a page that scrolls itself: nothing moves either', async () => {
+        await start(starting, true, { path: '/bare', memory: MEMORY })
+        await holds(ROOM)
+        await film()
+        await page.reload()
+        await field('почта').waitFor()
+        await page.waitForTimeout(300)
+        await page.setViewportSize({ width: 428, height: HEALTHY })
+        await page.waitForTimeout(300)
+        const seen = await frames()
+        expect(new Set(seen.map((frame) => frame.window))).toEqual(new Set([LOST, HEALTHY]))
+        expect(places(seen)).toHaveLength(1)
+        expect(seen[0]!.head).toBe(BAR)
+      })
+
+      test('the styles of an earlier version serve one start; those of another screen serve none', async () => {
+        await start(starting, true, { memory: MEMORY, marked: MARK })
+        await holds(ROOM)
+        expect(await mark()).toContain('.nuxt-stack-status-strip')
+        const own = (await mark())!
+        await page.context().close()
+
+        const higher = { width: 428, height: 940 }
+        await start({ ...phone, viewport: higher, screen: higher }, true, { marked: own })
+        expect(await roomSeen()).toBe('')
+        await page.waitForTimeout(300)
+        expect(await held()).toEqual(NOTHING)
+      })
+    })
+
+    test('a start without the bar: the page makes the room, and never gives up the edges', async () => {
       await start(starting, true, { memory: MEMORY })
       await holds(ROOM)
       expect(await tag()).toContain('viewport-fit=cover')
@@ -1039,13 +1178,13 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       const ground = (target: Locator) => target.evaluate((element) => getComputedStyle(element).backgroundColor)
       expect(await ground(strip())).toBe(await ground(page.locator('body')))
 
-      await page.waitForTimeout(3500)
-      await until(async () => !(await tag())?.includes('viewport-fit'), tag)
-      expect(await held()).toEqual(ROOM)
+      await page.waitForTimeout(4500)
       await until(
         async () => traces.length > 0,
         async () => traces,
       )
+      expect(await held()).toEqual(ROOM)
+      expect(await tag()).toContain('viewport-fit=cover')
       expect(traces[0]).toMatch(/^\?ios-status-bar=start_[5-9]\d{3}_926_926_926_926_0_0_0_0_1000_926_47$/u)
     })
 
@@ -1068,6 +1207,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await session.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 47, bottom: 34 } })
       await page.waitForTimeout(2000)
       expect(await held()).toEqual(NOTHING)
+      expect(await mark()).toBeNull()
     })
 
     test.each([1000, 3000, 6000])('the bar comes %i ms after the start: the room is given back at once', async (ms) => {
@@ -1076,11 +1216,9 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await page.waitForTimeout(Math.max(0, ms - now))
       expect(await heldAtOnce(428, HEALTHY - 1)).toBe('nothing')
       await page.waitForTimeout(1200)
-      /* What a page without `viewport-fit=cover` measures is not remembered. */
       const memory = await page.evaluate(() => localStorage.getItem('nuxt-stack:status-bars'))
-      expect(JSON.parse(memory!)).toMatchObject({ '428x926 bar': ms > 5000 ? BAR : BAR + 1 })
-      /* The edges once given up, the phone tells of no inset any more. */
-      expect(await held()).toEqual({ ...NOTHING, bottom: ms > 5000 ? '34px' : '' })
+      expect(JSON.parse(memory!)).toMatchObject({ '428x926 bar': BAR + 1 })
+      expect(await held()).toEqual(NOTHING)
       expect((await edges(header())).top).toBe(0)
       expect((await edges(strip())).bottom).toBe(12)
     })
@@ -1097,14 +1235,19 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       })
       await page.setViewportSize({ width: 428, height: LOST })
       await until(async () => !(await tag())?.includes('viewport-fit'), tag)
-      await page.setViewportSize({ width: 428, height: HEALTHY })
+      await page.setViewportSize({ width: 428, height: HEALTHY - 1 })
       await page.waitForTimeout(1200)
       expect(await page.locator('body').getAttribute('data-had-room')).toBeNull()
+      /* What a page without `viewport-fit=cover` measures is not remembered. */
+      const memory = await page.evaluate(() => localStorage.getItem('nuxt-stack:status-bars'))
+      expect(JSON.parse(memory!)).toEqual(MEMORY)
 
       /* Once more, with nothing left to give up. */
       await page.setViewportSize({ width: 428, height: LOST })
       await holds(ROOM)
       expect((await edges(header())).top).toBe(BAR)
+      /* It says nothing of how the next start will be. */
+      expect(await mark()).toBe('')
     })
 
     test('typing with the room held: below the clock, above the keys, and the room is still there afterwards', async () => {

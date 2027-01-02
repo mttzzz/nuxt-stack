@@ -120,6 +120,26 @@ describe.each(engines)('$name', ({ name, launch }) => {
     expect(problems).toEqual([])
   })
 
+  test('an app on an iPhone: the room for a late status bar gives way to the bar, and nothing on the page moves', async () => {
+    const { page } = await open('/auth/signin', { viewport: { width: 428, height: 926 } })
+    await page.addStyleTag({
+      content: '@media (min-height: 925px) { :root { --status-room: 47px } body { padding-top: 47px } }',
+    })
+    /* On the screen of the phone: the bar is above the window. */
+    const places = () =>
+      page.evaluate(() => [
+        ...[...document.querySelectorAll('.glow, input, h1')].map(
+          (element) => element.getBoundingClientRect().top + 926 - innerHeight,
+        ),
+        document.scrollingElement!.scrollHeight - innerHeight,
+      ])
+    const before = await places()
+    expect(before.length).toBeGreaterThan(2)
+    await page.setViewportSize({ width: 428, height: 879 })
+    const after = await places()
+    for (const [index, place] of after.entries()) expect(place).toBeCloseTo(before[index]!, 0)
+  })
+
   test('пока человек ищет письмо, едет код страницы, на которую он вернётся', async () => {
     const { page } = await open('/auth/signin?redirect=/orders?tab=open')
     const chunk = await chunkWith('Заказы')
