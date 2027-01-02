@@ -7,7 +7,7 @@ export default defineNuxtPlugin(() => {
   setTimeout(readAccount, 40)
   provideAccess({ session, abilities: {}, account: () => account.value })
   /* The answer of the server comes after the start. */
-  setTimeout(readSession, 50)
+  setTimeout(readSession, Number(localStorage.getItem('sessionMs') ?? 50))
   Object.assign(window, {
     move(to: string) {
       localStorage.setItem('account', to)

@@ -5,10 +5,9 @@ import { useToast } from '@nuxt/ui/composables/useToast'
 import { useNuxtApp } from 'nuxt/app'
 import { type AppContext, h, render, watch } from 'vue'
 
-import { say } from '../../words/keep/index.ts'
 import KeptNote from '../note.vue'
+import { wordsOf } from '../told.ts'
 import type { KeptWork } from '../types.ts'
-import { isTold } from '../work.ts'
 
 /* Where the form itself leaves less between its fields. */
 const GAP = 8
@@ -37,21 +36,22 @@ const ID = 'nuxt-stack-kept'
 function drawNotice(work: KeptWork): () => void {
   const toast = useToast()
   const stop = watch(
-    () => isTold(work),
-    (isSaid) => {
-      if (!isSaid) {
+    () => wordsOf(work),
+    (words) => {
+      const [first, ...rest] = words
+      if (first === undefined) {
         toast.remove(ID)
         return
       }
-      const files = work.files.length > 0 ? say.files(work.files.join(', ')) : undefined
+      const actions = words.flatMap(({ ways }) => ways).map(({ label, go }) => ({ label, onClick: go }))
+      /* Nothing else says it, and the form may be below. */
       toast.add({
         id: ID,
-        title: work.isReturned ? (work.hasGaps ? say.partly : say.returned) : files,
-        ...(work.isReturned && files !== undefined && { description: files }),
+        title: first.text,
+        ...(rest.length > 0 && { description: rest.map(({ text }) => text).join(' ') }),
         color: 'neutral',
-        /* Nothing else says it, and the form may be below. */
-        duration: 10_000,
-        ...(work.isReturned && { actions: [{ label: say.undo, onClick: () => work.undo() }] }),
+        duration: 30_000,
+        actions,
       })
     },
     { immediate: true },

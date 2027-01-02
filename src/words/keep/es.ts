@@ -1,10 +1,15 @@
 import type ru from './ru.ts'
 
 export default {
+  unfinished: 'No terminó de escribir aquí.',
+  unfinishedAbout: (words) => `No terminó de escribir: «${words}»`,
+  bringBack: 'Recuperar',
+  drop: 'Descartar',
+  sent: 'Ya había enviado esto. Compruebe si se guardó.',
+  understood: 'Entendido',
   returned: 'Recuperamos lo que había escrito.',
-  partly: 'Recuperamos solo una parte de lo que había escrito: revise los campos.',
+  partly: 'No se recuperó todo lo que había escrito: revise los campos.',
   files: (names) => `Elija de nuevo los archivos: ${names}.`,
-  unsure: 'El formulario ya se estaba enviando: compruebe si se guardó.',
   outdated: 'Algunos campos cambiaron desde entonces y no los tocamos.',
   insist: 'Recuperar los míos',
   undo: 'Descartar lo escrito',

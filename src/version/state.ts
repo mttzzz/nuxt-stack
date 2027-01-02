@@ -38,12 +38,17 @@ export const holds = new Set<symbol>()
 /** Writes of the tab: how many are in flight, when the last one ended and how many failed. */
 export const writes = { inFlight: 0, endedAt: 0, failed: 0 }
 
+/** Who hears of every write as it starts, with the answer to come: a rejection is no answer at all. */
+export const hearers = new Set<(answer: Promise<unknown>) => void>()
+
 /** While a write is in progress the tab does not reload, and after a failed one it won't by itself: the input is still on screen. */
 export async function countWrite<T>(write: () => Promise<T>, isSaved: (result: T) => boolean = () => true): Promise<T> {
   let saved = false
   writes.inFlight += 1
   try {
-    const result = await write()
+    const answer = write()
+    for (const hear of hearers) hear(answer)
+    const result = await answer
     saved = isSaved(result)
     return result
   } finally {

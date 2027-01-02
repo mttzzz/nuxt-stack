@@ -51,6 +51,7 @@ function whoseNow(): string | null | undefined {
   return session.isPending || isReadFailure(session) ? undefined : null
 }
 
+const handedAt = new Map<string, number>()
 const isFresh = ({ at }: Entry): boolean => Date.now() - at < KEPT_MS
 const idOf = ({ name, path }: Pick<Entry, 'name' | 'path'>): string => `${path} ${name}`
 
@@ -64,7 +65,12 @@ const isBundle = (value: unknown): value is Bundle =>
    has not come anew under another address. */
 function isReload(): boolean {
   const [entry] = performance.getEntriesByType('navigation')
-  return (entry !== undefined && 'type' in entry && entry.type === 'reload') || loadState()?.retried === true
+  return (
+    (entry !== undefined && 'type' in entry && entry.type === 'reload') ||
+    /* Chromium puts a tab to sleep by itself, and brings it back as if by «Back». */
+    ('wasDiscarded' in document && document.wasDiscarded === true) ||
+    loadState()?.retried === true
+  )
 }
 
 function empty(): void {
@@ -131,7 +137,7 @@ function write(): ReadonlySet<Keeper> {
   if (whose !== undefined) {
     for (const keeper of keepers) {
       const name = keeper.name()
-      if (name === undefined || foreign.has(keeper)) continue
+      if (name === undefined || foreign.has(keeper) || (keeper.give && keeping.parts?.scroll === false)) continue
       const id = idOf({ name, path })
       if (named.has(id)) twice.add(id)
       named.add(id)
@@ -161,26 +167,15 @@ export function startKeeping(): void {
   for (const type of ['pointerdown', 'keydown']) {
     addEventListener(type, press, { capture: true, passive: true, once: true })
   }
-  /* A page that leaves is hidden right after that. */
-  let isWritten = false
-  addEventListener('pagehide', () => {
-    /* `UInputNumber` gives its number away when the person leaves it, and a tick later if it had none. */
-    const { activeElement } = document
-    const isTyping = activeElement instanceof HTMLInputElement && activeElement.role === 'spinbutton'
-    if (isTyping) activeElement.blur()
-    write()
-    isWritten = !isTyping
-  })
+  addEventListener('pagehide', () => void write())
   /* Brought back from the cache of the browser. */
   window.addEventListener('pageshow', ({ persisted }) => {
-    if (!persisted) return
-    isWritten = false
-    empty()
+    if (persisted) empty()
   })
   /* A phone throws a hidden page away without a word. */
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') empty()
-    else if (!isWritten) write()
+    else write()
   })
   /* Not in the scope of the component that was the first to ask. */
   effectScope(true).run(() => {
@@ -213,7 +208,25 @@ export function claim(name: string): unknown {
   const entry = entryOf(name)
   if (entry === undefined) return undefined
   bundle!.entries.splice(bundle!.entries.indexOf(entry), 1)
+  handedAt.set(name, entry.at)
   return entry.value
+}
+
+/** What was handed out and not used: it waits on, no younger than it was. */
+export function giveBack(name: string, value: object): void {
+  const person = whoseNow()
+  if (typeof person !== 'string') return
+  bundle ??= { person, entries: [] }
+  const at = handedAt.get(name) ?? Date.now()
+  bundle.entries = [
+    ...bundle.entries.filter((entry) => entry !== entryOf(name)),
+    { name, path: location.pathname, at, value },
+  ]
+}
+
+/** No other form on the page would take it as well. */
+export function isAlone(name: string): boolean {
+  return Array.from(keepers).filter((keeper) => keeper.name() === name).length < 2
 }
 
 /** The same without taking it. */

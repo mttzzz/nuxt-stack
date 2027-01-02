@@ -7,12 +7,14 @@ import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer 
 export const KEY = 'nuxt-stack:kept'
 
 /** The fixture built for production, and its server. */
-export async function startPortal(): Promise<{ origin: string; stop: () => Promise<void> }> {
+export async function startPortal(
+  env: Record<string, string> = {},
+): Promise<{ origin: string; stop: () => Promise<void> }> {
   const dir = await installFixture({
     fixture: join(import.meta.dir, '../fixtures/app'),
     project: ['@iconify-json', '@nuxt', 'tailwindcss'],
   })
-  await buildFixture(dir, {})
+  await buildFixture(dir, env)
   const server = spawnServer(dir, {})
   return {
     origin: await listeningUrl(server),

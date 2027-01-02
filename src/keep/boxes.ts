@@ -45,19 +45,24 @@ function elementAt(path: readonly string[]): Element | undefined {
 
 const roomIn = (box: Element): number => box.scrollHeight - box.clientHeight
 
-const scrolled = new Set<Element>()
+/* Not the boxes themselves: a page that is gone would stay in memory with all its rows. */
+let scrolled: WeakRef<Element>[] = []
+const noted = new WeakSet<Element>()
 let waiting: Place[] = []
 let isStarted = false
 
 function note(target: unknown): void {
   const box = target === document ? document.scrollingElement : target
-  if (box instanceof Element && !box.matches(LEFT_OUT)) scrolled.add(box)
+  if (!(box instanceof Element) || noted.has(box) || box.matches(LEFT_OUT)) return
+  noted.add(box)
+  scrolled = [...scrolled.filter((one) => one.deref()), new WeakRef(box)]
 }
 
 function placesNow(): Place[] {
   const places = [...waiting]
-  for (const box of scrolled) {
-    if (!box.isConnected) continue
+  for (const one of scrolled) {
+    const box = one.deref()
+    if (!box?.isConnected) continue
     const isOurs = box.closest('.nuxt-stack-table') !== null
     const { scrollTop, scrollLeft: left } = box
     const top = isOurs ? 0 : scrollTop
@@ -78,12 +83,16 @@ const isPlace = (value: unknown): value is Place =>
 function bringBack(places: Place[]): void {
   waiting = places
   const portions = new Map<Place, { room: number; count: number }>()
+  const met = new Set<Place>()
   const end = new AbortController()
 
   /** `true`: it stands where it stood, or as near as it may. */
   function put(place: Place): boolean {
     const box = elementAt(place.path)
     if (!box) return false
+    /* He has scrolled it himself while this code was on its way. */
+    if (!met.has(place) && (box.scrollTop !== 0 || box.scrollLeft !== 0)) return true
+    met.add(place)
     const room = roomIn(box)
     const top = place.isAtEnd && room > place.top && room - place.top < box.clientHeight ? room : place.top
     box.scrollTo({ ...(top !== 0 && { top }), left: place.left, behavior: 'instant' })

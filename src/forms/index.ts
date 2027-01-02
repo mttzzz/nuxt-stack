@@ -197,7 +197,7 @@ export function useEditForm<Row extends object, Fields extends object>({
     state,
     open,
     keep,
-    name: () => (row === undefined ? 'new' : `of ${JSON.stringify(idOf(row))}`),
+    name: () => (row === undefined ? undefined : `of ${JSON.stringify(idOf(row))}`),
     version: () => versionOf(row),
     isBefore: isOlder,
     fields: () =>
@@ -215,7 +215,6 @@ export function useEditForm<Row extends object, Fields extends object>({
       }
       known = { ...known, ...before }
       noteDisputes(saved.value)
-      return keysOf(saved.value).filter(isChangedField).length > 0
     },
     drop(names) {
       const left = new Map(disputed.value)
@@ -417,8 +416,6 @@ export function useEditForm<Row extends object, Fields extends object>({
   ): Promise<Answer> {
     /* By Enter: the field has given its number away, and the person is still in it. */
     catchUp()
-    /* A form that saves on a change: nobody has asked for this one. */
-    if (kept.isUnasked()) throw unaskedError()
     if (isDisputed()) refuse(disputeError(isShown()))
     const [target, filling, version] = [row, fillings, versionOf(row)]
     try {
@@ -452,6 +449,8 @@ export function useEditForm<Row extends object, Fields extends object>({
     save<Answer extends SavedAnswer<Row>>(
       send: (changes: Changes<Fields>, updatedAt: Version) => Promise<Answer>,
     ): Promise<Answer> {
+      /* A form that saves on a change: nobody has asked for this one. */
+      if (kept.isUnasked()) return Promise.reject(unaskedError())
       const refusalsSeen = refusals
       const previous = running
       const attempt = last.then(async () => {

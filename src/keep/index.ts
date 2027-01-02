@@ -6,7 +6,7 @@ import { getCurrentScope, isReactive, isRef, onScopeDispose, type Ref, toRaw } f
 import { clone, isObject, isPlain, isSame } from '../forms/values.ts'
 import { type Keeper, keepers, keeping } from './keepers.ts'
 import { filesIn, isSameShape, pack, type Shape, shapeOf, unpack } from './pack.ts'
-import { heedPasswords, secretKeys } from './secrets.ts'
+import { heedSecrets, secretKeys } from './secrets.ts'
 import { claim, startKeeping, survives, whenKnown } from './store.ts'
 import type { KeepFields, KeptWork } from './types.ts'
 import { createWork, NOTHING } from './work.ts'
@@ -82,7 +82,8 @@ export function useKept<Value>(
           kept.hasGaps ||= names.length === 0
         }
       }
-      if (Object.keys(fields).length === 0) return undefined
+      const isAny = Object.keys(fields).length > 0
+      if (!isAny && kept.files.length === 0) return undefined
       return isPlain(value) ? { ...kept, fields } : { ...kept, value: fields[key] }
     },
   }
@@ -137,9 +138,9 @@ export function useKept<Value>(
     }
   }
 
-  if (keeping.isOn !== true || (!isRef(held) && !isReactive(held))) return result
+  if (keeping.parts === undefined || (!isRef(held) && !isReactive(held))) return result
   startKeeping()
-  heedPasswords()
+  heedSecrets()
   keepers.add(keeper)
   if (getCurrentScope()) onScopeDispose(() => keepers.delete(keeper))
   whenKnown(restore)

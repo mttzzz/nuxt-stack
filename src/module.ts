@@ -10,6 +10,7 @@ import { setupDeployGuard } from './deploy-guard/setup.ts'
 import type { DeployGuardOptions } from './deploy-guard/types.ts'
 import { setupFetch } from './errors/setup.ts'
 import { HINTS_BY_DEFAULT, setupHints } from './hints/setup.ts'
+import type { KeepParts } from './keep/keepers.ts'
 import { setupKeep } from './keep/setup.ts'
 import { type OpenPages, setupOpenPages } from './open-pages/setup.ts'
 import { setupReadNotice } from './query/setup.ts'
@@ -55,8 +56,8 @@ export interface ModuleOptions {
    *  `{ notice: false }` — without the notice, `false` — all of this is up to the project. */
   version?: VersionOptions | false
   /** A reload of the page brings back what was typed in a form, the window over a record and the place in what scrolls. `false` — nothing is
-   *  kept. See `docs/forms.md`. */
-  keep?: false
+   *  kept; `{ forms: false }` leaves out plain forms, `{ edits: false }` `useEditForm`, `{ scroll: false }` the place. See `docs/forms.md`. */
+  keep?: false | KeepParts
   /** The Nuxt UI shell and windows do not go under the keyboard or the phone's notch. `false` — the project maintains the insets itself. */
   mobile?: false
   /** Where the browser draws classic scrollbars, thumbs over the content replace them and take no room. `false` — the thin native bars. */
@@ -116,7 +117,7 @@ export default defineNuxtModule<ModuleOptions>({
     )
     setupChatWords(options.voice ? options.voice.chat : undefined, nuxt)
     setupReadNotice(nuxt)
-    setupKeep(nuxt, options.keep === false)
+    setupKeep(nuxt, options.keep)
     if (options.mobile !== false) setupMobile(nuxt)
     if (options.headers !== false) setupHeaders(options.headers ?? {}, nuxt)
     if (options.search !== undefined && options.search !== true) setupSearch(options.search || [], nuxt)

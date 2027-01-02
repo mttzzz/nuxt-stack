@@ -1,4 +1,4 @@
-/* A VALUE IN THE STORAGE AND BACK. JSON, and on top of it what it loses: `undefined`, a date, a `CalendarDate` of Nuxt UI. */
+/* A VALUE IN THE STORAGE AND BACK. JSON, and on top of it what it loses: `undefined`, a date, a set, a `CalendarDate` of Nuxt UI. */
 
 import { isObject, isPlain } from '../forms/values.ts'
 
@@ -16,7 +16,12 @@ export function pack(value: unknown): unknown {
   if (['function', 'symbol', 'bigint'].includes(typeof value)) throw new Unkept()
   if (!isObject(value)) return value
   if (Array.isArray(value)) return value.map(pack)
-  if (value instanceof Date) return { [TYPE]: 'date', value: value.getTime() }
+  if (value instanceof Set) return { [TYPE]: 'set', value: [...value].map(pack) }
+  if (value instanceof Map) return { [TYPE]: 'map', value: [...value].map(pack) }
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) throw new Unkept()
+    return { [TYPE]: 'date', value: value.getTime() }
+  }
   if (isPlain(value)) {
     const own = Object.fromEntries(Object.entries(value).map(([key, item]) => [key, pack(item)]))
     return TYPE in value ? { [TYPE]: 'object', value: own } : own
@@ -43,6 +48,11 @@ export function unpack(kept: unknown, like: unknown): unknown {
       return undefined
     case 'date':
       return new Date(Number(value))
+    case 'set':
+      return new Set(listOf(value))
+    case 'map':
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- written by `pack`: each item is a key and its value
+      return new Map(listOf(value) as [unknown, unknown][])
     case 'object':
       return isObject(value) ? entries(value) : undefined
     default:
@@ -50,6 +60,11 @@ export function unpack(kept: unknown, like: unknown): unknown {
       if (isPlain(like) || !isCalendar(like)) throw new Unkept()
       return Reflect.construct(like.constructor, value)
   }
+}
+
+function listOf(value: unknown): unknown[] {
+  if (!Array.isArray(value)) throw new Unkept()
+  return value.map((item) => unpack(item, undefined))
 }
 
 /** Names of the files in a value. */
@@ -67,6 +82,8 @@ export function shapeOf(value: unknown): Shape {
   if (value === '') return ''
   if (Array.isArray(value)) return [value.length === 0 ? null : shapeOf(value[0])]
   if (isPlain(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, shapeOf(item)]))
+  if (value instanceof Set) return 'set'
+  if (value instanceof Map) return 'map'
   return value instanceof Date ? 'date' : isObject(value) ? 'calendar' : typeof value
 }
 

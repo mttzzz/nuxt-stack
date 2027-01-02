@@ -12,11 +12,20 @@ export interface Keeper {
   readonly give?: (value: unknown) => void
 }
 
+export interface KeepParts {
+  /** Plain `UForm`. */
+  forms?: false
+  /** `useEditForm`. */
+  edits?: false
+  /** The place in what scrolls, `DataTable` included. */
+  scroll?: false
+}
+
 export const keepers = shallowReactive(new Set<Keeper>())
 
 export const keeping: {
-  /** Set by the plugin: never in the unit tests of a project, on the server or with `stack.keep: false`. */
-  isOn?: boolean
+  /** What the project has switched off. Set by the plugin: never in the unit tests of a project, on the server or with `stack.keep: false`. */
+  parts?: KeepParts
   /** ms: when the package itself has begun to reload the page. */
   reloadedAt?: number
 } = {}

@@ -9,6 +9,11 @@ const letter = useKept('reply', reply)
 const tab = ref('first')
 useKept('tab', tab)
 
+const ticks = ref(new Set<number>())
+useKept('ticks', ticks)
+const day = ref<Date>()
+const dated = useKept('day', day)
+
 const openId = ref<number>()
 useKept('card', openId)
 
@@ -37,6 +42,11 @@ Object.assign(window, {
   dayOf: () => draft.day?.getTime(),
   wizard,
   letter,
+  dated,
+  tick: () => ticks.value.add(4),
+  ticksOf: () => [...ticks.value],
+  spoilDay: () => (day.value = new Date('нет')),
+  isDay: () => day.value?.getTime(),
 })
 </script>
 

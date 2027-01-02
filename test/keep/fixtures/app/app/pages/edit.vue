@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* `useEditForm` on a page. `?auto`: it saves by itself on a change. `?bare`: no `UForm` around the fields. */
+/* `useEditForm` on a page. `?auto`: it saves by itself on a change, after so many ms. `?bare`: no `UForm` around the fields. */
 import { useEditForm } from '@mttzzz/nuxt-stack/forms'
 import EditDispute from '@mttzzz/nuxt-stack/forms/dispute'
 
@@ -33,7 +33,7 @@ async function save(): Promise<void> {
 if ('auto' in query) {
   watch(
     () => form.isChanged.value,
-    (isChanged) => isChanged && save(),
+    (isChanged) => isChanged && setTimeout(save, Number(query.auto || 0)),
   )
 }
 onMounted(async () => {

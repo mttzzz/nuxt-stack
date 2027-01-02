@@ -1,4 +1,4 @@
-/* What a form tells of what has come back, and where the quiet word about it stands. */
+/* What a form tells of what a reload has left, and where the quiet word about it stands. */
 
 import { type ComponentInternalInstance, shallowReactive, watch } from 'vue'
 
@@ -11,6 +11,9 @@ const byState = new WeakMap<object, KeptWork>()
 const byOwner = new WeakMap<ComponentInternalInstance, KeptWork>()
 /** Which form of the page draws the word; also where the form stands. */
 export const formOf = new WeakMap<KeptWork, HTMLElement>()
+
+/** Whether the handler of that form has not finished. */
+export const busyOf = new WeakMap<KeptWork, () => boolean>()
 
 export function register(work: KeptWork, state: object, owner: ComponentInternalInstance | null): void {
   byState.set(state, work)
@@ -27,16 +30,25 @@ export function workOf(state: object | undefined, owner: ComponentInternalInstan
   return undefined
 }
 
-type Told = { -readonly [Name in Exclude<keyof KeptWork, 'insist' | 'undo' | 'isKept'>]: KeptWork[Name] }
+type Actions = 'bringBack' | 'insist' | 'undo' | 'understood' | 'isKept'
+export type Told = { -readonly [Name in Exclude<keyof KeptWork, Actions>]: KeptWork[Name] }
 
-export const NOTHING: Told = { isReturned: false, hasGaps: false, files: [], isOutdated: false, isUnsure: false }
+export const NOTHING: Told = {
+  isOffered: false,
+  excerpt: '',
+  isReturned: false,
+  isSent: false,
+  hasGaps: false,
+  files: [],
+  isOutdated: false,
+}
 
 export const createWork = (
-  actions: Pick<KeptWork, 'undo' | 'isKept'> & Partial<Pick<KeptWork, 'insist'>>,
-): Told & KeptWork => shallowReactive({ ...NOTHING, insist() {}, ...actions })
+  actions: Pick<KeptWork, 'undo' | 'isKept'> & Partial<Pick<KeptWork, Actions>>,
+): Told & KeptWork => shallowReactive({ ...NOTHING, bringBack() {}, insist() {}, understood() {}, ...actions })
 
-export const isTold = ({ isReturned, isOutdated, files }: KeptWork): boolean =>
-  isReturned || isOutdated || files.length > 0
+export const isTold = ({ isOffered, isReturned, isSent, hasGaps, isOutdated, files }: KeptWork): boolean =>
+  isOffered || isReturned || isSent || hasGaps || isOutdated || files.length > 0
 
 /** Draws the word as soon as there is one; until then its code is not asked for. */
 export function tell(work: KeptWork, form?: HTMLElement): () => void {
@@ -45,9 +57,9 @@ export function tell(work: KeptWork, form?: HTMLElement): () => void {
   async function draw(): Promise<void> {
     try {
       const { draw: put } = await importQuietly(() => import('#nuxt-stack/keep/draw'))
-      if (!isOver) erase = put(work, form)
+      if (!isOver) erase ??= put(work, form)
     } catch {
-      /* The code has not come: what was typed is back all the same. */
+      /* The code has not come: nothing is said, and nothing was touched. */
     }
   }
   const stop = watch(

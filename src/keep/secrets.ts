@@ -1,116 +1,140 @@
-/* WHAT NEVER GETS INTO THE STORAGE: passwords, codes, cards, keys of somebody's service. The last stand in plain text fields, so they are told
-   by words too: by the label, the hint and the name of the field, by the key in the state of the form. Better one field too few than a key in
-   the storage. `autocomplete="off"` says nothing: Nuxt UI gives it to every `UInput`. */
+/* WHAT NEVER GETS INTO THE STORAGE: passwords, codes, cards, keys of somebody's service and whatever the project has marked. What has been seen
+   as a secret stays one: its field may be gone by the time the page leaves, closed with its tab, and the state of the form still holds it.
+   `autocomplete="off"` says nothing: Nuxt UI gives it to every `UInput`. */
 
 import { isObject } from '../forms/values.ts'
+import { isSecretPhrase, isSecretValue, spoken } from './secret-words.ts'
 import type { KeepFields } from './types.ts'
 
-const WORDS =
-  /(?<![а-яё])(?:ключ(?:а|и|ей|у|ом|е)?(?![а-яё])|секрет|токен|парол|(?:код|пин)(?:а|ы|ов|у|ом|е)?(?![а-яё]))|(?<![a-z])(?:(?:api|access|private) ?keys?|keys?|secrets?|tokens?|passwords?|passwd|passphrase|pin ?codes?|pins?|otp|cvv|cvc|credentials?)(?![a-z])/iu
-/* A number of tokens is no secret. */
-const AMOUNTS = /токен[а-яё]*|tokens?/giu
-/* The row of a list has a `key` for drawing. */
-const ROW_KEY = /^key$/iu
 const AUTOCOMPLETE = /password|one-time-code|cc-/u
-/* A run of letters and digits with no space: a key pasted from somewhere. An address of a page or a mailbox is none. */
-const RUN = /^(?=.*[a-z])(?=.*\d)(?!.*:\/\/)[^\s@]{21,}$/iu
+const NEVER = '[data-kept="never"]'
+const ALWAYS = '[data-kept="always"]'
 
-const spoken = (name: string): string => name.replaceAll(/(?<=[a-z\d])(?=[A-Z])/gu, ' ').replaceAll(/[_.-]/gu, ' ')
-const isSecretWord = (words: string, isNumber: boolean): boolean =>
-  WORDS.test(isNumber ? words.replaceAll(AMOUNTS, '') : words)
-
-type Field = HTMLInputElement | HTMLTextAreaElement
+type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
 const isField = (target: unknown): target is Field =>
-  target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
+  target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement
 
-/* «Показать пароль» makes a text field of it. */
-const passwords = new WeakSet<Element>()
-let isHeeding = false
-export function heedPasswords(): void {
-  if (isHeeding) return
-  isHeeding = true
-  document.addEventListener(
-    'input',
-    ({ target }) => {
-      if (target instanceof HTMLInputElement && target.type === 'password') passwords.add(target)
-    },
-    { capture: true, passive: true },
-  )
-}
-
-function wordsOf(field: Field): string {
-  const labelled = (field.getAttribute('aria-labelledby') ?? '').split(' ').map((id) => document.getElementById(id))
-  return [
-    ...Array.from(field.labels ?? [], (label) => label.textContent),
-    ...labelled.map((label) => label?.textContent),
-    field.ariaLabel,
-    field.placeholder,
-    spoken(field.name),
-  ].join(' ')
-}
-
-function isSecretField(field: Field): boolean {
-  if (passwords.has(field) || field.type === 'password' || AUTOCOMPLETE.test(field.autocomplete)) return true
-  /* The project has answered. */
-  if (field.closest('[data-kept="always"]') !== null) return false
-  if (RUN.test(field.value)) return true
-  const isNumber = field.type === 'number' || field.role === 'spinbutton'
-  return isSecretWord(wordsOf(field), isNumber)
-}
-
-interface Secret {
-  element: Element
+/** A field that was seen on the page. */
+interface Seen {
+  form: WeakRef<Element> | undefined
+  path: string
   /** The field of the form, if the control has its name. */
   name: string
   value: string
+  /** `false`: the project has said that it is none. */
+  isSecret: boolean
 }
-interface Scan {
-  secrets: Secret[]
-  allowed: ReadonlySet<string>
-}
+const seen = new Set<Seen>()
+const byElement = new WeakMap<Element, Map<string, Seen>>()
 
 const rootOf = (name: string): string => name.replace(/[.[].*$/su, '')
 
-/** What is secret on the page now. */
-function scan(): Scan {
-  const secrets: Secret[] = []
-  const allowed = new Set<string>()
-  const note = (element: Field | HTMLSelectElement): void => {
-    secrets.push({ element, name: rootOf(element.name), value: element.value })
+function phrasesOf(field: Field): string[] {
+  const told = (attribute: string, isWanted = (_id: string): boolean => true): (string | null | undefined)[] =>
+    (field.getAttribute(attribute) ?? '')
+      .split(' ')
+      .filter(isWanted)
+      .map((id) => document.getElementById(id)?.textContent)
+  return [
+    ...Array.from(field.labels ?? [], (label) => label.textContent),
+    ...told('aria-labelledby'),
+    /* The hint of `UFormField`; its description is prose and speaks of other things too. */
+    ...told('aria-describedby', (id) => id.endsWith('-hint')),
+    field.ariaLabel,
+    field.getAttribute('placeholder'),
+    spoken(field.name),
+  ].filter((phrase) => typeof phrase === 'string')
+}
+
+function isSecretField(field: Field): boolean {
+  if (field.type === 'password' || AUTOCOMPLETE.test(field.autocomplete)) return true
+  /* The hidden twin of a list holds the id of what is chosen. */
+  if (field instanceof HTMLSelectElement || field.type === 'hidden' || field.tabIndex < 0) return false
+  const isNumber = field.type === 'number' || field.role === 'spinbutton'
+  return isSecretValue(field.value) || phrasesOf(field).some((phrase) => isSecretPhrase(phrase, isNumber))
+}
+
+function note(element: Element, name: string, value: string, isSecret: boolean): void {
+  const own = byElement.get(element) ?? new Map<string, Seen>()
+  byElement.set(element, own)
+  const before = own.get(name)
+  if (before) {
+    before.value = value
+    return
   }
-  for (const region of document.querySelectorAll('[data-kept="never"]')) {
-    const fields = [
-      ...(isField(region) ? [region] : []),
-      ...region.querySelectorAll<Field | HTMLSelectElement>('input, textarea, select'),
-    ]
+  const form = element.closest('form')
+  const fresh = { form: form ? new WeakRef(form) : undefined, path: location.pathname, name, value, isSecret }
+  own.set(name, fresh)
+  seen.add(fresh)
+}
+
+/* Of this page only. Not with its form: the state of a closed window may live on. */
+function forget(): void {
+  for (const one of seen) if (one.path !== location.pathname) seen.delete(one)
+}
+
+/** Looks at the page: before a press may take a field away, and as the page leaves. */
+function look(): void {
+  forget()
+  for (const region of document.querySelectorAll(NEVER)) {
+    const fields = [...(isField(region) ? [region] : []), ...region.querySelectorAll<Field>('input, textarea, select')]
     /* A list or an editor with no name: which field of the form it is cannot be told. */
-    if (fields.length === 0) secrets.push({ element: region, name: '', value: '?' })
-    for (const field of fields) note(field)
+    if (fields.length === 0) note(region, '', '?', true)
+    for (const field of fields) note(field, rootOf(field.name), field.value, true)
   }
   for (const field of document.querySelectorAll<Field>('input, textarea')) {
-    /* The hidden twin of a list holds the id of what is chosen. */
-    if (field.type === 'hidden' || field.tabIndex < 0) continue
-    if (isSecretField(field)) note(field)
-    else if (field.name !== '' && field.closest('[data-kept="always"]') !== null) allowed.add(rootOf(field.name))
+    const name = rootOf(field.name)
+    if (byElement.get(field)?.has(name)) note(field, name, field.value, true)
+    else if (field.closest(ALWAYS) !== null && field.type !== 'password') {
+      if (name !== '') note(field, name, '', false)
+    } else if (isSecretField(field)) note(field, name, field.value, true)
   }
-  return { secrets, allowed }
+}
+
+const LEAVING = new Set(['Enter', 'Tab', 'Escape'])
+let isHeeding = false
+export function heedSecrets(): void {
+  if (isHeeding) return
+  isHeeding = true
+  const options = { capture: true, passive: true }
+  for (const type of ['focusin', 'pointerdown']) document.addEventListener(type, look, options)
+  document.addEventListener(
+    'keydown',
+    ({ key, target }) => {
+      if (LEAVING.has(key) || (key.startsWith('Arrow') && !isField(target))) look()
+    },
+    options,
+  )
+  document.addEventListener(
+    'input',
+    ({ target }) => {
+      if (!isField(target)) return
+      const own = byElement.get(target)?.get(rootOf(target.name))
+      if (own) own.value = target.value
+      /* Filled without ever being entered: by the browser. */
+      else if (target.type === 'password') note(target, rootOf(target.name), target.value, true)
+    },
+    options,
+  )
 }
 
 /* All the forms of a page are written one after another. */
-let last: Scan | undefined
-function scanned(): Scan {
-  if (last === undefined) {
-    last = scan()
+let isFresh = false
+function secretsNow(): Seen[] {
+  if (!isFresh) {
+    look()
+    isFresh = true
     queueMicrotask(() => {
-      last = undefined
+      isFresh = false
     })
   }
-  return last
+  return [...seen]
 }
 
 /* Shorter ones are found everywhere. */
 const TELLING = 3
 function holds(value: unknown, told: string): boolean {
+  if (value instanceof Set || value instanceof Map) return holds([...value], told)
   if (Array.isArray(value)) return value.some((item) => holds(item, told))
   if (isObject(value)) return Object.values(value).some((item) => holds(item, told))
   return (typeof value === 'string' || typeof value === 'number') && String(value) === told
@@ -121,7 +145,8 @@ function isNamedSecret(key: string, value: unknown, isInner = false): boolean {
   if (Array.isArray(value)) return value.some((item) => isNamedSecret(key, item, isInner))
   if (isObject(value)) return Object.entries(value).some(([name, item]) => isNamedSecret(name, item, true))
   if (value === '' || (typeof value !== 'string' && typeof value !== 'number')) return false
-  return !(isInner && ROW_KEY.test(key)) && isSecretWord(spoken(key), typeof value === 'number')
+  /* The row of a list has a `key` for drawing. */
+  return !(isInner && /^key$/iu.test(key)) && isSecretPhrase(spoken(key), typeof value === 'number')
 }
 
 /** Names of fields that must not be kept, out of all the fields of a form with what stands and stood in them. */
@@ -131,13 +156,17 @@ export function secretKeys(
   /* Where the form stands on the page; without it every secret that is in no other form counts. */
   form?: Element,
 ): { found: ReadonlySet<string>; isLost: boolean } {
-  const { secrets, allowed } = scanned()
+  const all = secretsNow()
+  const isOurs = ({ form: own }: Seen): boolean => (form === undefined ? own === undefined : own?.deref() === form)
+  const secrets = all.filter(({ isSecret }) => isSecret)
+  const allowed = new Set([...always, ...all.filter((one) => !one.isSecret && isOurs(one)).map(({ name }) => name)])
   const found = new Set<string>(never)
-  const met = new Set<Secret>()
+  const met = new Set<Seen>()
   for (const [key, ...values] of fields) {
     for (const secret of secrets) {
       const isIt =
-        secret.name === key || (secret.value.length >= TELLING && values.some((value) => holds(value, secret.value)))
+        (secret.name === key && isOurs(secret)) ||
+        (secret.value.length >= TELLING && values.some((value) => holds(value, secret.value)))
       if (!isIt) continue
       met.add(secret)
       found.add(key)
@@ -145,11 +174,9 @@ export function secretKeys(
     if (!allowed.has(key) && values.some((value) => isNamedSecret(key, value))) found.add(key)
   }
   for (const key of always) found.delete(key)
-  const isOurs = ({ element }: Secret): boolean =>
-    form === undefined ? element.closest('form') === null : form.contains(element)
   return {
     found,
-    /* A secret of this form stands on the screen, and which of its fields it is cannot be told: then any may be it. */
+    /* A secret of this form was on the screen, and which of its fields it is cannot be told: then any may be it. */
     isLost: secrets.some(
       (secret) =>
         secret.value !== '' && !met.has(secret) && ![...always, ...never].includes(secret.name) && isOurs(secret),

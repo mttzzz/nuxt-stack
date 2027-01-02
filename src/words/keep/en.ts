@@ -1,10 +1,15 @@
 import type ru from './ru.ts'
 
 export default {
+  unfinished: 'You have not finished here.',
+  unfinishedAbout: (words) => `You have not finished: “${words}”`,
+  bringBack: 'Bring it back',
+  drop: 'Discard',
+  sent: 'You have already sent this. Check whether it was saved.',
+  understood: 'Got it',
   returned: 'We brought back what you had entered.',
-  partly: 'We brought back part of what you had entered: check the fields.',
+  partly: 'Not all you had entered came back: check the fields.',
   files: (names) => `Choose the files again: ${names}.`,
-  unsure: 'The form was already being sent: check whether it was saved.',
   outdated: 'Some fields have been changed since, so we left them alone.',
   insist: 'Put mine back',
   undo: 'Discard what I entered',

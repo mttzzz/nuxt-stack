@@ -18,6 +18,10 @@ export function isSame(left: unknown, right: unknown): boolean {
   if (Array.isArray(left) && Array.isArray(right)) {
     return left.length === right.length && left.every((item, index) => isSame(item, right[index]))
   }
+  /* By what is in them, in its order. */
+  if ((left instanceof Set && right instanceof Set) || (left instanceof Map && right instanceof Map)) {
+    return isSame([...left], [...right])
+  }
   if (!isObject(left) || !isObject(right)) return false
   const keys = Object.keys({ ...left, ...right })
   if (!(isPlain(left) && isPlain(right)) && (left.constructor !== right.constructor || keys.length === 0)) return false
@@ -29,6 +33,8 @@ export function isSame(left: unknown, right: unknown): boolean {
 export function clone<T>(value: T): T
 export function clone(value: unknown): unknown {
   if (Array.isArray(value)) return value.map((item: unknown) => clone(item))
+  if (value instanceof Set) return new Set(clone([...value]))
+  if (value instanceof Map) return new Map(clone([...value]))
   if (!isPlain(value)) return value
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, clone(item)]))
 }

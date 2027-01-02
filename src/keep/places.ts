@@ -14,7 +14,7 @@ function idIn(name: string, value: unknown): string | number | undefined {
   return typeof id === 'number' || (typeof id === 'string' && id !== '' && !GENERATED.test(id)) ? id : undefined
 }
 
-export function placeOf(owner: ComponentInternalInstance | null): string {
+function idsAround(owner: ComponentInternalInstance | null): string[] {
   const ids: string[] = []
   for (let at = owner; at; at = at.parent) {
     for (const [name, value] of Object.entries(at.props)) {
@@ -22,7 +22,11 @@ export function placeOf(owner: ComponentInternalInstance | null): string {
       if (id !== undefined) ids.push(`${name}=${id}`)
     }
   }
+  return ids
+}
+
+export function placeOf(owner: ComponentInternalInstance | null): string {
   const { type } = owner ?? {}
   // oxlint-disable-next-line no-underscore-dangle -- the name of the file, which Vue gives a component
-  return [type?.__name ?? type?.name ?? '', ...ids].join(' ')
+  return [type?.__name ?? type?.name ?? '', ...idsAround(owner)].join(' ')
 }
