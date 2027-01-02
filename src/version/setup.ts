@@ -36,5 +36,7 @@ export function setupVersion(nuxt: Nuxt, { notice }: VersionOptions = {}): void 
   })
   nuxt.options.alias['#nuxt-stack/version/config'] = dst
   addPlugin({ src: resolver.resolve('./runtime/plugin.client.ts'), mode: 'client' })
-  if (hasNotice) addPlugin({ src: resolver.resolve('./runtime/notice.client.ts'), mode: 'client' })
+  if (!hasNotice) return
+  addPlugin({ src: resolver.resolve('./runtime/notice.client.ts'), mode: 'client' })
+  nuxt.options.css.push(resolver.resolve('./runtime/notice.css'))
 }

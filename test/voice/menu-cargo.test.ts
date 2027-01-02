@@ -445,6 +445,8 @@ describe.each(engines)('$name', ({ name, launch }) => {
     await page.waitForTimeout(500)
     expect(await mark()).toBe(1)
     await openPanel()
+    /* The notice of the new version lies over the field: it is meant to, and its cross takes it away. */
+    await page.locator('ol[data-slot="viewport"] > li [data-slot="close"]').click()
     await button('Убрать «акт.pdf»').click()
     await closed()
     await sidebar().getByRole('link', { name: 'Документы' }).click()

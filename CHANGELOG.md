@@ -1,5 +1,29 @@
 # Changes
 
+## 3.41.0
+
+Роботу: можно
+
+- **The notice of a new version stands at the bottom right edge, 16 px from it, on every page of every portal, and covers what is there.** In 3.39.0 and 3.40.0 it rose above the field of a chat, a bar of tabs, the buttons of
+  a form; it no longer does, and `data-pannable` means nothing any more. It is there to be seen and pressed.
+  - **The package holds the place:** where the project has its toasts in the middle or lifts them (`mb-*`, `bottom-*`), that does not count while the notice stands; the other toasts
+    stand with it in one stack, and go back once it is closed. So too for a notice of your own with the id `new-version`.
+  - A lift of your own for this notice has no effect any more and goes with your next release; there is no need for a release of its own.
+  - A test that wants a button free under the notice has to go.
+  - `nuxt-stack inspect` no longer knows the finding «уведомление закрыло кнопку»: take it out of `test/known-findings.json`.
+- **A bare icon says what it does.** A button or a link without words to be seen shows its `aria-label` in a tooltip under the mouse and at a step of the keyboard; nothing is
+  written for it, and there is one tooltip for the whole portal, with the look and the delay of your `UTooltip`. `data-hint="…"` gives words to anything else, a block of a
+  calendar or a mark in a long list. [Who speaks and who does not](docs/interface.md#a-bare-icon-says-what-it-does).
+  - You may delete: a `UTooltip` around a bare icon that says the same as its `aria-label`. You have to delete: a tooltip layer of your own that serves `data-hint` or bare
+    icons, or two of them take the place from each other.
+  - To keep something silent: `data-hint=""` on it or around it. The whole portal: `stack: { hints: false }`.
+  - A test that hovers an icon and then looks for its words by text finds them twice: look for the button by role and name.
+- **One Escape closes the list or the window under a tooltip**, a plain `UTooltip` included. Before, the first press closed only the tooltip.
+- **`nuxt-stack inspect`** names «значок без подсказки» and «две подсказки у значка», by a real mouse on the computer's window.
+- **A long title of a page takes up to two lines on a tablet and on a phone held sideways;** it was cut at the buttons. The header is as high as before, a title that fits looks the same, and a computer with a
+  mouse does not change. `truncate` or a `line-clamp-*` of yours on the title wins.
+- `/migrate`: a step with `isFirst` runs before the drizzle migrations, for one that moves old rows into what the step sets up: `{ ...voiceSchema(), isFirst: true }`.
+
 ## 3.40.0
 
 Роботу: можно

@@ -3,7 +3,8 @@ import { useNewVersion } from '@mttzzz/nuxt-stack/version'
 import { ru } from '@nuxt/ui/locale'
 import { useMutation } from '@tanstack/vue-query'
 
-/* `?own`: a project with a notice of its own; `?saving`: one that only names what it is writing; `?at`: where it has put the notices. */
+/* `?own`: a project with a notice of its own; `?saving`: one that only names what it is writing; `?at`: where it has put its toasts; `?lifted`:
+   it has raised them. */
 const flags = new URLSearchParams(location.search)
 const at = flags.get('at') as 'bottom-center' | 'top-right' | null
 const toast = useToast()
@@ -38,7 +39,7 @@ Object.assign(window, {
 <template>
   <UApp
     :locale="ru"
-    :toaster="at ? { position: at } : {}"
+    :toaster="{ ...(at && { position: at }), ...(flags.has('lifted') && { ui: { viewport: 'mb-20' } }) }"
   >
     <NuxtPage />
   </UApp>
