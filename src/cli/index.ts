@@ -17,7 +17,7 @@ async function loadStack(file = DEFAULT_STACK): Promise<TestStack> {
 const COMMANDS: Record<string, { usage: string; run: (args: string[]) => Promise<void> }> = {
   check: {
     usage:
-      '[--full] [--retry] — все быстрые проверки проекта разом; с --full на зелёных ещё integration и e2e; с --retry до трёх упавших тестов получают вторую попытку',
+      '[--full] [--retry] [--but fmt:check] — все быстрые проверки проекта разом; с --full на зелёных ещё integration и e2e; с --retry до трёх упавших тестов получают вторую попытку; --but: шаги, которые идут отдельно',
     run: async (args) => (await import('./check.ts')).main(args, loadStack),
   },
   prepare: {

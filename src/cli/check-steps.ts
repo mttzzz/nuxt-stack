@@ -12,11 +12,15 @@ export interface CheckSteps {
   heavy: string[]
 }
 
-/** The project's steps: the common ones it has, plus `own` — its own, from `package.json`: `"nuxt-stack": { "check": ["test:docs"] }`. */
-export function checkSteps(scripts: Scripts, own: readonly string[]): CheckSteps {
-  const present = (names: readonly string[]): string[] => names.filter((name) => name in scripts)
-  return { fast: [...new Set([...present(FAST), ...own])], heavy: present(HEAVY) }
+/** The project's steps: the common ones it has, plus `own` — its own, from `package.json`: `"nuxt-stack": { "check": ["test:docs"] }`; `but` are run
+ * elsewhere. */
+export function checkSteps(scripts: Scripts, own: readonly string[], but: readonly string[] = []): CheckSteps {
+  const present = (names: readonly string[]): string[] => names.filter((name) => name in scripts && !but.includes(name))
+  return { fast: [...new Set([...present(FAST), ...own.filter((name) => !but.includes(name))])], heavy: present(HEAVY) }
 }
+
+/** `--but fmt:check,test:docs`: steps that run on the machine where the whole checkout lies. */
+export const butOf = (value: string | undefined): string[] => value?.split(',').filter(Boolean) ?? []
 
 /** The command with the script text in place of `bun run <name>`, and everything it runs in place of `nuxt-stack check`. */
 export function expandScripts(command: string, scripts: Scripts, own: readonly string[]): string {
@@ -24,13 +28,17 @@ export function expandScripts(command: string, scripts: Scripts, own: readonly s
     depth > 5
       ? text
       : text
-          .replaceAll(/\bnuxt-stack check(?![\w:-])(?<flags>(?: --\w+)*)/gu, (_, flags: string) => {
-            const { fast, heavy } = checkSteps(scripts, own)
+          .replaceAll(/\bnuxt-stack check(?![\w:-])(?<flags>(?: --but[ =][\w:,.-]+| --\w+)*)/gu, (_, flags: string) => {
+            const but = butOf(/ --but[ =](?<steps>\S+)/u.exec(flags)?.groups?.steps)
+            const { fast, heavy } = checkSteps(scripts, own, but)
             const steps = flags.includes(' --full') ? [...fast, ...heavy] : fast
             return expand(steps.map((step) => `bun run ${step}`).join(' && '), depth + 1)
           })
-          .replaceAll(/\bbun (?:--bun )?run (?<name>[\w:.-]+)/gu, (whole, name: string) =>
-            name in scripts ? expand(String(scripts[name]), depth + 1) : whole,
+          /* Bun puts the flags at the end of the script. */
+          .replaceAll(
+            /\bbun (?:--bun )?run (?<name>[\w:.-]+)(?<flags>(?: --but[ =][\w:,.-]+)?)/gu,
+            (whole, name: string, flags: string) =>
+              name in scripts ? expand(String(scripts[name]) + flags, depth + 1) : whole,
           )
   return expand(command)
 }

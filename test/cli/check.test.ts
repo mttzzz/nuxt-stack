@@ -30,7 +30,7 @@ describe('итог', () => {
 
     const commit = project.git('rev-parse', 'HEAD')
     const { steps, ...rest } = project.result()
-    expect(rest).toEqual({ outcome: 'green', commit, dirty: false, missing: [], notRun: [] })
+    expect(rest).toEqual({ outcome: 'green', commit, dirty: false, missing: [], notRun: [], elsewhere: [] })
     expect(steps).toEqual([
       { step: 'fmt:check', code: 0, seconds: expect.any(Number) },
       { step: 'lint', code: 0, seconds: expect.any(Number) },
@@ -413,6 +413,25 @@ describe('чего нет на диске, то не проверено', () => 
     expect(last).toEndWith('коммит aaaaaaa')
     expect(project.result()).toMatchObject({ outcome: 'incomplete', commit: source })
     expect(code).toBe(3)
+  })
+
+  it('the format is checked elsewhere: it does not run here, and what is not here is no gap', async () => {
+    const project = createProject({
+      scripts: { 'fmt:check': 'bun bad.ts', 'test:docs': 'bun bad.ts', lint: 'bun ok.ts' },
+      own: ['test:docs'],
+      files: { ...OK, 'bad.ts': says('плохо', 1) },
+    })
+    const env = { LANE_SOURCE_COMMIT: 'a'.repeat(40) }
+    const { code, last } = await run(project, ['check', '--but', 'fmt:check,test:docs'], env)
+    expect(last).toStartWith('ЗЕЛЕНО — проверок 1, проверяются отдельно fmt:check и test:docs, ')
+    expect(project.result()).toMatchObject({ outcome: 'green', elsewhere: ['fmt:check', 'test:docs'] })
+    expect(code).toBe(0)
+    /* Not named, it runs. */
+    expect(await run(project, ['check', '--but', 'test:docs'], env)).toMatchObject({ code: 1 })
+    /* A slip of the pen would leave the step out on both machines. */
+    const { code: slip, output } = await run(project, ['check', '--but', 'format'], env)
+    expect(output).toContain('--but: такого шага нет: format')
+    expect(slip).not.toBe(0)
   })
 
   it('красное важнее неполного', async () => {

@@ -72,6 +72,8 @@ function oneStep(run: string, scripts: Record<string, string> = {}, own: string[
     'lefthook.yml': `pre-push:\n  jobs:\n    - run: ${run}\n`,
   }
 }
+/** The format where all files lie, the rest in the lane. */
+const twoSteps = (first: string, second: string): Changes => oneStep(`${first}\n    - run: ${second}`)
 
 const reload = (text: string): Changes => ({ [PLUGIN]: text })
 const publicPage = (meta: string): Changes => ({
@@ -290,6 +292,11 @@ const RED: Readonly<Record<Name, readonly Red[]>> = {
       rule: 'перед пушем идут все три',
       changes: oneStep('bun run test:unit'),
       says: 'lefthook.yml: в pre-push нет «bun run typecheck:vue»',
+    },
+    {
+      rule: 'перед пушем идут все три',
+      changes: oneStep('sh scripts/hook-run.sh bun run check --but fmt:check'),
+      says: 'lefthook.yml: в pre-push нет «bun run fmt:check»',
     },
     {
       rule: 'формат проверяется там, где лежат все файлы',
@@ -2403,6 +2410,20 @@ it.each<[string, Name, string, Changes]>([
       (run): [string, Name, string, Changes] => [`один шаг «${run}»: ${rule}`, name, rule, oneStep(run)],
     ),
   ),
+  ...(
+    [
+      ['checkScripts', 'перед пушем идут все три'],
+      ['checkScripts', 'формат проверяется там, где лежат все файлы'],
+    ] as const
+  ).map(([name, rule]): [string, Name, string, Changes] => [
+    `the format apart, the rest in the lane: ${rule}`,
+    name,
+    rule,
+    twoSteps(
+      'LANE_PLACE=home sh scripts/hook-run.sh bun run fmt:check',
+      'sh scripts/hook-run.sh bun run check --but fmt:check',
+    ),
+  ]),
   [
     'один шаг, а гарды, которых не видит --changed, идут в нём своей проверкой',
     'prePush',

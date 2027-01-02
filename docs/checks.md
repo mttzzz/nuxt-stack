@@ -13,11 +13,16 @@ enforce this; in the others, copy the same setup by hand.
 ```
 
 ```yaml
-# lefthook.yml: one step instead of five to seven
+# lefthook.yml: the format where all files lie, everything else where the copy lives
 pre-push:
+  piped: true
   jobs:
-    - run: LANE_PLACE=<machine with a full checkout> sh scripts/hook-run.sh bun run check
+    - run: LANE_PLACE=<machine with a full checkout> sh scripts/hook-run.sh bun run fmt:check
+    - run: sh scripts/hook-run.sh bun run check --but fmt:check
 ```
+
+`--but fmt:check,test:docs` leaves out the steps that run elsewhere: the format, and whatever else of yours reads `AGENTS.md` and `docs/`. With the format left out, files that did not
+travel to this machine are no gap. Where no copy ever lives on another machine, one line does: `LANE_PLACE=<machine> sh scripts/hook-run.sh bun run check`.
 
 Runs whichever of `fmt:check`, `lint`, `typecheck`, `lint:vue`, `test:unit`, `test:component` the project has, plus its own. They run in parallel (`lint:vue` goes after `typecheck`, they share a cache), so all
 errors are visible at once. With **`--full`** it also runs `test:integration` and `test:e2e`, one after the other and only if the fast ones are green; it brings up the test stand from `test/stack.ts` itself,
@@ -60,6 +65,7 @@ The field names are a contract: programs rely on them, so change them only with 
 | `dirty`       | whether there was anything uncommitted on top of it, at least at the start or at the end                                                                                                                                                                  |
 | `missing`     | files that git tracks but that are not on disk; on another machine — a single line in words                                                                                                                                                               |
 | `notRun`      | steps that were not reached: the heavy ones when the fast ones are red, all of them when `.nuxt` failed to build. Of a suite of several commands (`a && b`) also those after the red one: `test:e2e: playwright test --grep @serial`                      |
+| `elsewhere`   | the steps left out by `--but`: they run on another machine                                                                                                                                                                                                |
 | `steps`       | steps in order: `step`, `code`, `seconds`, and for tests also `passed`, `failed`, `skipped`, `skips` and `fails` — names of the skipped and failed ones, `file › test`; with `--retry` also `flaky` — names of those that were green only the second time |
 | `firstScreen` | what `firstScreenTest` measured in this run, green or red, page by page: `{ "/orders/[id]": { js, css, font, steps } }`, kilobytes over the network and waits in a row; absent when nothing was measured                                                  |
 
@@ -104,7 +110,7 @@ Types — according to the project's setup:
 - Add your own to the end of the shared command, via `&&`: `… && bun run typecheck:packages`.
 - Pre-push (`lefthook.yml`) must unconditionally run `nuxt-stack check`, or `fmt:check`, `lint`, `typecheck` and `lint:vue` separately. The last one must go after
   `typecheck`: that one rebuilds `.nuxt`. For a push that bypasses the hook, put them also in the command without which nothing is rolled out.
-- **Pin the format to the machine that has all the files:** `LANE_PLACE=<machine> sh scripts/hook-run.sh bun run check` (or `bun run fmt:check`). `AGENTS.md` and `docs/` do not travel to a copy on
+- **Pin the format, and only it, to the machine that has all the files:** `LANE_PLACE=<machine> sh scripts/hook-run.sh bun run fmt:check`, the rest by `check --but fmt:check`. `AGENTS.md` and `docs/` do not travel to a copy on
   another machine, and `fmt:check` itself is green there whatever their format. The same goes for any step that reads documents.
 - **`@types/bun`: 1.5.0 or higher.** With the 1.4 types `expect(…).rejects` and `.resolves` return nothing, and `await-thenable` asks you to remove a needed `await`.
 - `eslint`, `prettier`, `oxlint`, `oxfmt`, `vue-tsc` are not needed. `@mttzzz/vue-typecheck` must be the same version everywhere, the guard names it: `v0.3.1`.
