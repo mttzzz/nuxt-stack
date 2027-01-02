@@ -5,6 +5,8 @@ import type { KeptWork } from './types.ts'
 
 export interface Word {
   text: string
+  /** One line: of a long excerpt its beginning is enough. */
+  isLine?: boolean
   ways: { label: string; go: () => void }[]
 }
 
@@ -14,6 +16,7 @@ export function wordsOf(work: KeptWork): Word[] {
   if (isSent) words.push({ text: say.sent, ways: [{ label: say.understood, go: () => work.understood() }] })
   if (isOffered) {
     words.push({
+      isLine: true,
       text: excerpt === '' ? say.unfinished : say.unfinishedAbout(excerpt),
       ways: [
         { label: say.bringBack, go: () => work.bringBack() },

@@ -215,7 +215,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
       await reload(page)
       expect(await page.evaluate(() => stateOf())).toMatchObject({ name: '', kind: 'one', rows: [{ title: '' }] })
-      expect(await offer().innerText()).toContain('Вы не закончили вводить: «Заказ»')
+      expect(await offer().innerText()).toContain('Вы не закончили: «Заказ»')
       await bringBack()
       await offer().waitFor({ state: 'hidden' })
       expect(await page.evaluate(() => stateOf())).toEqual(before)

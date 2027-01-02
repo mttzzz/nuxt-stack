@@ -1,6 +1,6 @@
 export default {
-  unfinished: 'Вы не закончили вводить здесь.',
-  unfinishedAbout: (words: string) => `Вы не закончили вводить: «${words}»`,
+  unfinished: 'Вы не закончили здесь.',
+  unfinishedAbout: (words: string) => `Вы не закончили: «${words}»`,
   bringBack: 'Вернуть',
   drop: 'Убрать',
   /* No answer has come: for a payment this is the only guard against a second one. */

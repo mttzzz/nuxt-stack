@@ -1,8 +1,8 @@
 import type ru from './ru.ts'
 
 export default {
-  unfinished: 'No terminó de escribir aquí.',
-  unfinishedAbout: (words) => `No terminó de escribir: «${words}»`,
+  unfinished: 'No terminó aquí.',
+  unfinishedAbout: (words) => `No terminó: «${words}»`,
   bringBack: 'Recuperar',
   drop: 'Descartar',
   sent: 'Ya había enviado esto. Compruebe si se guardó.',

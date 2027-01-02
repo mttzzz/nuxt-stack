@@ -20,15 +20,16 @@ const words = computed(() => wordsOf(of))
     data-kept-word
   >
     <p
-      v-for="{ text, ways } in words"
+      v-for="{ text, isLine, ways } in words"
       :key="text"
-      class="text-muted flex flex-wrap gap-x-4 text-sm text-pretty"
+      class="text-muted flex gap-x-3 text-sm text-pretty"
+      :class="{ 'flex-wrap': !isLine }"
     >
-      <span class="max-w-full truncate whitespace-normal">{{ text }}</span>
+      <span :class="{ 'min-w-0 truncate': isLine }">{{ text }}</span>
       <UButton
         v-for="{ label, go } in ways"
         :key="label"
-        class="nuxt-stack-press text-default relative p-0 font-normal underline underline-offset-4"
+        class="nuxt-stack-press text-default relative shrink-0 p-0 font-normal underline underline-offset-4"
         color="neutral"
         variant="link"
         :label="label"

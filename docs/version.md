@@ -11,7 +11,7 @@ load, and in a project on Nuxt UI the package shows one notice, the same in ever
 It stays until it is closed, one for all rollouts. Pressed in the middle of a write, it says «Идёт сохранение. Страница обновится сама, когда оно закончится.», and so it does. Without
 `<UApp>` there is no notice, as no other. `stack.version: { notice: false }` switches it off.
 
-What was typed in a form, the window over a record and the place in a list come back after the reload, be it by «Обновить» or by the browser: [A reload of the page](forms.md#a-reload-of-the-page).
+What was typed in a form, the window over a record and the place in a list are not lost with the reload, be it by «Обновить» or by the browser: [A reload of the page](forms.md#a-reload-of-the-page).
 
 `useNewVersion` names what the package does not see:
 

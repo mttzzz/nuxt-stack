@@ -15,6 +15,7 @@ const QUIET_MS = 1_500
 
 /** As Nuxt has written it into the page. */
 function buildNow(): string | undefined {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Nuxt leaves it out of the types
   const { __NUXT__: page } = globalThis as { __NUXT__?: { config?: { app?: { buildId?: string } } } }
   return page?.config?.app?.buildId
 }
