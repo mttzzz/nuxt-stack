@@ -1,5 +1,35 @@
 # Changes
 
+## 3.42.0
+
+Роботу: можно
+
+- **The notice of a new version stays when Escape closes a window.** Any Escape, wherever it was pressed, took it away for good in that tab. It goes by its cross, by «Обновить», or by Escape with the focus in the notice itself.
+- **It looks the same in every portal:** its face, its size and its width are its own, whatever theme the project has for its toasts.
+- `SearchField`: a `min-h-*` that a theme gives all fields no longer makes it twice as high, with the magnifier and the cross at its lower edge.
+- **A finger asks for a hint too.** A tap on what does nothing else shows its `data-hint`: a mark, a capsule of state, a locked button (`disabled`, `aria-disabled="true"`). On a phone it is the only way
+  to learn why something is locked. It goes with a tap elsewhere, a scroll, another page. A button or a link that works shows nothing, nor does the `aria-label` of a bare icon.
+- **In a row that opens the row wins,** known by `cursor-pointer` or by `on-select` of a `UTable`; only a locked button in it answers, and then the row stays closed.
+- **`data-hint-cut="…"`** is said only while the words of the element are cut, in one line or in `line-clamp`, and may say more than they do.
+- A name cut by its last pixel has its hint; a whole one in a tight line (`leading-none`), with `sr-only` words or with a mark over its edge has none any more.
+- A hint keeps clear of the keyboard of the phone. A screen reader reads out a `data-hint` reached by a tap or the keyboard.
+- **A tooltip layer of your own** can go: the component, its place in `app.vue`, its helper that finds the words, its tests of the delay and of Escape.
+- **`data-hint-cut` keeps its name and its meaning**, nothing is renamed. It gives the words of a bare icon way only while it is cut.
+- **A row with a click handler of its own** needs `cursor-pointer` while it opens, or a tap on a mark in it opens the row and shows the hint too.
+- The hint stands where every `UTooltip` of the project does; above the element: `<UApp :tooltip="{ content: { side: 'top', sideOffset: 6 } }">`.
+- **A test that taps** something with a `data-hint` may find its words twice while the hint stands: look by role and name.
+- **A button under the tooltip of its neighbour is not silent.** Two icons one above the other, as in the filter bar: the tooltip of the upper one lies over the lower one, and a mouse that came to rest there while it was going away got no
+  tooltip until it moved again, disabled button or not. It gets it now, for every `UTooltip` of the project. Nothing to do; `hints: false` turns this off too.
+- **`nuxt-stack check --but fmt:check`:** the steps named run elsewhere, and files that did not travel to this machine are then no gap. So a push from a copy that lives on another machine need not compute everything at home; only the format needs the whole checkout:
+  ```yaml
+  pre-push:
+    piped: true
+    jobs:
+      - run: LANE_PLACE=<machine with a full checkout> sh scripts/hook-run.sh bun run fmt:check
+      - run: sh scripts/hook-run.sh bun run check --but fmt:check
+  ```
+  One line with `LANE_PLACE` for the whole `check` goes on working. A step of yours that reads documents goes the same way: `--but fmt:check,test:docs`.
+
 ## 3.41.0
 
 Роботу: можно
