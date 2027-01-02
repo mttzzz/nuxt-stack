@@ -358,4 +358,5 @@ it('the guards see what the command runs, whatever the order of its flags', () =
     expect(expandScripts(`nuxt-stack check ${flags}`, scripts, [])).toBe('bun lint && playwright test')
   }
   expect(expandScripts('nuxt-stack check --retry', scripts, [])).toBe('bun lint')
+  expect(expandScripts('nuxt-stack check --but lint --full && echo', scripts, [])).toBe('playwright test && echo')
 })

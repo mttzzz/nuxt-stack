@@ -7,11 +7,12 @@ import { once } from 'node:events'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
 
 import { forgetMeasured, readMeasured } from '../test/e2e/measured.ts'
 import type { TestStack } from '../test/stack/index.ts'
 import { onlyFiles, type ScriptCommand, suiteCommands } from './check-retry.ts'
-import { type CheckSteps, checkSteps, expandScripts } from './check-steps.ts'
+import { butOf, type CheckSteps, checkSteps, expandScripts } from './check-steps.ts'
 
 const LOGS = '.tmp/check'
 const RESULT = `${LOGS}/result.json`
@@ -277,10 +278,14 @@ interface Plan extends CheckSteps {
   suites: ReadonlyMap<string, readonly ScriptCommand[]>
 }
 
-function readPlan(isFull: boolean, isRetrying: boolean): Plan {
+function readPlan(isFull: boolean, isRetrying: boolean, but: readonly string[]): Plan {
   const manifest: Manifest = JSON.parse(readFileSync('package.json', 'utf8'))
   const { scripts = {}, 'nuxt-stack': { check: own = [] } = {} } = manifest
-  const { fast, heavy } = checkSteps(scripts, own)
+  const { fast, heavy } = checkSteps(scripts, own, but)
+  /* A slip of the pen would leave a step out on both machines. */
+  const all = checkSteps(scripts, own)
+  const strange = but.filter((step) => ![...all.fast, ...all.heavy].includes(step))
+  if (strange.length > 0) throw new Error(`--but: такого шага нет: ${strange.join(', ')}`)
   const unknown = fast.filter((step) => !(step in scripts))
   if (unknown.length > 0)
     throw new Error(`package.json: nuxt-stack.check зовёт ${unknown.join(', ')}, а в scripts такого нет`)
@@ -334,13 +339,19 @@ async function execute(
 }
 
 export async function main(args: readonly string[], loadStack: () => Promise<TestStack>): Promise<void> {
-  const strange = args.filter((arg) => arg !== '--full' && arg !== '--retry')
-  if (strange.length > 0) throw new Error(`непонятные аргументы: ${strange.join(' ')}; допустимо --full и --retry`)
-  const plan = readPlan(args.includes('--full'), args.includes('--retry'))
+  const { values, positionals } = parseArgs({
+    args: [...args],
+    options: { full: { type: 'boolean' }, retry: { type: 'boolean' }, but: { type: 'string' } },
+    allowPositionals: true,
+  })
+  if (positionals.length > 0) throw new Error(`непонятные аргументы: ${positionals.join(' ')}`)
+  const but = butOf(values.but)
+  const plan = readPlan(values.full ?? false, values.retry ?? false, but)
 
   const startedAt = performance.now()
   const commit = process.env.LANE_SOURCE_COMMIT || git('rev-parse', 'HEAD')
-  const missing = missingFiles()
+  /* Only the format is green for what is not there, and it is checked elsewhere. */
+  const missing = but.includes('fmt:check') ? [] : missingFiles()
   const wasDirty = isDirty()
   mkdirSync(LOGS, { recursive: true })
   /* An interrupted run leaves no result, and the previous one would pass for it. */
@@ -357,7 +368,7 @@ export async function main(args: readonly string[], loadStack: () => Promise<Tes
     ...steps.flatMap((result) => unreached(result, plan.suites.get(result.step))),
   ]
   const outcome = red.length > 0 ? 'red' : missing.length > 0 ? 'incomplete' : 'green'
-  const result = { outcome, commit, dirty, missing, notRun, steps, firstScreen: readMeasured() }
+  const result = { outcome, commit, dirty, missing, notRun, elsewhere: but, steps, firstScreen: readMeasured() }
   writeFileSync(RESULT, `${JSON.stringify(result, null, 2)}\n`)
 
   const tests = steps.reduce((sum, { passed = 0, failed = 0 }) => sum + passed + failed, 0)
@@ -369,6 +380,7 @@ export async function main(args: readonly string[], loadStack: () => Promise<Tes
     flaky > 0 && `со второго раза ${flaky} (имена в ${RESULT})`,
     skipped > 0 && `пропущено ${skipped} (имена в ${RESULT})`,
     notRun.length > 0 && `не запускались ${notRun.join(' и ')}`,
+    but.length > 0 && `проверяются отдельно ${but.join(' и ')}`,
     `${((performance.now() - startedAt) / 1_000).toFixed(0)} с`,
     `коммит ${commit.slice(0, 7)}${dirty ? ' и незакоммиченное' : ''}`,
   ].filter(Boolean)

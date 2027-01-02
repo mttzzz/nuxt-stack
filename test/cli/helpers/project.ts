@@ -38,6 +38,7 @@ export interface CheckResult {
   dirty: boolean
   missing: string[]
   notRun: string[]
+  elsewhere: string[]
   steps: {
     step: string
     code: number
