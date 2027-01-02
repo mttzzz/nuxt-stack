@@ -135,26 +135,40 @@ session: `updateSessionUser`): otherwise the form's save will cost an extra serv
 
 A new version, F5, a phone that has thrown the page away: what was typed is not lost. It needs `provideAccess` (`/access/client`): what is kept belongs to the person who is signed in.
 
-**What was kept is only shown again. Nothing is sent by itself after the reload, no press is repeated, and what was sent is never offered as unfinished.**
+**What was kept is only shown again. Nothing is sent by itself after the reload, no press is repeated, and what was sent comes with a warning.**
 
 Without a line in the project:
 
 - **`useEditForm` over a record** fills itself back: every field the person has changed, with the value it was changed from, goes the way of a live change. A field a coworker has changed since becomes the same
-  dispute under the field. The form says «Вернули то, что вы вводили», with «Убрать введённое» next to it. With `open` and a record that is there by itself the window opens by itself too, if it was open. A `save`
-  that runs because the form was filled back (a `watch` that saves on a change) is refused with words for the person, until he presses or changes something himself.
+  dispute under the field. The form says «Вернули то, что вы вводили», with «Убрать введённое» next to it; with that line out of sight the same stands where the notices do. With `open` and a record that is there by
+  itself the window opens by itself too, if it was open. A `save` that runs because the form was filled back (a `watch` that saves on a change) is refused once, with words for the person.
 - **A plain `UForm`** with a `reactive` in `:state` and a handler of `@submit`, and a `useEditForm` that creates: they do not know whose record it is, so nothing goes into the fields by itself. A line above them
-  says «Вы не закончили: «Позвонить утром…»», with «Вернуть» and «Убрать». After «Вернуть» every changed field is back, whatever control it has, for the values go into the state; one that holds something else since is
-  left alone until «Вернуть мои». Not answered, the line waits for the next time. A form without `@submit` may save by itself on a change, so it is left out; so is one whose `:state` is a copy made for the check
-  (`computed(() => ({ ...state }))`), unless it comes from `useEditForm`.
+  says «Вы не закончили: «Позвонить утром…»», with «Вернуть» and «Убрать». The form begins at its top then, so that the line is seen. After «Вернуть» every changed field is back, whatever control it has, for the values
+  go into the state; one that holds something else since is left alone until «Вернуть мои». Not answered, the line waits for the next time. Two drafts never become one: the newer alone is kept, and «Вернуть» over another
+  text makes them change places.
+- **Out of it:** a form without `@submit` (it may save by itself on a change); one whose `:state` is a copy made for the check (`computed(() => ({ ...state }))`), unless it comes from `useEditForm`; a form component taken by its
+  path (`import Form from '@nuxt/ui/components/Form.vue'`, as some packages over Nuxt UI do): only the `UForm` of the project is known.
 - **The place in what scrolls**: any box, and a `DataTable` by its row. A list read in portions is followed down, a `DataTable` up to a thousand rows deep; further down it opens at its start.
 
-**Whose form it is** is told by the page, the component, the ids in the props of the components around it (`orderId`, `order.id`), the title of its window and the `name` of `UForm`. In a window the fields must also
-have stood as they did before he typed: what was typed over one row is not offered over another. Of two forms on the page that cannot be told apart neither is kept. A window with the same empty form for every row, which
-says neither in its props nor in its title whose it is, offers the same words over each of them: name it, ``<UForm :name="`note-${row.id}`">``. With a name, a record changed by a coworker is still the same one.
+**What counts as typed** is what the person changes in the form, in the lists and calendars it opens, and in a window whose component stands inside the form's. What the project fills by itself is the start of the form. All that decides which
+fields count has to be in the `state`: a tab «new / existing client» in a `ref` beside it stays as it was after «Вернуть».
 
-**What was sent.** A write that starts right after a press (of any button, Enter, `submit()` through a ref) while the form is open is taken for its sending. Answered, the draft is gone; refused, it is unfinished again. If
-the page leaves before the answer, or none comes, the form says «Вы уже отправляли это. Проверьте, не записалось ли», through any number of reloads, until «Понятно», and offers nothing. A new idempotency key is made for each opening
-of a window, so for money this line is the only guard. It hears the writes the package counts (`/version`): `$fetch`, `fetch`, `/uploads/client`, not your own `XMLHttpRequest`.
+**Whose form it is** is told by the page (its path and the ids in the query), the component, the ids in the props of the components around it (`orderId`, `order.id`), the title of its window and the `name` of `UForm`, as they were when it
+was typed. When one of them changes under the form, the line goes with its record and is there again when he comes back to it. With no id anywhere, and always in a window without a `name`, the fields must have stood as they did before he typed: what
+was typed over one row is not offered over another. Of two forms on the page that cannot be told apart neither is kept. A window with the same empty form for every row, which says neither in its props nor in its title whose it is,
+offers the same words over each of them: name it, ``<UForm :name="`note-${row.id}`">``. With a name, a record changed by a coworker is still the same one.
+
+**A window that is closed after the reload** cannot show its line, so one quiet notice says «Вы не закончили: «Новый заказ»», by the title of the window, and goes by itself.
+
+**What was sent.** A press in the form or in its window (a button, one in the footer, Enter, `submit()` through a ref, «Да» of a question over it) counts as sending until the person types there again. When the page leaves:
+
+- the write was answered, or the handler of `@submit` has ended without one (a search): it is done, and nothing is kept;
+- it was refused by a 4xx or by the check of the fields, or the device was offline at the press: an ordinary draft;
+- anything else, a write on its way, a lost answer, a 5xx, a press that has not come to a write yet: «Вы уже отправляли это. Проверьте, не записалось ли», with «Вернуть» and «Убрать». After «Вернуть» the warning stays until the form is
+  sent. A warning too many is cheap; for money it is the only guard, since a new idempotency key is made for each opening of a window.
+
+It hears the writes the package counts (`/version`): `$fetch`, `fetch`, `/uploads/client`, not your own `XMLHttpRequest`. With `stack.version: false` nobody hears them, and forms that create are not offered at all. A button in the form that only looks
+something up with a POST ends the draft as a save does: make it a GET.
 
 The rest takes a line, `useKept` from `/keep`: the field of a chat, a wizard, chosen ticks, the tab of a card, a window. It comes back by itself: you have named it.
 
@@ -164,13 +178,14 @@ import { useKept } from '@mttzzz/nuxt-stack/keep'
 import KeptNote from '@mttzzz/nuxt-stack/keep/note'
 
 const reply = ref('')
-useKept(`reply-${orderId}`, reply)
+useKept(() => `reply-${orderId}`, reply)
 
 const openId = ref<string>()
 useKept('card', openId)
 
 const draft = reactive({ model: 'small', prompt: '', lines: [] as Line[] })
 const kept = useKept('wizard', draft, { fits: ({ model }) => models.includes(model) })
+const create = () => kept.sending(() => $fetch('/api/works', { method: 'POST', body: draft }))
 </script>
 
 <template>
@@ -178,20 +193,24 @@ const kept = useKept('wizard', draft, { fits: ({ model }) => models.includes(mod
 </template>
 ```
 
+- **A form that creates something wraps its write in `kept.sending(() => …)`**, which returns what the call returns. Without it a lost answer looks like an unfinished draft, and the second press makes a second record. With it
+  the rules are those of a `UForm`, and `KeptNote` asks.
+- The key as a function for a component that stays while what it is about changes: each has its own draft.
 - It is kept while it differs from the value it has at the call, and is back before the next line of the setup. Call it before a `watch` that saves: that one is not woken then.
 - `fits` is the word for «this no longer fits»: a schema (`schema.safeParse(value).success`), a model that is still on the list. `false` drops it whole. Without `fits` the package compares with the
   first value: a field that is gone or is of another kind is dropped, the rest comes back. The same goes for the forms.
-- `kept.forget()` after a save that leaves the value where it is; one that empties it needs nothing. `kept.undo()` throws away what has come back; `isReturned`, `hasGaps` and `files` are for a word of your
+- `kept.forget()` after a save that leaves the value where it is; one that empties it needs nothing. `kept.undo()` throws away what has come back; `isReturned`, `isSent`, `missing` and `files` are for a word of your
   own. A chat needs none: the words in its field speak for themselves.
 - Hundreds of kilobytes are fine, sets, maps and dates too: nothing is written while a person types, only as the page leaves or is hidden. What the browser kills at once, in front of the person, is lost, and so is what its
   storage does not take (some 5 million characters, in Safari fewer).
 
-**Never kept**, and the word then says «Вернулось не всё»:
+**Never kept**, and the word then says «Введите заново: API-ключ», by the label of the field, or «Вернулось не всё» where it has none:
 
 - `type="password"`, also once it is shown; `autocomplete` of passwords, one-time codes and cards;
 - a field whose label, `hint`, placeholder, name or key in the state calls it a secret: a password, a secret, a token, an API, access or private key, a pin, `otp`, `cvv`, credentials, a cookie, a number of a card, «ключ», and a
-  code from a letter or an SMS, of access, of a confirmation. A code of a country or of goods is none;
-- a typed value that looks like one: a run of twenty letters and digits, a PEM, `Bearer …`, an address with a password in it. `autocomplete="off"` is no sign: Nuxt UI gives it to every `UInput`;
+  code from a letter or an SMS, of access, of a confirmation, a webhook, «учётные данные». A code of a country or of goods is none;
+- a typed value that looks like one: a run of twenty letters and digits, a PEM, `Bearer …`, an address with a password in it; also in the middle of a description, where a link does not count.
+  The number of an account (IBAN) is none. `autocomplete="off"` is no sign: Nuxt UI gives it to every `UInput`;
 - files: the word names them, «Файлы выберите заново: …»;
 - what you mark. **Salaries, bank details and the like are yours to mark:** the package cannot know them.
 
@@ -201,9 +220,10 @@ const kept = useKept('wizard', draft, { fits: ({ model }) => models.includes(mod
 ```
 
 `data-kept` goes on a field, around it or on the whole `UForm`; `useEditForm({ keep: { never: ['salary'], always: ['place'] } })` says the same by the names of the fields, `keep: false` keeps nothing. Give a marked
-control a `name` (`UFormField` does): one that cannot be found among the fields keeps the whole form out. A secret stays one after its field has left the page with its tab.
+control a `name` (`UFormField` does): one that cannot be found among the fields keeps the whole form out. A secret stays one after its field has left the page with its tab, whatever the address by then. A field that is only shown (`readonly`, `disabled`) keeps nothing
+out but itself.
 
-**How long:** until a save, a reset, a window closed by the person, «Убрать», signing out, a day. Only for a reload of this very tab: it lies in `sessionStorage` while there is no page, and a copy of
+**How long:** until a save, a reset, a window closed by the person, «Убрать», signing out, a day. Only for a reload of this very tab, also one through the error page of the browser while the network is away (within ten minutes; the same address entered again in this tab counts as well): it lies in `sessionStorage` while there is no page, and a copy of
 the tab or one opened anew gets nothing. Another person gets nothing, nor does an «enter as» visit, and nothing is kept in one. Where one person works in several accounts and switches between them without signing in,
 name the present one, and what was typed in one stays out of the other: `provideAccess({ session, abilities, account: () => account.value?.id })`, `undefined` while it is not known. With a storage that is forbidden or full
 all is as without it.
@@ -216,7 +236,7 @@ useEventListener(window, 'beforeunload', (event) => {
 })
 ```
 
-`isKept()` of a form or of `useKept` is `true` only while the package itself reloads the page («Обновить», the next page after a rollout). F5 cannot be told from closing the tab, where all is lost, so there the
+`isKept()` of a form or of `useKept` is `true` only while the package itself reloads the page («Обновить», the next page after a rollout), and only if all of it will be back: with a secret or a file left out it is `false`. F5 cannot be told from closing the tab, where all is lost, so there the
 question stays.
 
 What does not come back: a `CalendarDate` in a field that was empty (the package does not know the class; keep a string), a window of a component of your own without a line, a field outside any `UForm` or
