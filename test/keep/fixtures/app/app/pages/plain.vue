@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* A plain `UForm` over a `reactive`. `?late`: filled by an answer. `?auto`: saves on every change, and nobody submits it. */
+/* A plain `UForm` over a `reactive`. `?late`: filled by an answer. `?filled`: with something from the start. `?auto`: saves on every change, and nobody submits it. */
 const { query } = useRoute()
 const empty = {
   name: '',
@@ -17,7 +17,10 @@ const empty = {
   rows: [{ title: '' }],
   file: undefined as File | undefined,
 }
-const state = reactive(structuredClone(empty))
+const state = reactive({
+  ...structuredClone(empty),
+  ...('filled' in query && { city: 'Минск', street: 'Немига' }),
+})
 const STREETS: Record<string, string[]> = { Минск: ['Немига', 'Сурганова'], Брест: ['Гоголя', 'Ленина'] }
 /* As forms do it: a list that depends on another one starts anew. */
 watch(

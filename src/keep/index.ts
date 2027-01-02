@@ -149,6 +149,7 @@ export function useKept<Value>(
 /* A list for a list, a text for a text; what is in them may differ. */
 function isSameKind(left: unknown, right: unknown): boolean {
   const [one, other] = [shapeOf(left), shapeOf(right)]
-  if (one === null || other === null || one === other) return true
-  return typeof one === 'object' && typeof other === 'object' && Array.isArray(one) === Array.isArray(other)
+  if (one === null || other === null) return true
+  if (typeof one === 'string' || typeof other === 'string') return isSameShape(one, other)
+  return Array.isArray(one) === Array.isArray(other)
 }

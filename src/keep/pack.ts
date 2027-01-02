@@ -59,11 +59,12 @@ export function filesIn(value: unknown): string[] {
   return isPlain(value) ? Object.values(value).flatMap(filesIn) : []
 }
 
-/** What a value is made of; `null`: empty, which fits anything. */
+/** What a value is made of; `null`: nothing, which fits anything; `''`: an empty text, which a number, a day or a choice begins with. */
 export type Shape = string | null | [Shape] | { [key: string]: Shape }
 
 export function shapeOf(value: unknown): Shape {
-  if (value === undefined || value === null || value === '') return null
+  if (value === undefined || value === null) return null
+  if (value === '') return ''
   if (Array.isArray(value)) return [value.length === 0 ? null : shapeOf(value[0])]
   if (isPlain(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, shapeOf(item)]))
   return value instanceof Date ? 'date' : isObject(value) ? 'calendar' : typeof value
@@ -72,7 +73,9 @@ export function shapeOf(value: unknown): Shape {
 /** Whether a build that makes the one understands the other. */
 export function isSameShape(left: Shape, right: Shape): boolean {
   if (left === null || right === null || left === right) return true
-  if (typeof left === 'string' || typeof right === 'string') return false
+  if (typeof left === 'string' || typeof right === 'string') {
+    return typeof left === typeof right && (left === '' || right === '')
+  }
   if (Array.isArray(left) || Array.isArray(right)) {
     return Array.isArray(left) && Array.isArray(right) && isSameShape(left[0], right[0])
   }

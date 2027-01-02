@@ -121,7 +121,7 @@ describe.each(engines)('$name', ({ launch }) => {
       await open('/edit')
       await field('Имя').fill('Другая')
       await reload(page)
-      await page.reload({ waitUntil: 'commit' })
+      await page.reload({ waitUntil: 'domcontentloaded' })
       await reload(page)
       expect(await field('Имя').inputValue()).toBe('Другая')
     })
@@ -185,6 +185,16 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(await sent()).toEqual([])
     })
 
+    test('a list that depends on another one, in a form that was filled from the start', async () => {
+      await open('/plain?filled')
+      await field('Город').click()
+      await option('Брест')
+      await field('Улица').click()
+      await option('Ленина')
+      await reload(page)
+      expect(await page.evaluate(() => stateOf())).toMatchObject({ city: 'Брест', street: 'Ленина' })
+    })
+
     test('a list or a tick alone is a change as well', async () => {
       await open('/plain')
       await page.getByRole('checkbox', { name: 'Оплачено' }).click()
@@ -222,6 +232,7 @@ describe.each(engines)('$name', ({ launch }) => {
       await open('/plain')
       await field('Название').fill('Заказ')
       await reload(page)
+      expect(await field('Название').inputValue()).toBe('Заказ')
       await button('Сбросить').click()
       await page.waitForTimeout(200)
       expect(await field('Название').inputValue()).toBe('')
@@ -436,6 +447,10 @@ describe.each(engines)('$name', ({ launch }) => {
       expect(await stored()).toContain('Заказ')
       await look('visible')
       expect(await stored()).toBeNull()
+      await page.evaluate(() => Reflect.deleteProperty(document, 'visibilityState'))
+      await reload(page)
+      expect(await field('Название').inputValue()).toBe('Заказ')
+      expect(await stored()).toBeNull()
     })
 
     test('a storage that is forbidden or full: everything works, nothing is kept', async () => {
@@ -454,6 +469,11 @@ describe.each(engines)('$name', ({ launch }) => {
         await page.goto(`${portal.origin}/plain`)
         await field('Название').fill('Заказ')
         await button('Добавить строку').click()
+        /* What fails as the page leaves, nobody hears. */
+        await page.evaluate(() => {
+          Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+          document.dispatchEvent(new Event('visibilitychange'))
+        })
         await reload(page)
         expect(await field('Название').inputValue()).toBe('')
         await field('Название').fill('Работает')
@@ -490,13 +510,26 @@ describe.each(engines)('$name', ({ launch }) => {
       await word().getByText('Вернули не всё').waitFor()
     })
 
+    test('a field that holds something else by now is no dispute: it is left out', async () => {
+      await open('/edit')
+      await field('Имя').fill('Другая')
+      await field('Заметка').fill('Слова')
+      await rewrite(`entry.value.fields.note = [['a'], ['b', 'c']]`)
+      await reload(page)
+      expect(await field('Имя').inputValue()).toBe('Другая')
+      expect(await field('Заметка').inputValue()).toBe('')
+      await word().getByText('Вернули не всё').waitFor()
+    })
+
     test('nonsense in the storage breaks nothing', async () => {
       await open('/edit')
       await field('Имя').fill('Другая')
       await rewrite('entry.value.fields = { name: 5, phone: [{ "~": "calendar", value: 1 }, null], note: null }')
       await reload(page)
       expect(await field('Имя').inputValue()).toBe('Анна')
-      await page.context().addInitScript((key) => sessionStorage.setItem(key, '{"person":"anna","entries":[1]}'), KEY)
+      await page
+        .context()
+        .addInitScript((key) => sessionStorage.setItem(key, '{"person":"anna","entries":[null]}'), KEY)
       await reload(page)
       expect(await field('Имя').inputValue()).toBe('Анна')
     })

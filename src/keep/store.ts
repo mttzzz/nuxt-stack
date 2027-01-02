@@ -160,7 +160,8 @@ export function startKeeping(): void {
     isWritten = !isTyping
   })
   /* Brought back from the cache of the browser. */
-  addEventListener('pageshow', () => {
+  window.addEventListener('pageshow', ({ persisted }) => {
+    if (!persisted) return
     isWritten = false
     empty()
   })
