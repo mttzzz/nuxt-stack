@@ -3,7 +3,7 @@
 The package speaks Russian. In a portal with `@nuxtjs/i18n` it speaks the language of the page: English, Russian or Spanish, with no setting of ours. A portal without the module
 gets the same words and the same looks as before.
 
-What follows the language so far: `/errors`, the strip about a failed read, `/sign-in` with its form, the letter with the code, `/access`, `/tables`, `/lists`, `/forms`,
+What follows the language so far: `/errors`, the strip about a failed read, `/sign-in` with its form, the letter with the code, `/access`, `/tables`, `/lists`, `/forms`, `/keep`,
 `/uploads`, `/people`, `/sidebar`, `/search-field`, the refusals of `/realtime`, the notices about a page that did not open and a new version, and the screens before the app starts. Profile, avatars, Telegram and voice
 still speak Russian, and `/money` writes sums the Russian way.
 

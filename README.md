@@ -27,6 +27,7 @@ The rest are only for what you connect:
 | `/better-auth`                                                                                               | `better-auth`, `drizzle-orm`              |
 | `/sign-in/form`                                                                                              | `@nuxt/ui`                                |
 | `/forms/dispute`                                                                                             | `@nuxt/ui`                                |
+| `/keep/note`                                                                                                 | `@nuxt/ui`                                |
 | `/tables/data-table`                                                                                         | `@nuxt/ui`                                |
 | `/tables/filter-bar`                                                                                         | `@nuxt/ui`, `@internationalized/date`     |
 | `/tables/sortable-header`                                                                                    | `@nuxt/ui`                                |
@@ -77,6 +78,7 @@ export default defineNuxtConfig({
 | `stack.version`        | [polling for a new build and the notice of it](docs/version.md)                                            | `false`  |
 | `stack.unknownApi`     | [404 for an unknown `/api/**`](docs/version.md)                                                            | `false`  |
 | `stack.mobile`         | [Nuxt UI shell and modals above the phone keyboard](docs/interface.md#phone-and-tablet)                    | `false`  |
+| `stack.keep`           | [a reload brings back what was typed](docs/forms.md#a-reload-of-the-page)                                  | `false`  |
 | `stack.hints`          | [a bare icon says what it does](docs/interface.md#a-bare-icon-says-what-it-does)                           | `false`  |
 | `stack.keepFetchRetry` | [`$fetch` without retries](docs/errors.md)                                                                 | `true`   |
 
@@ -110,6 +112,7 @@ With `client: false` there is neither the Sentry script in `<head>` nor `/api/se
 | `/errors`, `/errors/server`, `/query`                                       | [handling a request failure, server refusals, vue-query client, strip about a read failure](docs/errors.md)                                                                                                                              |
 | with `@nuxtjs/i18n`                                                         | [a portal in several languages: how to start, refusals, letters, our words your way](docs/languages.md)                                                                                                                                  |
 | `/forms`, `/forms/dispute`                                                  | [edit form that does not bring back the old value, and someone else's version under the field](docs/forms.md)                                                                                                                            |
+| `/keep`, `/keep/note`                                                       | [what a person has typed or opened comes back after a reload of the page](docs/forms.md#a-reload-of-the-page)                                                                                                                            |
 | `/version`                                                                  | [new version in the tab](docs/version.md)                                                                                                                                                                                                |
 | `/sign-in`, `/sign-in/form`, `/mail/code-letter`                            | [sign-in by code: page, email, email limit](docs/sign-in.md)                                                                                                                                                                             |
 | `stack.openPages`, `/test/open-pages`                                       | [sign-in and link-access pages arrive as ready HTML](docs/open-pages.md)                                                                                                                                                                 |

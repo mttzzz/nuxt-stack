@@ -131,6 +131,91 @@ the line it points to.
 A neighboring endpoint often edits the same record too: a photo was uploaded, and the record has a new `updatedAt`. Have it return that value, and have the project put it into the cache (into the
 session: `updateSessionUser`): otherwise the form's save will cost an extra server rejection and a read.
 
+## A reload of the page
+
+A new version, F5, a phone that has thrown the page away: what was typed comes back, and a quiet word at the form says so, «Вернули то, что вы вводили», with «Убрать введённое» next
+to it. It needs `provideAccess` (`/access/client`): what is kept belongs to the person who is signed in.
+
+**What was kept is only shown again. Nothing is sent by itself after the reload, and no press is repeated.**
+
+Without a line in the project:
+
+- **`useEditForm`**: every field the person has changed, with the value it was changed from. It goes the way of a live change of the record: a field a coworker has changed since becomes the same
+  dispute under the field. With `open` and a record that is there by itself the window opens by itself too, if it was open. A `save` that runs because the form was filled back (a `watch` that
+  saves on a change) is refused with words for the person, until he presses something or changes a field.
+- **A plain `UForm`** with a `reactive` in `:state` and a handler of `@submit`: every changed field, whatever control it has, for the values go into the state and not into the page. A field comes back
+  when it holds what it was changed from, be it an empty form or a record that arrives later. One that holds something else by now is left alone, and the word offers «Вернуть мои». A form without
+  `@submit` may save by itself on a change, so it is not kept; nor is one whose `:state` is a copy made for the check (`computed(() => ({ ...state }))`), unless it comes from `useEditForm`.
+- **The place in what scrolls**: any box, and a `DataTable` by its row. A list read in portions is followed down, a `DataTable` up to a thousand rows deep; further down it opens at its start.
+
+It is the same form if the page, the component, the ids in the props of the components around it (`orderId`, `order.id`), the title of its window and the `name` of `UForm` are the same. Of two that cannot be
+told apart neither is kept. A window that has one empty form for every row and says nowhere whose it is would get what was typed for another row: name it, ``<UForm :name="`note-${row.id}`">``.
+
+The rest takes a line, `useKept` from `/keep`: the field of a chat, a wizard, chosen ticks, the tab of a card, a window.
+
+```vue
+<script setup lang="ts">
+import { useKept } from '@mttzzz/nuxt-stack/keep'
+import KeptNote from '@mttzzz/nuxt-stack/keep/note'
+
+const reply = ref('')
+useKept(`reply-${orderId}`, reply)
+
+const openId = ref<string>()
+useKept('card', openId)
+
+const draft = reactive({ model: 'small', prompt: '', lines: [] as Line[] })
+const kept = useKept('wizard', draft, { fits: ({ model }) => models.includes(model) })
+</script>
+
+<template>
+  <KeptNote :of="kept" />
+</template>
+```
+
+- It is kept while it differs from the value it has at the call, and is back before the next line of the setup. Call it before a `watch` that saves: that one is not woken then.
+- `fits` is the word for «this no longer fits»: a schema (`schema.safeParse(value).success`), a model that is still on the list. `false` drops it whole. Without `fits` the package compares with the
+  first value: a field that is gone or is of another kind is dropped, the rest comes back. The same goes for the forms.
+- `kept.forget()` after a save that leaves the value where it is; one that empties it needs nothing. `kept.undo()` throws away what has come back; `isReturned`, `hasGaps` and `files` are for a word of your
+  own. A chat needs none: the words in its field speak for themselves.
+- Hundreds of kilobytes are fine: nothing is written while a person types, only as the page leaves or is hidden. What the browser kills at once, in front of the person, is lost.
+- The number of `UInputNumber` is in the state once the field is left; a reload in the middle of it does not lose it.
+
+**Never kept**, and the word then says «Вернули не всё»:
+
+- `type="password"`, also once it is shown; `autocomplete` of passwords, one-time codes and cards;
+- a field whose label, hint, name or key in the state says it is a secret: key, secret, token, password, pin, otp, cvv, credential, «ключ», «секрет», «токен», «пароль», «пин», «код»; a typed run of more than
+  twenty letters and digits with no space. `autocomplete="off"` is no sign: Nuxt UI gives it to every `UInput`;
+- files: the word names them, «Файлы выберите заново: …»;
+- what you mark. **Salaries, bank keys and the like are yours to mark:** the package cannot know them.
+
+```vue
+<UFormField name="salary" label="Оклад" data-kept="never"><UInput v-model="state.salary" /></UFormField>
+<UFormField name="sku" label="Код товара" data-kept="always"><UInput v-model="state.sku" /></UFormField>
+```
+
+`data-kept` goes on a field, around it or on the whole `UForm`; `useEditForm({ keep: { never: ['salary'], always: ['sku'] } })` says the same by the names of the fields, `keep: false` keeps nothing. Give a marked
+control a `name` (`UFormField` does): one that cannot be found among the fields keeps the whole form out.
+
+**How long:** until a save, a reset, a window closed by the person, «Убрать введённое», signing out, a day. Only for a reload of this very tab: it lies in `sessionStorage` while there is no page, and a copy of
+the tab or one opened anew gets nothing. Another person gets nothing, nor does an «enter as» visit, and nothing is kept in one. With a storage that is forbidden or full all is as without it.
+
+**A page that asks «leave?»** need not ask about what comes back:
+
+```ts
+useEventListener(window, 'beforeunload', (event) => {
+  if (form.isChanged.value && !form.kept.isKept()) event.preventDefault()
+})
+```
+
+`isKept()` of a form or of `useKept` is `true` only while the package itself reloads the page («Обновить», the next page after a rollout). F5 cannot be told from closing the tab, where all is lost, so there the
+question stays.
+
+What does not come back: a `CalendarDate` in a field that was empty (the package does not know the class; keep a string), a window of a component of your own without a line, a field outside any `UForm` or
+`useEditForm` without a line.
+
+The whole thing off: `stack: { keep: false }`. In `bun test` of a project nothing is kept.
+
 ## Server
 
 ```ts
