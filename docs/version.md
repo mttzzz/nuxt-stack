@@ -50,7 +50,8 @@ useNewVersion({ isSaving: () => uploading.value })
 Pitfalls:
 
 - There is one place for toasts on all screens, the notice of a new version included: nothing raises them above a dialog's buttons, the field of a chat or a bar of tabs. The
-  notice covers what is there on purpose: it is to be seen and pressed, in the same place on every portal. Do not lift it (`mb-*`, `bottom-*` in `ui.root` or `ui.toaster`).
+  notice covers what is there on purpose: it is to be seen and pressed. It stands at the bottom right edge, 16 px from it, in every portal: while it is there, a `position` of the
+  toaster and an `mb-*` or `bottom-*` of yours do not count, and your other toasts stand with it in one stack. So too for a notice of your own with the id `new-version`.
 - In a toast of your own with `orientation: 'horizontal'` the button sits right against the cross: check that a finger hits the right one.
 - `isSaving` is for writes the package does not see: your own `XMLHttpRequest`, a client that captured `fetch` when it was created, a pause between the steps
   of an operation longer than half a second. It is consulted on the button, before a navigation and after an error.

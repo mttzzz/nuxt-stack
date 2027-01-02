@@ -1,0 +1,14 @@
+/* THE PLACE OF THE NOTICE OF A NEW VERSION: the bottom right edge, in every portal the same, wherever the project has its other toasts and however it
+   has lifted them. Outside the layers, so no class of a theme wins. They are one stack: the others stand there with it, and go back once it is gone. */
+html[data-nuxt-stack-new-version] ol[data-slot='viewport'] {
+  inset: auto max(1rem, var(--safe-right, 0px))
+    calc(100dvh - var(--view-top, 0px) - var(--view-h, 100dvh) + max(1rem, var(--safe-bottom, 0px))) auto;
+  margin: 0;
+  translate: none;
+
+  > li {
+    top: auto;
+    bottom: 0;
+    margin-right: 0;
+  }
+}

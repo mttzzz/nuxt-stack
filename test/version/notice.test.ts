@@ -163,6 +163,11 @@ describe.each(engines)('$name', ({ launch }) => {
       ['/chat', DESK],
       ['/window', PHONE],
       ['/window', DESK],
+      ['/?at=bottom-center', PHONE],
+      ['/?at=bottom-center', DESK],
+      ['/?at=top-right', DESK],
+      ['/?lifted', PHONE],
+      ['/?lifted', DESK],
     ] as const)('at the edge, over what is there: %s %o', async (path, viewport) => {
       await open(path, { viewport })
       const styled = () => page.locator('main [style], [data-testid="feed"][style], [role="dialog"][style]').count()
@@ -175,6 +180,23 @@ describe.each(engines)('$name', ({ launch }) => {
       const loaded = page.waitForEvent('load')
       await notice().getByText('Обновить').click()
       await loaded
+    })
+
+    test('the toasts of a project that has them elsewhere stand with it in one stack, and go back once it is closed', async () => {
+      await open('/?at=bottom-center&lifted', { viewport: DESK })
+      await page.evaluate(() => act.tell(0))
+      const own = noticeOf('Сохранено')
+      await own.waitFor()
+      const before = await boxOf(own)
+      expect(DESK.height - before.bottom).toBeGreaterThan(GAP + 50)
+      await told()
+      await page.waitForTimeout(600)
+      expect((await boxOf(own)).right).toBe(DESK.width - GAP)
+      expect((await boxOf(notice())).right).toBe(DESK.width - GAP)
+      await notice().locator('[data-slot="close"]').click()
+      await notice().waitFor({ state: 'detached' })
+      await page.waitForTimeout(600)
+      expect(await boxOf(own)).toEqual(before)
     })
   })
 })
