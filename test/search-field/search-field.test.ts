@@ -120,6 +120,20 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await root.evaluate((element) => [element.scrollWidth, element.scrollHeight])).toEqual([240, 32])
     })
 
+    test('a least height the project gives its fields is of the field alone: the magnifier stays in its middle', async () => {
+      await open('row&short&high')
+      const middle = (place: Locator) =>
+        place.evaluate((element) => {
+          const { top, height } = element.getBoundingClientRect()
+          return Math.round(top + height / 2)
+        })
+      const { height } = (await field('row').boundingBox())!
+      expect(height).toBe(56)
+      const root = page.getByTestId('row').locator('[data-slot="root"]').first()
+      expect((await root.boundingBox())!.height).toBe(height)
+      expect(await middle(root.locator('[data-slot="leading"]'))).toBe(await middle(field('row')))
+    })
+
     test('what is typed does not move the field', async () => {
       await open('row&short', { viewport: { width: 420, height: 800 } })
       const before = await widthOf(field('row'))

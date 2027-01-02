@@ -49,6 +49,7 @@ const pressed = ref('')
         :placeholder="hint"
         :size="size"
         :class="{ 'w-96': !('auto' in query) }"
+        :ui="'high' in query ? { base: 'min-h-14' } : {}"
       />
       <UButton
         label="Сегодня, 1 января"

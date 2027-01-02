@@ -15,6 +15,7 @@ declare const act: {
   fail: () => Promise<void>
   tell: (duration: number) => void
   go: (path: string) => Promise<void>
+  window: () => void
 }
 
 let portal: Awaited<ReturnType<typeof startPortal>>
@@ -181,6 +182,51 @@ describe.each(engines)('$name', ({ launch }) => {
       await notice().getByText('Обновить').click()
       await loaded
     })
+
+    test('it looks the same whatever theme the project has for its toasts', async () => {
+      await open('/', { viewport: DESK })
+      await told()
+      await page.waitForTimeout(600)
+      const { left, right } = await boxOf(notice())
+      expect(right - left).toBe(384)
+      const fontOf = (slot: string) =>
+        notice()
+          .locator(`[data-slot="${slot}"]`)
+          .evaluate((element) => {
+            const { fontFamily, fontSize } = getComputedStyle(element)
+            return { fontFamily, fontSize }
+          })
+      const body = await page.evaluate(() => getComputedStyle(document.body).fontFamily)
+      expect(await fontOf('title')).toEqual({ fontFamily: body, fontSize: '14px' })
+      expect(await fontOf('description')).toEqual({ fontFamily: body, fontSize: '14px' })
+      const words = await boxOf(notice().locator('[data-slot="description"]'))
+      expect((await boxOf(notice().getByText('Обновить'))).left).toBeLessThan(words.left + 40)
+    })
+
+    test.each(['before', 'after'])(
+      'Escape closes the window, told %s it was opened, and not the notice',
+      async (when) => {
+        await open('/window', { viewport: DESK })
+        const dialog = page.getByRole('dialog', { name: 'Добавить салон' })
+        await dialog.waitFor()
+        if (when === 'after') {
+          await page.keyboard.press('Escape')
+          await dialog.waitFor({ state: 'detached' })
+        }
+        await told()
+        if (when === 'after') await page.evaluate(() => act.window())
+        await dialog.waitFor()
+        await page.keyboard.press('Escape')
+        await dialog.waitFor({ state: 'detached' })
+        await page.keyboard.press('Escape')
+        await page.waitForTimeout(600)
+        expect(await notice().count()).toBe(1)
+        /* Pressed in the notice itself, it is meant for it. */
+        await notice().focus()
+        await page.keyboard.press('Escape')
+        await notice().waitFor({ state: 'detached' })
+      },
+    )
 
     test('the toasts of a project that has them elsewhere stand with it in one stack, and go back once it is closed', async () => {
       await open('/?at=bottom-center&lifted', { viewport: DESK })
