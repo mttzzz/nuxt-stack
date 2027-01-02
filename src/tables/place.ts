@@ -131,7 +131,7 @@ export function usePlace<Row extends { id: string | number }>(
     name: () => `place ${name()}`,
     save() {
       const last = place.value ?? ((scroller()?.scrollTop ?? 0) > 0 ? here() : undefined)
-      return last && last.index < DEPTH ? { ...last, isFocused: false } : undefined
+      return last && last.index < DEPTH && { ...last, isFocused: false }
     },
     give(kept: unknown) {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- written by `save`

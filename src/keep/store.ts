@@ -13,7 +13,7 @@ const KEY = 'nuxt-stack:kept'
 const KEPT_MS = 24 * 3_600_000
 /* A window opens by itself only as the page opens, not when the person has come back to it an hour later. */
 const OPENING_MS = 15_000
-/* The browser has asked «leave the page?», and the person has stayed. */
+/* As long as the browser may be asking «leave the page?». After that the person has stayed. */
 const STAYED_MS = 5_000
 
 interface Entry {
@@ -125,7 +125,7 @@ function write(): ReadonlySet<Keeper> {
       named.add(id)
       try {
         const value = keeper.save()
-        if (value !== undefined) entries.set(id, { entry: { name, path, at: Date.now(), value }, keeper })
+        if (value) entries.set(id, { entry: { name, path, at: Date.now(), value }, keeper })
       } catch {
         /* Something only the project knows stands in it: the rest is kept. */
       }
@@ -228,7 +228,7 @@ export const isOpening = (): boolean => !isPressed && performance.now() < OPENIN
 
 /** The package is reloading the page, and what this one has will come back. */
 export function survives(keeper: Keeper): boolean {
-  if (keeping.isReloading !== true) return false
+  if (Date.now() - (keeping.reloadedAt ?? 0) > STAYED_MS) return false
   setTimeout(() => {
     if (document.visibilityState === 'visible') empty()
   }, STAYED_MS)

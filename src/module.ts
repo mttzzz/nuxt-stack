@@ -116,7 +116,7 @@ export default defineNuxtModule<ModuleOptions>({
     )
     setupChatWords(options.voice ? options.voice.chat : undefined, nuxt)
     setupReadNotice(nuxt)
-    if (options.keep !== false) setupKeep(nuxt)
+    setupKeep(nuxt, options.keep === false)
     if (options.mobile !== false) setupMobile(nuxt)
     if (options.headers !== false) setupHeaders(options.headers ?? {}, nuxt)
     if (options.search !== undefined && options.search !== true) setupSearch(options.search || [], nuxt)

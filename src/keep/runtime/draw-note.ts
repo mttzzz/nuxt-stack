@@ -2,7 +2,7 @@
    notice. An application of its own would not have the settings of the portal, so it is a root of the same one. */
 
 import { useToast } from '@nuxt/ui/composables/useToast'
-import type { NuxtApp } from 'nuxt/app'
+import { useNuxtApp } from 'nuxt/app'
 import { type AppContext, h, render, watch } from 'vue'
 
 import { say } from '../../words/keep/index.ts'
@@ -60,14 +60,7 @@ function drawNotice(work: KeptWork): () => void {
   }
 }
 
-export const drawerOf =
-  (nuxtApp: NuxtApp) =>
-  (work: KeptWork, form?: HTMLElement): (() => void) => {
-    /* oxlint-disable-next-line no-underscore-dangle -- the only place the context of an application is found at */
-    if (form) return drawAt(work, form, nuxtApp.vueApp._context)
-    let stop: (() => void) | undefined
-    void nuxtApp.runWithContext(() => {
-      stop = drawNotice(work)
-    })
-    return () => stop?.()
-  }
+export function draw(work: KeptWork, form?: HTMLElement): () => void {
+  /* oxlint-disable-next-line no-underscore-dangle -- the only place the context of an application is found at */
+  return form ? drawAt(work, form, useNuxtApp().vueApp._context) : drawNotice(work)
+}

@@ -1,6 +1,7 @@
 /* THE PLACE IN WHAT SCROLLS: a table, the body of a panel, a list of the project. The browser brings back that of the window alone. It is put
    back as the rows come, and a list loaded in portions is followed down to it. `DataTable` finds its own row (`/tables`). */
 
+import { providedAccess } from '../access/client/store.ts'
 import { isObject } from '../forms/values.ts'
 import { keepers } from './keepers.ts'
 import { isOpening, startKeeping } from './store.ts'
@@ -131,5 +132,11 @@ export function keepBoxes(): void {
       bringBack(kept.places.filter(isPlace))
     },
   })
-  startKeeping()
+  begin()
+}
+
+/* This code may come before the plugin of a project that says who is signed in. */
+function begin(): void {
+  if (providedAccess()) startKeeping()
+  else if (isOpening()) setTimeout(begin, 50)
 }

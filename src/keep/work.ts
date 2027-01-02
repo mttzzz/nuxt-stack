@@ -2,7 +2,7 @@
 
 import { type ComponentInternalInstance, shallowReactive, watch } from 'vue'
 
-import { keeping } from './keepers.ts'
+import { importQuietly } from '../sentry/runtime/utils/quiet-import.ts'
 import type { KeptWork } from './types.ts'
 
 /** Of the state of a form, as `toRaw` gives it. */
@@ -44,8 +44,8 @@ export function tell(work: KeptWork, form?: HTMLElement): () => void {
   let erase: (() => void) | undefined
   async function draw(): Promise<void> {
     try {
-      const put = await keeping.draw?.()
-      if (!isOver) erase = put?.(work, form)
+      const { draw: put } = await importQuietly(() => import('#nuxt-stack/keep/draw'))
+      if (!isOver) erase = put(work, form)
     } catch {
       /* The code has not come: what was typed is back all the same. */
     }
