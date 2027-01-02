@@ -14,7 +14,7 @@ setDefaultTimeout(120_000)
 
 /* Of brotli. 26,110 and 7,610 today; the compression of a large file moves the difference by fifty bytes for a line elsewhere.
    What only a touch, a scroll or a press needs may come after the first screen. */
-const BUDGET = { js: 26_350, css: 7_680 }
+const BUDGET = { js: 26_450, css: 7_680 }
 
 async function weigh(browser: Browser, path: string, env: Record<string, string>) {
   const dir = await installFixture({

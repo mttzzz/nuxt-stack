@@ -291,6 +291,7 @@ export function setupInterface(nuxt: Nuxt, { hasThumbs, without }: { hasThumbs: 
   addPlugin({ src: runtime.resolve('./runtime/reveal-active.client.ts'), mode: 'client' })
   addPlugin({ src: runtime.resolve('./runtime/collapsed-menu.client.ts'), mode: 'client' })
   addPlugin({ src: runtime.resolve('./runtime/quiet-links.client.ts'), mode: 'client' })
+  addPlugin({ src: runtime.resolve('./runtime/slid-button.client.ts'), mode: 'client' })
   addPlugin({ src: runtime.resolve('./runtime/dashboard-width.client.ts'), mode: 'client' })
   if (hasThumbs) {
     addPlugin({ src: runtime.resolve('./runtime/scrollbar.client.ts'), mode: 'client' })
