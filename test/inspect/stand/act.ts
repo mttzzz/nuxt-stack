@@ -642,17 +642,6 @@ const POPUPS: Record<string, Acted> = {
       <input aria-label="Сообщение" style="margin:8px">
     </div>`,
   },
-  '/toast-over': {
-    step: 'новая версия',
-    rule: 'уведомление закрыло кнопку',
-    html: `<main style="height:90vh"><h1>Переписка</h1><p>Здравствуйте, оплата прошла.</p></main>${BOTTOM_BUTTON}<div id="toast"></div>`,
-    script: () =>
-      kit.every(60_000, async () => {
-        if ((await kit.buildId()) === 'own') return
-        kit.$('toast').style.cssText = 'position:fixed;inset:auto 0 0;height:60px;padding:16px;background:#eee'
-        kit.show('toast', 'Вышла новая версия, обновите страницу')
-      }),
-  },
   '/toast-band': {
     step: 'новая версия',
     rule: 'пустота вокруг уведомления ловит нажатия',
@@ -1100,7 +1089,7 @@ export const ACTED_CORRECT: Record<string, { html: string; script?: () => unknow
     script: () =>
       kit.every(60_000, async () => {
         if ((await kit.buildId()) === 'own') return
-        kit.$('toast').style.cssText = 'position:fixed;top:120px;right:16px;padding:16px;background:#eee'
+        kit.$('toast').style.cssText = 'position:fixed;inset:auto 0 0;height:60px;padding:16px;background:#eee'
         kit.show('toast', 'Вышла новая версия, обновите страницу')
       }),
   },

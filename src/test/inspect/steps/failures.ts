@@ -184,12 +184,11 @@ export async function idle(window: InspectWindow): Promise<Finding[]> {
 
 const NEW_BUILD = 'ffffffff-0000-4000-8000-000000000000'
 
-/** A new version is out: the notification does not cover buttons and fields, and the empty space around it does not catch clicks. */
+/** A new version is out: the empty space around the notification does not catch clicks. What the notification itself covers is no finding: it is to be
+ *  seen and answered. */
 export async function version(window: InspectWindow): Promise<Finding[] | undefined> {
   const { version: words } = await wordsOf(window)
   const usual = new Set(await window.call('lines'))
-  const idOf = ({ rule, kind, where }: Finding): string => `${rule} | ${kind} | ${where}`
-  const covered = new Set((await window.call('measure', 'layout')).map(idOf))
   const headers = { 'x-app-build-id': NEW_BUILD }
   await window.page.route('**/builds/latest.json*', (route) =>
     route.fulfill({ headers, json: { id: NEW_BUILD, timestamp: Date.now() } }),
@@ -208,13 +207,7 @@ export async function version(window: InspectWindow): Promise<Finding[] | undefi
     await until(window.isQuiet, 1_000)
   }
   if (!(await isTold())) return undefined
-  /* The notice steps aside for what the page has at its bottom. */
-  await window.skip(1_000)
-  await until(window.isQuiet, 1_000)
   await window.call('finishAnimations')
-  const found = (await window.call('measure', 'layout'))
-    .filter((finding) => ['накрыто', 'закреплённое закрыло'].includes(finding.rule) && !covered.has(idOf(finding)))
-    .map((finding) => ({ ...finding, rule: 'уведомление закрыло кнопку' }))
   const band = await window.call('toastBand', words)
-  return band === undefined ? found : [...found, band]
+  return band === undefined ? [] : [band]
 }

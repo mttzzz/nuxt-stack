@@ -49,11 +49,8 @@ useNewVersion({ isSaving: () => uploading.value })
 
 Pitfalls:
 
-- There is one place for toasts on all screens: we do not raise them above a dialog's buttons or the field of a chat; the person closes the toast. The one exception is the
-  package's notice of a new version, which stays for hours. Where it would cover a button, a link or a field that stands at the bottom (a chat, a bar of tabs, the buttons of a
-  form or of a window), it stands 16 px above it, and toasts beside it go along: they are one stack. What scrolls stays under it and gets room at its end for the last row to come
-  out. Nothing is to be declared; a bar inside a scroll area, the totals of a `sticky` table too, is known by Tailwind's `sticky bottom-*`. What the person drags by hand (the pane of Vue Flow; another
-  map or board gets `data-pannable` on the element that is moved) stays under it like what scrolls. A notice of your own (`notify`) is not raised.
+- There is one place for toasts on all screens, the notice of a new version included: nothing raises them above a dialog's buttons, the field of a chat or a bar of tabs. The
+  notice covers what is there on purpose: it is to be seen and pressed, in the same place on every portal. Do not lift it (`mb-*`, `bottom-*` in `ui.root` or `ui.toaster`).
 - In a toast of your own with `orientation: 'horizontal'` the button sits right against the cross: check that a finger hits the right one.
 - `isSaving` is for writes the package does not see: your own `XMLHttpRequest`, a client that captured `fetch` when it was created, a pause between the steps
   of an operation longer than half a second. It is consulted on the button, before a navigation and after an error.

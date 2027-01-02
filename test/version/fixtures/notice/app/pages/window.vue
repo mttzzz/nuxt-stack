@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/* A window no taller than what is in it, fields all the way up: it grows with the room the notice asks for. */
+/* A window with its button at the bottom: on a phone the notice lies over it. */
 const isOpen = ref(true)
 </script>
 

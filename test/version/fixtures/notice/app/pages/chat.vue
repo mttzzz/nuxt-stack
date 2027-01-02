@@ -1,11 +1,9 @@
 <script setup lang="ts">
-/* A conversation as portals have it: the messages scroll, the field stands under them and grows with what is typed. `?editor`: a field of rich
-   text, in a box that scrolls once it is full. `?messages`: how many; with few the feed does not scroll. */
-const hasEditor = useRoute().query.editor !== undefined
+/* A conversation as portals have it: the messages scroll, the field and its button stand under them. */
 const feed = useTemplateRef('feed')
 const text = ref('')
 const messages = ref(
-  Array.from({ length: Number(useRoute().query.messages ?? 24) }, (_, index) => ({
+  Array.from({ length: 24 }, (_, index) => ({
     id: index,
     isOwn: index % 3 === 1,
     text: index % 2 ? 'Отгрузим в четверг, накладная будет утром.' : 'Добрый день! Когда ждать заказ?',
@@ -45,20 +43,7 @@ onMounted(() => feed.value?.scrollTo({ top: feed.value.scrollHeight }))
           class="border-default flex items-end gap-2 border-t p-3"
           @submit.prevent
         >
-          <div
-            v-if="hasEditor"
-            data-testid="box"
-            class="max-h-40 flex-1 overflow-y-auto"
-          >
-            <div
-              contenteditable="true"
-              role="textbox"
-              aria-label="Сообщение"
-              class="whitespace-pre-wrap outline-none"
-            />
-          </div>
           <UTextarea
-            v-else
             v-model="text"
             autoresize
             :rows="1"

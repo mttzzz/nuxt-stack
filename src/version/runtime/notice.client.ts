@@ -1,28 +1,16 @@
 import { useToast } from '@nuxt/ui/composables/useToast'
 import { defineNuxtPlugin } from 'nuxt/app'
 
-import { importQuietly } from '../../sentry/runtime/utils/quiet-import.ts'
 import { say } from '../../words/version/index.ts'
 import { announce, state } from '../state.ts'
 
 /* One for all builds: there may be several a day, and a tab lives for weeks. */
 const ID = 'new-version'
 
-/* THE NOTICE OF A NEW VERSION, the same in every portal on Nuxt UI. */
+/* THE NOTICE OF A NEW VERSION, the same in every portal on Nuxt UI, at the one place all notices have. It covers what is there on purpose: a person is to
+   reload, not to work around it for hours. */
 export default defineNuxtPlugin((nuxtApp) => {
   const toast = useToast()
-  let isPlaced = false
-  /* The notice does not wait for it: without the file it stands where all notices do. */
-  async function place(): Promise<void> {
-    if (isPlaced) return
-    isPlaced = true
-    try {
-      const { keepClear } = await importQuietly(() => import('./notice-place.ts'))
-      keepClear(() => toast.toasts.value.some(({ id }) => id === ID))
-    } catch {
-      isPlaced = false
-    }
-  }
   /* By then `app.vue` has said whether the project has a notice of its own. */
   nuxtApp.hook('app:suspense:resolve', () => {
     state.notice = ({ reload }) => {
@@ -42,7 +30,6 @@ export default defineNuxtPlugin((nuxtApp) => {
           },
         ],
       })
-      void place()
     }
     announce()
   })
