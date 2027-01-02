@@ -1,7 +1,8 @@
-/* THE PLACE IN A LIST: «Back» and «Forward» return to the same row, even one deeper than the first page. The tab remembers it until reload. */
+/* THE PLACE IN A LIST: «Back», «Forward» and a reload of the page return to the same row, even one deeper than the first page. */
 
 import { computed, type ComputedRef, onBeforeUnmount, shallowRef, watch } from 'vue'
 
+import { keepers } from '../keep/keepers.ts'
 import type { List } from './list.ts'
 
 interface Place {
@@ -31,6 +32,8 @@ function visit(): number {
 
 /* While the person was on another page, new rows may have come on top: we look a bit past the old number too. */
 const BEYOND = 50
+/* A reload asks for the rows portion by portion: a list read further than this opens at its start. */
+const DEPTH = 1000
 /* The table estimates the height of rows off screen: we reach the place in several steps. */
 const STEPS = 20
 
@@ -110,10 +113,9 @@ export function usePlace<Row extends { id: string | number }>(
   }
   watch(key, leave)
 
-  onBeforeUnmount(() => {
-    leave()
+  function here(): Place | undefined {
     const table = scroller()
-    if (!table) return
+    if (!table) return undefined
     const header = table.querySelector('thead')?.offsetHeight ?? 0
     const seen = rowsOf(table).filter((row) => {
       const top = topOf(row, table)
@@ -122,8 +124,27 @@ export function usePlace<Row extends { id: string | number }>(
     const focused = seen.find((row) => row.contains(document.activeElement))
     const row = focused ?? seen[0]
     const item = row && rows.value[indexOf(row)]
-    if (!item) return
-    places.set(name(), { id: item.id, index: indexOf(row), top: topOf(row, table), isFocused: focused !== undefined })
+    return item && { id: item.id, index: indexOf(row), top: topOf(row, table), isFocused: focused !== undefined }
+  }
+
+  const keeper = {
+    name: () => `place ${name()}`,
+    save() {
+      const last = place.value ?? ((scroller()?.scrollTop ?? 0) > 0 ? here() : undefined)
+      return last && last.index < DEPTH ? { ...last, isFocused: false } : undefined
+    },
+    give(kept: unknown) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- written by `save`
+      if (!listening.signal.aborted) place.value ??= kept as Place
+    },
+  }
+  keepers.add(keeper)
+
+  onBeforeUnmount(() => {
+    keepers.delete(keeper)
+    leave()
+    const last = here()
+    if (last) places.set(name(), last)
   })
 
   return computed(() => place.value !== undefined && !isFound.value && rows.value.length > 0)
