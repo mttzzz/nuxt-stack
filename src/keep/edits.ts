@@ -16,7 +16,7 @@ import { placeOf } from './places.ts'
 import { heedPasswords } from './secrets.ts'
 import { claim, isOpening, peek, startKeeping, survives, whenKnown } from './store.ts'
 import type { KeepFields, KeptWork } from './types.ts'
-import { createWork, formOf, NOTHING, register, tell } from './work.ts'
+import { createWork, formOf, isTold, NOTHING, register, tell } from './work.ts'
 
 type Version = Date | string | null | undefined
 
@@ -104,7 +104,7 @@ export function keepEdits(edited: EditedRecord): Edits {
   }
 
   function settle(): void {
-    if (work.isReturned || work.hasGaps) Object.assign(work, NOTHING)
+    if (isTold(work)) Object.assign(work, NOTHING)
     isUnasked = false
   }
 

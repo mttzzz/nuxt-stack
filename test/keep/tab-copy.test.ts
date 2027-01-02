@@ -74,6 +74,11 @@ test('the copy of a tab gets nothing of what the original keeps, even if that is
   await settled(copy)
   /* The storage was copied: what keeps it from the copy is that this is no reload. */
   expect(await copy.evaluate(() => String(Reflect.get(globalThis, 'found')))).toContain('Заказ')
+  const type = await copy.evaluate(() =>
+    performance.getEntriesByType('navigation').map((entry) => 'type' in entry && entry.type),
+  )
+  process.stdout.write(`the copy of a tab is a navigation of the type ${type.join()}\n`)
+  expect(type).not.toContain('reload')
   expect(await copy.getByLabel('Название').inputValue()).toBe('')
   await copy.reload()
   await settled(copy)

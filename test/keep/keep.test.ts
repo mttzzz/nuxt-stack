@@ -10,6 +10,7 @@ import { KEY, keptOver, openTab, reload, settled, startPortal } from './helpers/
 setDefaultTimeout(120_000)
 
 declare const sign: (who: string) => void
+declare const move: (account: string) => void
 declare const go: (path: string) => Promise<void>
 declare const stateOf: () => Record<string, unknown>
 declare const draftOf: () => { script: unknown[]; prompt: string; model: string }
@@ -357,6 +358,23 @@ describe.each(engines)('$name', ({ launch }) => {
       await page.evaluate(() => localStorage.setItem('who', 'anna'))
       await reload(page)
       expect(await field('Название').inputValue()).toBe('')
+    })
+
+    test('another account of the same person gets nothing of what was typed in the first', async () => {
+      await open('/plain')
+      await field('Название').fill('Личное')
+      await page.evaluate(() => localStorage.setItem('account', 'company'))
+      await reload(page)
+      expect(await field('Название').inputValue()).toBe('')
+
+      /* Gone over without a reload: what stands on the screen was typed for the other one. */
+      await field('Название').fill('Для компании')
+      await page.evaluate(() => move('own'))
+      expect(await keptOver(page)).not.toContain('компании')
+      expect(await field('Название').inputValue()).toBe('')
+      await field('Название').fill('Снова личное')
+      await reload(page)
+      expect(await field('Название').inputValue()).toBe('Снова личное')
     })
 
     test('signing out forgets what waits in another page of the tab', async () => {

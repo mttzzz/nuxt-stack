@@ -234,32 +234,36 @@ function keepState(
   })
 }
 
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the options of the component, which its public type leaves out
-const component = UForm as unknown as { setup: (props: Props, context: SetupContext) => unknown }
-const { setup } = component
-component.setup = (props, { attrs, slots, emit, expose }) => {
-  let exposed: Exposed | undefined
-  const render = setup(props, {
-    attrs,
-    slots,
-    emit,
-    expose(own) {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what `UForm` exposes
-      exposed = own as Exposed | undefined
-      expose(own)
-    },
-  })
-  const instance = getCurrentInstance()
-  if (keeping.isOn === true && instance !== null && props.nested !== true) {
-    startKeeping()
-    heedPasswords()
-    const { state, onSubmit } = props
-    /* A copy made for the check of the fields cannot be filled back, and a form that nobody submits may save by itself on a change. */
-    if (!drawFor(props, instance) && isObject(state) && isReactive(state) && onSubmit !== undefined) {
-      keepState(state, props, instance, () => exposed)
+/** With a longer `setup`. */
+function withKeeping<Component>(form: Component): Component {
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the options of the component, which its public type leaves out
+  const component = form as { setup: (props: Props, context: SetupContext) => unknown }
+  const { setup } = component
+  component.setup = (props, { attrs, slots, emit, expose }) => {
+    let exposed: Exposed | undefined
+    const render = setup(props, {
+      attrs,
+      slots,
+      emit,
+      expose(own) {
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what `UForm` exposes
+        exposed = own as Exposed | undefined
+        expose(own)
+      },
+    })
+    const instance = getCurrentInstance()
+    if (keeping.isOn === true && instance !== null && props.nested !== true) {
+      startKeeping()
+      heedPasswords()
+      const { state, onSubmit } = props
+      /* A copy made for the check of the fields cannot be filled back, and a form that nobody submits may save by itself on a change. */
+      if (!drawFor(props, instance) && isObject(state) && isReactive(state) && onSubmit !== undefined) {
+        keepState(state, props, instance, () => exposed)
+      }
     }
+    return render
   }
-  return render
+  return form
 }
 
-export default UForm
+export default withKeeping(UForm)

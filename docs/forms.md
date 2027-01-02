@@ -198,7 +198,9 @@ const kept = useKept('wizard', draft, { fits: ({ model }) => models.includes(mod
 control a `name` (`UFormField` does): one that cannot be found among the fields keeps the whole form out.
 
 **How long:** until a save, a reset, a window closed by the person, «Убрать введённое», signing out, a day. Only for a reload of this very tab: it lies in `sessionStorage` while there is no page, and a copy of
-the tab or one opened anew gets nothing. Another person gets nothing, nor does an «enter as» visit, and nothing is kept in one. With a storage that is forbidden or full all is as without it.
+the tab or one opened anew gets nothing. Another person gets nothing, nor does an «enter as» visit, and nothing is kept in one. Where one person works in
+several accounts and switches between them without signing in, name the present one, and what was typed in one stays out of the other:
+`provideAccess({ session, abilities, account: () => account.value?.id })`, `undefined` while it is not known. With a storage that is forbidden or full all is as without it.
 
 **A page that asks «leave?»** need not ask about what comes back:
 

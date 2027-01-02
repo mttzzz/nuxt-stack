@@ -25,17 +25,30 @@ type SessionRef = Readonly<Ref<SessionStore>>
 interface Access {
   session: SessionRef
   abilities: NamedAbilities
+  account?: (() => string | undefined) | undefined
 }
 
 let access: Access | undefined
 
 /** Tells `can`, `<Can>`, the page gate and `waitForSession` who is signed in and which abilities the project
  *  has. Called once, in a `*.client.ts` plugin: on the server the module state would be shared by all visitors. */
-export function provideAccess({ session, abilities }: { session: SessionRef; abilities: Abilities }): void {
+export function provideAccess({
+  session,
+  abilities,
+  account,
+}: {
+  session: SessionRef
+  abilities: Abilities
+  /**
+   * For a project where one person works in several accounts and switches between them without signing in: the id of the present one, read
+   * reactively; `undefined`: not known yet. What he typed in one does not come back in another after a reload of the page.
+   */
+  account?: () => string | undefined
+}): void {
   if (import.meta.server) {
     throw new Error('[nuxt-stack] provideAccess — только для браузера: назовите плагин *.client.ts')
   }
-  access = { session, abilities: abilitiesByName(abilities) }
+  access = { session, abilities: abilitiesByName(abilities), account }
 }
 
 /** The same, or nothing in a project without access rights. */

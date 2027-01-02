@@ -36,12 +36,18 @@ function press(): void {
   isPressed = true
 }
 
-/** The person, `null`: nobody or an «enter as» visit, `undefined`: not known yet. */
+/** The person, and the account he works in; `null`: nobody or an «enter as» visit, `undefined`: not known yet. */
 function whoseNow(): string | null | undefined {
-  const session = providedAccess()?.session.value
-  if (session === undefined) return undefined
+  const access = providedAccess()
+  if (access === undefined) return undefined
+  const session = access.session.value
   const user = signedInUser()
-  if (user !== null) return isVisiting() ? null : user.id
+  if (user !== null) {
+    if (isVisiting()) return null
+    if (access.account === undefined) return user.id
+    const account = access.account()
+    return account === undefined ? undefined : `${user.id} ${account}`
+  }
   return session.isPending || isReadFailure(session) ? undefined : null
 }
 
@@ -80,9 +86,15 @@ function take(): Bundle | undefined {
   }
 }
 
-/* Gone for good as soon as somebody else, or nobody, is signed in. */
+let last: string | null | undefined
+/* Typed for somebody else, and still on the screen. */
+const foreign = new WeakSet<Keeper>()
+
+/* Gone for good as soon as somebody else, or nobody, is signed in, or the person has gone over to another account. */
 function settle(whose: string | null | undefined): void {
   if (whose === undefined) return
+  if (last !== undefined && last !== whose) for (const keeper of keepers) foreign.add(keeper)
+  last = whose
   if (bundle?.person !== whose) bundle = undefined
   if (whose === null) empty()
 }
@@ -119,7 +131,7 @@ function write(): ReadonlySet<Keeper> {
   if (whose !== undefined) {
     for (const keeper of keepers) {
       const name = keeper.name()
-      if (name === undefined) continue
+      if (name === undefined || foreign.has(keeper)) continue
       const id = idOf({ name, path })
       if (named.has(id)) twice.add(id)
       named.add(id)
