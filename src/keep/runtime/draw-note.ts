@@ -49,6 +49,8 @@ function drawNotice(work: KeptWork): () => void {
         title: work.isReturned ? (work.hasGaps ? say.partly : say.returned) : files,
         ...(work.isReturned && files !== undefined && { description: files }),
         color: 'neutral',
+        /* Nothing else says it, and the form may be below. */
+        duration: 10_000,
         ...(work.isReturned && { actions: [{ label: say.undo, onClick: () => work.undo() }] }),
       })
     },

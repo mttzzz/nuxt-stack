@@ -32,22 +32,24 @@ const words = computed(() => {
       class="text-muted text-sm text-pretty"
     >
       {{ words }}
-      <UButton
-        v-if="of.isOutdated"
-        class="nuxt-stack-press relative p-0"
-        color="neutral"
-        variant="link"
-        :label="say.insist"
-        @click="of.insist()"
-      />
-      <UButton
-        v-if="of.isReturned"
-        class="nuxt-stack-press relative p-0"
-        color="neutral"
-        variant="link"
-        :label="say.undo"
-        @click="of.undo()"
-      />
+      <span class="inline-flex flex-wrap gap-x-4">
+        <UButton
+          v-if="of.isOutdated"
+          class="nuxt-stack-press text-default relative p-0 font-normal underline underline-offset-4"
+          color="neutral"
+          variant="link"
+          :label="say.insist"
+          @click="of.insist()"
+        />
+        <UButton
+          v-if="of.isReturned"
+          class="nuxt-stack-press text-default relative p-0 font-normal underline underline-offset-4"
+          color="neutral"
+          variant="link"
+          :label="say.undo"
+          @click="of.undo()"
+        />
+      </span>
     </p>
   </div>
 </template>
