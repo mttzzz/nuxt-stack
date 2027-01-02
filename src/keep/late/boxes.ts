@@ -1,10 +1,11 @@
 /* THE PLACE IN WHAT SCROLLS: a table, the body of a panel, a list of the project. The browser brings back that of the window alone. It is put
    back as the rows come, and a list loaded in portions is followed down to it. `DataTable` finds its own row (`/tables`). */
 
-import { providedAccess } from '../access/client/store.ts'
-import { isObject } from '../forms/values.ts'
-import { keepers } from './keepers.ts'
-import { isOpening, startKeeping } from './store.ts'
+import { providedAccess } from '../../access/client/store.ts'
+import { isObject } from '../../forms/values.ts'
+import { importQuietly } from '../../sentry/runtime/utils/quiet-import.ts'
+import { keepers, keeping } from '../keepers.ts'
+import { isOpening, leftClosed, startKeeping, whenKnown } from './store.ts'
 
 interface Place {
   path: string[]
@@ -42,6 +43,18 @@ function elementAt(path: readonly string[]): Element | undefined {
   }
   return path.length === 0 ? (document.scrollingElement ?? undefined) : at
 }
+
+/* A form in it asks something: it begins at its top, where the person sees the question. A window over the page does not count for the page. */
+const isAsking = (box: Element): boolean =>
+  box.querySelector('[data-kept-asks]') !== null ||
+  Array.from(keepers).some((keeper) => {
+    const form = keeper.asks?.()
+    return (
+      form !== undefined &&
+      box.contains(form) &&
+      (box !== document.scrollingElement || !form.closest('[role="dialog"]'))
+    )
+  })
 
 const roomIn = (box: Element): number => box.scrollHeight - box.clientHeight
 
@@ -93,12 +106,14 @@ function bringBack(places: Place[]): void {
     /* He has scrolled it himself while this code was on its way. */
     if (!met.has(place) && (box.scrollTop !== 0 || box.scrollLeft !== 0)) return true
     met.add(place)
+    if (isAsking(box)) return true
     const room = roomIn(box)
     const top = place.isAtEnd && room > place.top && room - place.top < box.clientHeight ? room : place.top
     box.scrollTo({ ...(top !== 0 && { top }), left: place.left, behavior: 'instant' })
-    if (Math.abs(box.scrollTop - top) < 2 || top === 0) return true
+    if (Math.abs(box.scrollTop - top) < 2 && Math.abs(box.scrollLeft - place.left) < 2) return true
     const seen = portions.get(place) ?? { room: 0, count: 0 }
-    if (room !== seen.room) portions.set(place, { room, count: seen.count + 1 })
+    const size = room + box.scrollWidth
+    if (size !== seen.room) portions.set(place, { room: size, count: seen.count + 1 })
     return seen.count > PORTIONS
   }
   function look(): void {
@@ -122,8 +137,24 @@ function bringBack(places: Place[]): void {
   look()
 }
 
-export function keepBoxes(): void {
-  if (isStarted) return
+/* By then the page stands, and a window that opens by itself is open. */
+const SETTLED_MS = 3_000
+async function tellLeft(): Promise<void> {
+  /* One word is enough, and the nearer one is the better. */
+  if (leftClosed().length === 0 || document.querySelector('[data-kept-word] p')) return
+  try {
+    const { drawLeft } = await importQuietly(() => import('#nuxt-stack/keep/draw'))
+    const late = await keeping.late
+    if (late) drawLeft(late)
+  } catch {
+    /* Nothing is said. */
+  }
+}
+
+/** `isLeft`: a reload has left something. */
+export function keepBoxes(isLeft = false): void {
+  if (isLeft) begin(() => whenKnown(() => setTimeout(() => void tellLeft(), SETTLED_MS)))
+  if (isStarted || keeping.parts?.scroll === false) return
   isStarted = true
   /* What was scrolled while this code was on its way. */
   for (const box of [document, ...document.querySelectorAll('*')]) {
@@ -141,11 +172,11 @@ export function keepBoxes(): void {
       bringBack(kept.places.filter(isPlace))
     },
   })
-  begin()
+  begin(startKeeping)
 }
 
 /* This code may come before the plugin of a project that says who is signed in. */
-function begin(): void {
-  if (providedAccess()) startKeeping()
-  else if (isOpening()) setTimeout(begin, 50)
+function begin(run: () => void): void {
+  if (providedAccess()) run()
+  else if (isOpening()) setTimeout(begin, 50, run)
 }

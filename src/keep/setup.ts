@@ -1,16 +1,16 @@
-import { addPlugin, addTemplate, createResolver, hasNuxtModule } from '@nuxt/kit'
+import { addPlugin, addTemplate, createResolver, hasNuxtModule, useLogger } from '@nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
 
 import { skipPrefetch } from '../defaults/prefetch.ts'
-import type { KeepParts } from './keepers.ts'
+import type { KeepParts } from './types.ts'
 
 const FORM = '/@nuxt/ui/dist/runtime/components/Form.vue'
 
 /**
  * A reload of the page brings back what was typed in a form, the window over a record and the place in what scrolls. Switched off, the code of
- * the forms is there all the same and keeps nothing.
+ * the forms is there all the same and keeps nothing. `isHeard`: the writes of the page are heard (`stack.version`).
  */
-export function setupKeep(nuxt: Nuxt, parts: KeepParts | false = {}): void {
+export function setupKeep(nuxt: Nuxt, parts: KeepParts | false = {}, isHeard = true): void {
   const runtime = createResolver(import.meta.url)
   const hasUi = hasNuxtModule('@nuxt/ui', nuxt)
   nuxt.options.alias['#nuxt-stack/keep/draw'] = runtime.resolve(
@@ -20,12 +20,16 @@ export function setupKeep(nuxt: Nuxt, parts: KeepParts | false = {}): void {
   const { dst } = addTemplate({
     filename: 'nuxt-stack/keep-config.mjs',
     write: true,
-    getContents: () => `export const parts = ${JSON.stringify(parts)}\n`,
+    getContents: () => `export const parts = ${JSON.stringify(parts)}\nexport const isDeaf = ${String(!isHeard)}\n`,
   })
   nuxt.options.alias['#nuxt-stack/keep/config'] = dst
   addPlugin({ src: runtime.resolve('./runtime/plugin.client.ts'), mode: 'client' })
-  skipPrefetch('keep/boxes.ts', nuxt)
-  skipPrefetch('keep/runtime/draw-note.ts', nuxt)
+  for (const file of ['late/index.ts', 'note-words.vue', 'runtime/draw-note.ts']) skipPrefetch(`keep/${file}`, nuxt)
+  if (!isHeard && nuxt.options.dev) {
+    useLogger('nuxt-stack').warn(
+      'stack.version: false — записи никто не слышит, и отправленную форму не отличить от незаконченной: введённое в новые формы после перезагрузки не предлагается',
+    )
+  }
   if (!hasUi) return
   const form = runtime.resolve('./form.ts')
   nuxt.hook('components:extend', (components) => {

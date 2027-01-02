@@ -10,8 +10,8 @@ import { setupDeployGuard } from './deploy-guard/setup.ts'
 import type { DeployGuardOptions } from './deploy-guard/types.ts'
 import { setupFetch } from './errors/setup.ts'
 import { HINTS_BY_DEFAULT, setupHints } from './hints/setup.ts'
-import type { KeepParts } from './keep/keepers.ts'
 import { setupKeep } from './keep/setup.ts'
+import type { KeepParts } from './keep/types.ts'
 import { type OpenPages, setupOpenPages } from './open-pages/setup.ts'
 import { setupReadNotice } from './query/setup.ts'
 import { setupRealtime } from './realtime/setup.ts'
@@ -117,7 +117,7 @@ export default defineNuxtModule<ModuleOptions>({
     )
     setupChatWords(options.voice ? options.voice.chat : undefined, nuxt)
     setupReadNotice(nuxt)
-    setupKeep(nuxt, options.keep)
+    setupKeep(nuxt, options.keep, options.version !== false)
     if (options.mobile !== false) setupMobile(nuxt)
     if (options.headers !== false) setupHeaders(options.headers ?? {}, nuxt)
     if (options.search !== undefined && options.search !== true) setupSearch(options.search || [], nuxt)

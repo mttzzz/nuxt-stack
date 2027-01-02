@@ -53,6 +53,7 @@ test('the copy of a tab gets nothing of what the original keeps, even if that is
   await page.goto(`${portal.origin}/plain`)
   await settled(page)
   await page.getByLabel('Название').fill('Заказ')
+  await page.waitForTimeout(150)
   await page.evaluate(() => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
     document.dispatchEvent(new Event('visibilitychange'))

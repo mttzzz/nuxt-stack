@@ -1,6 +1,6 @@
 /* A VALUE IN THE STORAGE AND BACK. JSON, and on top of it what it loses: `undefined`, a date, a set, a `CalendarDate` of Nuxt UI. */
 
-import { isObject, isPlain } from '../forms/values.ts'
+import { isObject, isPlain } from '../../forms/values.ts'
 
 /** Cannot be written, or cannot be read by this build. */
 export class Unkept extends Error {}

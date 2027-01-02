@@ -39,7 +39,10 @@ if ('auto' in query) {
 onMounted(async () => {
   row.value = await readClient()
 })
-Object.assign(window, { isKept: () => form.kept.isKept() })
+Object.assign(window, {
+  isKept: () => form.kept.isKept(),
+  saveIt: () => save().then(() => said.value),
+})
 if ('ask' in query) {
   window.addEventListener('beforeunload', (event) => {
     if (form.isChanged.value && !form.kept.isKept()) event.preventDefault()

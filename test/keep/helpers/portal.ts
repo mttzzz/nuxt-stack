@@ -53,6 +53,8 @@ export async function settled(page: Page): Promise<void> {
 }
 
 export async function reload(page: Page): Promise<void> {
+  /* The code that keeps comes with the first act, and a person is slower than a test. */
+  await page.waitForTimeout(150)
   await page.reload()
   await settled(page)
 }

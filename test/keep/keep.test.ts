@@ -52,7 +52,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
   const offer = () => page.getByRole('status').filter({ hasText: 'не закончили' })
   const bringBack = () => button('Вернуть').click()
   const word = () =>
-    page.getByRole('status').filter({ hasText: /Верну|не закончили|Файлы|изменили, их|уже отправляли/u })
+    page.getByRole('status').filter({ hasText: /Верну|не закончили|Введите заново|Файлы|изменили, их|уже отправляли/u })
   const option = (name: string) => page.getByRole('option', { name, exact: true }).click()
   const colleague = (changes: object) =>
     page.evaluate((next) => {
@@ -292,7 +292,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
 
     test('somebody has changed the field since: his value stays until the person decides', async () => {
-      await open('/plain?late')
+      await open('/plain?late&named')
       await field('Название').fill('Анна Мария')
       await field('Описание').fill('Моё')
       await colleague({ name: 'Ольга' })
@@ -371,7 +371,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
   })
 
-  describe('what was sent is never offered', () => {
+  describe('what was sent', () => {
     const stored = () => keptOver(page)
     const pay = async (opener: string, about: string) => {
       await button(opener).click()
@@ -420,47 +420,81 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       },
     )
 
+    const warning = () => word().getByText('Вы уже отправляли это. Проверьте, не записалось ли.')
+
     test.each(['Пополнить', 'Пополнить иначе'])(
-      '%s: the page leaves before the answer: the word says to look first, after a second reload too',
+      '%s: the page leaves before the answer: the word says to look first, after a second reload too; what was sent is back by a press',
       async (opener) => {
         await open('/money')
         await pay(opener, 'долго')
         await page.waitForTimeout(300)
-        expect(await stored()).not.toContain('500')
+        await reload(page)
         for (let round = 0; round < 2; round += 1) {
           await button(opener).click()
-          await word().getByText('Вы уже отправляли это. Проверьте, не записалось ли.').waitFor()
-          expect(await button('Вернуть').count()).toBe(0)
+          await warning().waitFor()
+          expect(await offer().count()).toBe(0)
           expect(await field('Сумма').inputValue()).toBe('')
           await reload(page)
         }
         await button(opener).click()
-        await button('Понятно').click()
+        await bringBack()
+        expect([await field('Сумма').inputValue(), await field('За что').inputValue()]).toEqual(['500', 'долго'])
+        /* He presses «Оплатить» knowing it. */
+        expect(await warning().count()).toBe(1)
+        expect(await button('Вернуть').count()).toBe(0)
+        expect(await sent()).toHaveLength(1)
+
+        /* Closed without a press, it asks again; thrown away, it does not. */
+        await page.keyboard.press('Escape')
+        await page.getByRole('dialog').waitFor({ state: 'detached' })
+        await button(opener).click()
+        await warning().waitFor()
+        await button('Убрать').click()
+        expect(await word().count()).toBe(0)
         await reload(page)
         await button(opener).click()
+        await page.waitForTimeout(300)
         expect(await word().count()).toBe(0)
         expect(await sent()).toHaveLength(1)
       },
     )
 
-    test('a plain form and one of `useEditForm` that creates: the same', async () => {
-      await open('/plain')
-      await field('Название').fill('Платёж')
-      await button('Сохранить').click()
+    test('brought back and sent again, it is done with', async () => {
+      await open('/money')
+      await pay('Пополнить', 'долго')
+      await reload(page)
+      await button('Пополнить').click()
+      await bringBack()
+      await field('За что').fill('быстро')
+      await button('Оплатить').click()
+      await page.getByRole('dialog').waitFor({ state: 'detached' })
+      await reload(page)
+      await button('Пополнить').click()
       await page.waitForTimeout(300)
-      expect(await stored()).not.toContain('Платёж')
-      await word().getByText('Вы уже отправляли это').waitFor()
+      expect(await word().count()).toBe(0)
+      expect(await sent()).toHaveLength(2)
+    })
 
-      await page.goto(`${portal.origin}/create`)
-      await settled(page)
-      await field('Имя').fill('Платёж')
-      await button('Создать').click()
-      await page.waitForTimeout(300)
-      await reload(page)
-      await word().getByText('Вы уже отправляли это').waitFor()
-      expect(await field('Имя').inputValue()).toBe('')
-      await reload(page)
-      await word().getByText('Вы уже отправляли это').waitFor()
+    test('a plain form and one of `useEditForm` that creates: the same', async () => {
+      for (const [path, name, label] of [
+        ['/plain', 'Название', 'Сохранить'],
+        ['/create', 'Имя', 'Создать'],
+      ] as const) {
+        if (path === '/plain') await open(path)
+        else await page.goto(portal.origin + path)
+        await settled(page)
+        await field(name).fill('Платёж')
+        await button(label).click()
+        await page.waitForTimeout(300)
+        await reload(page)
+        await warning().waitFor()
+        expect(await field(name).inputValue()).toBe('')
+        await reload(page)
+        await warning().waitFor()
+        await bringBack()
+        expect(await field(name).inputValue()).toBe('Платёж')
+        expect(await warning().count()).toBe(1)
+      }
     })
 
     test('a form that is sent and stays is saved; one that was refused is not finished', async () => {
@@ -472,7 +506,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await word().count()).toBe(0)
 
       await field('Название').fill('Ещё один')
-      await page.route('**/api/save', (route) => route.fulfill({ status: 500, json: {} }))
+      await page.route('**/api/save', (route) => route.fulfill({ status: 422, json: {} }))
       await button('Сохранить').click()
       await page.getByText('Не сохранено').waitFor()
       await reload(page)
@@ -673,9 +707,11 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(await keptOver(page)).toBe('')
     })
 
-    test('a day later, or opened anew, it is not there', async () => {
+    test('a day later, or opened anew after another page, it is not there', async () => {
       await open('/plain')
       await field('Название').fill('Заказ')
+      await page.waitForTimeout(150)
+      await page.goto(`${portal.origin}/`)
       await page.goto(`${portal.origin}/plain`)
       await settled(page)
       expect(await word().count()).toBe(0)
@@ -721,6 +757,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
         }, state)
       const stored = () => page.evaluate((key) => sessionStorage.getItem(key), KEY)
       expect(await stored()).toBeNull()
+      await page.waitForTimeout(150)
       await look('hidden')
       expect(await stored()).toContain('Заказ')
       await look('visible')
@@ -794,8 +831,8 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       await field('Название').fill('Заказ')
       await field('Описание').fill('Слова')
       await rewrite(`
-        entry.value.fields.about = [['a'], ['b', 'c']]
-        entry.value.fields.gone = ['', 'x']
+        entry.value.draft.fields.about = [['a'], ['b', 'c']]
+        entry.value.draft.fields.gone = ['', 'x']
       `)
       await reload(page)
       await bringBack()
@@ -858,6 +895,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
     test('a draft of hundreds of kilobytes, with a date; a file is named', async () => {
       await open('/kept')
+      await page.keyboard.press('Shift')
       await page.evaluate(() => {
         fill(2000)
         attach()
@@ -878,6 +916,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
     test('a set comes back, a day that is none does not and breaks nothing', async () => {
       await open('/kept')
+      await page.keyboard.press('Shift')
       await page.evaluate(() => {
         tick()
         spoilDay()
@@ -889,6 +928,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
 
     test('it no longer fits: the project says so, or the kind of a field', async () => {
       await open('/kept')
+      await page.keyboard.press('Shift')
       await page.evaluate(() => fill(2))
       await page.context().addInitScript((key) => {
         const text = sessionStorage.getItem(key)
@@ -962,7 +1002,7 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
       expect(text).toContain('Другая')
       for (const value of ['7654', '5000', 'dostup-1']) expect(text).not.toContain(value)
       expect(await field('Оклад').inputValue()).toBe('5000')
-      await word().getByText('Вернулось не всё').waitFor()
+      await word().getByText('Введите заново: Оклад, Доступ к сервису.').waitFor()
     })
   })
 

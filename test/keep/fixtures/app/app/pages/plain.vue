@@ -1,5 +1,6 @@
 <script setup lang="ts">
-/* A plain `UForm` over a `reactive`. `?late`: filled by an answer. `?filled`: with something from the start. `?auto`: saves on every change, and nobody submits it. */
+/* A plain `UForm` over a `reactive`. `?late`: filled by an answer, after so many ms. `?filled`: with something from the start. `?auto`: saves on every change, and nobody submits it.
+   `?named`: whose it is, by the `name` of the form. */
 const { query } = useRoute()
 const empty = {
   name: '',
@@ -39,6 +40,7 @@ async function send(): Promise<void> {
 if ('auto' in query) watch(state, send)
 onMounted(async () => {
   if ('late' in query) {
+    await new Promise((resolve) => setTimeout(resolve, Number(query.late || 0)))
     const { name, note } = await readClient()
     Object.assign(state, { name, about: note })
   }
@@ -53,6 +55,7 @@ Object.assign(window, { stateOf: () => JSON.parse(JSON.stringify(state)) })
 <template>
   <main class="mx-auto max-w-lg p-4">
     <UForm
+      :name="'named' in query ? 'client-1' : undefined"
       :state="state"
       class="space-y-4"
       v-on="'auto' in query ? {} : { submit: send }"

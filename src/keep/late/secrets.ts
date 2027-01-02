@@ -2,9 +2,10 @@
    as a secret stays one: its field may be gone by the time the page leaves, closed with its tab, and the state of the form still holds it.
    `autocomplete="off"` says nothing: Nuxt UI gives it to every `UInput`. */
 
-import { isObject } from '../forms/values.ts'
-import { isSecretPhrase, isSecretValue, spoken } from './secret-words.ts'
-import type { KeepFields } from './types.ts'
+import { isObject } from '../../forms/values.ts'
+import type { KeepFields } from '../types.ts'
+import { formAround } from './belonging.ts'
+import { hasKeyInside, isSecretPhrase, isSecretValue, spoken } from './secret-words.ts'
 
 const AUTOCOMPLETE = /password|one-time-code|cc-/u
 const NEVER = '[data-kept="never"]'
@@ -16,8 +17,12 @@ const isField = (target: unknown): target is Field =>
 
 /** A field that was seen on the page. */
 interface Seen {
+  element: WeakRef<Element>
   form: WeakRef<Element> | undefined
-  path: string
+  /** As the person knows it. */
+  label: string
+  /** Shown to him and not typed by him: an address to copy. */
+  isShown: boolean
   /** The field of the form, if the control has its name. */
   name: string
   value: string
@@ -28,6 +33,13 @@ const seen = new Set<Seen>()
 const byElement = new WeakMap<Element, Map<string, Seen>>()
 
 const rootOf = (name: string): string => name.replace(/[.[].*$/su, '')
+
+const LABEL = 60
+const labelOf = (field: Field): string =>
+  (field.labels?.[0]?.textContent || field.ariaLabel || field.getAttribute('placeholder') || '')
+    .trim()
+    .replace(/[\s:*]+$/u, '')
+    .slice(0, LABEL)
 
 function phrasesOf(field: Field): string[] {
   const told = (attribute: string, isWanted = (_id: string): boolean => true): (string | null | undefined)[] =>
@@ -51,31 +63,43 @@ function isSecretField(field: Field): boolean {
   /* The hidden twin of a list holds the id of what is chosen. */
   if (field instanceof HTMLSelectElement || field.type === 'hidden' || field.tabIndex < 0) return false
   const isNumber = field.type === 'number' || field.role === 'spinbutton'
-  return isSecretValue(field.value) || phrasesOf(field).some((phrase) => isSecretPhrase(phrase, isNumber))
+  const phrases = phrasesOf(field)
+  return isSecretValue(field.value, phrases) || phrases.some((phrase) => isSecretPhrase(phrase, isNumber))
 }
 
 function note(element: Element, name: string, value: string, isSecret: boolean): void {
   const own = byElement.get(element) ?? new Map<string, Seen>()
   byElement.set(element, own)
+  const isShown = isField(element) && !(element instanceof HTMLSelectElement) && (element.readOnly || element.disabled)
   const before = own.get(name)
   if (before) {
-    before.value = value
+    Object.assign(before, { value, isShown })
+    seen.add(before)
     return
   }
-  const form = element.closest('form')
-  const fresh = { form: form ? new WeakRef(form) : undefined, path: location.pathname, name, value, isSecret }
+  const form = formAround(element)
+  const fresh: Seen = {
+    element: new WeakRef(element),
+    form: form ? new WeakRef(form) : undefined,
+    label: isField(element) ? labelOf(element) : '',
+    isShown,
+    name,
+    value,
+    isSecret,
+  }
   own.set(name, fresh)
   seen.add(fresh)
 }
 
-/* Of this page only. Not with its form: the state of a closed window may live on. */
-function forget(): void {
-  for (const one of seen) if (one.path !== location.pathname) seen.delete(one)
-}
+/* Shorter values are found everywhere. */
+const TELLING = 3
 
-/** Looks at the page: before a press may take a field away, and as the page leaves. */
+/** Looks at the page: before a press may take a field away, and as the page leaves. What was a secret once stays one for the life of the page,
+ *  whatever its address by then: the state of a form that is gone may live on. */
 function look(): void {
-  forget()
+  for (const one of seen) {
+    if (one.value.length < TELLING && one.element.deref()?.isConnected !== true) seen.delete(one)
+  }
   for (const region of document.querySelectorAll(NEVER)) {
     const fields = [...(isField(region) ? [region] : []), ...region.querySelectorAll<Field>('input, textarea, select')]
     /* A list or an editor with no name: which field of the form it is cannot be told. */
@@ -131,13 +155,26 @@ function secretsNow(): Seen[] {
   return [...seen]
 }
 
-/* Shorter ones are found everywhere. */
-const TELLING = 3
 function holds(value: unknown, told: string): boolean {
   if (value instanceof Set || value instanceof Map) return holds([...value], told)
   if (Array.isArray(value)) return value.some((item) => holds(item, told))
   if (isObject(value)) return Object.values(value).some((item) => holds(item, told))
   return (typeof value === 'string' || typeof value === 'number') && String(value) === told
+}
+
+/** Whether one of the texts in a value is such. */
+function textIn(value: unknown, isSuch: (text: string) => boolean): boolean {
+  if (typeof value === 'string') return isSuch(value)
+  if (value instanceof Set || value instanceof Map) return textIn([...value], isSuch)
+  return isObject(value) && Object.values(value).some((item) => textIn(item, isSuch))
+}
+
+/** What the person calls a field of the state, if its control has its name. */
+export function labelFor(key: string, form: ParentNode): string {
+  for (const field of form.querySelectorAll<Field>('input[name], textarea[name], select[name]')) {
+    if (rootOf(field.name) === key) return labelOf(field)
+  }
+  return ''
 }
 
 /** A field of the state with a name of a secret and something in it; also inside a list or an object. */
@@ -149,18 +186,19 @@ function isNamedSecret(key: string, value: unknown, isInner = false): boolean {
   return !(isInner && /^key$/iu.test(key)) && isSecretPhrase(spoken(key), typeof value === 'number')
 }
 
-/** Names of fields that must not be kept, out of all the fields of a form with what stands and stood in them. */
+/** Fields that must not be kept, with their labels, out of all the fields of a form with what stands and stood in them. `isLost`: nothing of it. */
 export function secretKeys(
   fields: readonly (readonly [key: string, ...values: unknown[]])[],
   { never = [], always = [] }: KeepFields,
   /* Where the form stands on the page; without it every secret that is in no other form counts. */
   form?: Element,
-): { found: ReadonlySet<string>; isLost: boolean } {
+): { found: ReadonlyMap<string, string>; isLost: boolean } {
   const all = secretsNow()
   const isOurs = ({ form: own }: Seen): boolean => (form === undefined ? own === undefined : own?.deref() === form)
   const secrets = all.filter(({ isSecret }) => isSecret)
   const allowed = new Set([...always, ...all.filter((one) => !one.isSecret && isOurs(one)).map(({ name }) => name)])
-  const found = new Set<string>(never)
+  const found = new Map<string, string>(never.map((key) => [key, '']))
+  const leaveOut = (key: string, label = ''): void => void found.set(key, found.get(key) || label)
   const met = new Set<Seen>()
   for (const [key, ...values] of fields) {
     for (const secret of secrets) {
@@ -169,9 +207,10 @@ export function secretKeys(
         (secret.value.length >= TELLING && values.some((value) => holds(value, secret.value)))
       if (!isIt) continue
       met.add(secret)
-      found.add(key)
+      leaveOut(key, secret.label)
     }
-    if (!allowed.has(key) && values.some((value) => isNamedSecret(key, value))) found.add(key)
+    if (!allowed.has(key) && values.some((value) => isNamedSecret(key, value) || textIn(value, hasKeyInside)))
+      leaveOut(key)
   }
   for (const key of always) found.delete(key)
   return {
@@ -179,7 +218,12 @@ export function secretKeys(
     /* A secret of this form was on the screen, and which of its fields it is cannot be told: then any may be it. */
     isLost: secrets.some(
       (secret) =>
-        secret.value !== '' && !met.has(secret) && ![...always, ...never].includes(secret.name) && isOurs(secret),
+        secret.value !== '' &&
+        !secret.isShown &&
+        !met.has(secret) &&
+        ![...always, ...never].includes(secret.name) &&
+        isOurs(secret) &&
+        (form !== undefined || secret.element.deref()?.isConnected === true),
     ),
   }
 }

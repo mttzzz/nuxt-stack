@@ -8,7 +8,6 @@ import { describeFailure } from '../errors/index.ts'
 import { type EditedRecord, keepEdits } from '../keep/edits.ts'
 import type { KeepFields, KeptWork } from '../keep/types.ts'
 import { say } from '../words/forms/index.ts'
-import { say as sayKept } from '../words/keep/index.ts'
 import { clone, isSame } from './values.ts'
 
 type Version = Date | string | null | undefined
@@ -108,9 +107,6 @@ function defaultId(row: object): unknown {
   return id
 }
 
-const unaskedError = (): Error =>
-  Object.assign(new Error(sayKept.unsent), { statusCode: 409, data: { code: 'STALE_RECORD' } })
-
 const isOlder = (left: Version, right: Version): boolean =>
   Boolean(left && right) && new Date(left!).getTime() < new Date(right!).getTime()
 
@@ -192,42 +188,22 @@ export function useEditForm<Row extends object, Fields extends object>({
 
   const isChangedField = (key: keyof Fields): boolean => !isSame(state[key], saved.value[key])
 
-  /* What was typed before a reload goes the way of a live change: a value a colleague has changed since becomes a dispute. */
-  const edited: EditedRecord = {
+  const edited: unknown = {
     state,
     open,
     keep,
-    name: () => (row === undefined ? undefined : `of ${JSON.stringify(idOf(row))}`),
+    name: () => row && `of ${JSON.stringify(idOf(row))}`,
     version: () => versionOf(row),
-    isBefore: isOlder,
-    fields: () =>
-      keysOf(saved.value).map(
-        (key) => [String(key), { from: known[key], to: state[key] }, isChangedField(key)] as const,
-      ),
-    bring(typedBefore) {
-      const before: Partial<Fields> = {}
-      for (const [name, { from, to }] of typedBefore) {
-        /* oxlint-disable typescript/no-unsafe-type-assertion -- the names were compared with those of `state` */
-        const key = name as keyof Fields
-        before[key] = from as Fields[keyof Fields]
-        state[key] = to as Fields[keyof Fields]
-        /* oxlint-enable typescript/no-unsafe-type-assertion */
-      }
-      known = { ...known, ...before }
-      noteDisputes(saved.value)
-    },
-    drop(names) {
-      const left = new Map(disputed.value)
-      for (const key of keysOf(saved.value)) {
-        if (!names.has(String(key))) continue
-        put(key, saved.value[key])
-        known = { ...known, [key]: saved.value[key] }
-        left.delete(key)
-      }
-      disputed.value = left
-    },
+    isOlder,
+    saved,
+    disputed,
+    /* What the person has seen in the fields. */
+    known: (next?: Fields) => (next ? (known = next) : known),
+    put,
+    noteDisputes,
   }
-  const kept = keepEdits(edited)
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fields by their names, as the code that keeps sees them
+  const kept = keepEdits(edited as EditedRecord)
 
   function put(key: keyof Fields, value: Fields[keyof Fields]): void {
     if (!isSame(state[key], value)) state[key] = clone(value)
@@ -241,7 +217,7 @@ export function useEditForm<Row extends object, Fields extends object>({
     isWarned = false
     disputed.value = new Map()
     fillings += 1
-    kept.settle()
+    kept.settle?.()
   }
 
   function fill(next: Row | undefined): void {
@@ -330,9 +306,11 @@ export function useEditForm<Row extends object, Fields extends object>({
   }
 
   /* We don't use a vanished record: a colleague deleted it or it is being re-read, and the person needs what they typed. */
-  watch(record, (next) => {
-    if (next) merge(next)
-    kept.look()
+  /* One `watch` over both: a press may choose the record and open the window over it, and then the fields are filled once. */
+  watch([record, () => open?.value === true] as const, ([next, isOpen], [last, wasOpen]) => {
+    if (isOpen && !wasOpen) refill(next ?? undefined)
+    else if (next && next !== last) merge(next)
+    kept.look?.()
   })
   heedNumbers()
   watch(
@@ -342,15 +320,6 @@ export function useEditForm<Row extends object, Fields extends object>({
     },
     { flush: 'sync' },
   )
-  if (open !== undefined) {
-    watch(open, (isOpen) => {
-      if (!isOpen) return
-      refill(record() ?? undefined)
-      kept.look()
-    })
-  }
-  kept.look()
-
   function changes(): Changes<Fields> {
     const changed = keysOf(saved.value).filter(isChangedField)
     /* oxlint-disable-next-line typescript/no-unsafe-type-assertion -- built from the field names */
@@ -406,7 +375,7 @@ export function useEditForm<Row extends object, Fields extends object>({
     adopt(base, (key) => typed.has(key))
     disputed.value = new Map()
     noteDisputes(base)
-    kept.settle()
+    kept.settle?.()
     return answer
   }
 
@@ -450,7 +419,8 @@ export function useEditForm<Row extends object, Fields extends object>({
       send: (changes: Changes<Fields>, updatedAt: Version) => Promise<Answer>,
     ): Promise<Answer> {
       /* A form that saves on a change: nobody has asked for this one. */
-      if (kept.isUnasked()) return Promise.reject(unaskedError())
+      const refused = kept.refusal?.()
+      if (refused) return Promise.reject(refused)
       const refusalsSeen = refusals
       const previous = running
       const attempt = last.then(async () => {

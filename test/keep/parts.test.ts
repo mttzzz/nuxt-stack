@@ -13,8 +13,8 @@ afterEach(async () => {
   stop = undefined
 })
 
-async function start(keep: string) {
-  const portal = await startPortal({ FIXTURE_KEEP: keep })
+async function start(keep: string, env: Record<string, string> = {}) {
+  const portal = await startPortal({ FIXTURE_KEEP: keep, ...env })
   const browser = await chromium.launch()
   stop = async () => {
     await browser.close()
@@ -52,6 +52,22 @@ describe('`stack.keep`', () => {
     await edit.getByLabel('Имя').fill('Другая')
     expect(await keptOver(edit)).toBe('')
     expect(await edit.getByLabel('Имя').inputValue()).toBe('Анна')
+  })
+
+  test('`stack.version: false`: nobody hears the writes, so nothing is offered; an edit form fills itself all the same', async () => {
+    const open = await start('{}', { FIXTURE_DEAF: '1' })
+    for (const [path, name] of [
+      ['/plain', 'Название'],
+      ['/create', 'Имя'],
+    ] as const) {
+      const page = await open(path)
+      await page.getByLabel(name, { exact: true }).fill('Заказ')
+      expect(await keptOver(page)).toBe('')
+    }
+    const edit = await open('/edit')
+    await edit.getByLabel('Имя').fill('Другая')
+    await reload(edit)
+    expect(await edit.getByLabel('Имя').inputValue()).toBe('Другая')
   })
 
   test('`false`: nothing, and the portal builds and works', async () => {

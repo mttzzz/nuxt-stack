@@ -1,6 +1,8 @@
 <script setup lang="ts">
-/* `useEditForm` that creates: there is no record. */
+/* `useEditForm` that creates: there is no record. `?bare`: no `UForm` around the fields. */
 import { useEditForm } from '@mttzzz/nuxt-stack/forms'
+
+import { UForm } from '#components'
 
 const form = useEditForm({
   record: () => undefined as Client | undefined,
@@ -11,7 +13,8 @@ const save = () => writeClient({ ...form.state })
 
 <template>
   <main class="mx-auto max-w-lg p-4">
-    <UForm
+    <component
+      :is="'bare' in $route.query ? 'div' : UForm"
       :state="form.state"
       class="space-y-4"
       @submit="save"
@@ -26,7 +29,8 @@ const save = () => writeClient({ ...form.state })
       <UButton
         type="submit"
         label="Создать"
+        @click="'bare' in $route.query && save()"
       />
-    </UForm>
+    </component>
   </main>
 </template>
