@@ -3,7 +3,7 @@ import { useNewVersion } from '@mttzzz/nuxt-stack/version'
 import { ru } from '@nuxt/ui/locale'
 import { useMutation } from '@tanstack/vue-query'
 
-/* `?own`: a project with a notice of its own; `?saving`: one that only names what it is writing; `?at`: where it has put its toasts; `?lifted`:
+/* `?own`: a project with a notice of its own, `?own=new-version`: under the id of ours; `?saving`: one that only names what it is writing; `?at`: where it has put its toasts; `?lifted`:
    it has raised them. */
 const flags = new URLSearchParams(location.search)
 const at = flags.get('at') as 'bottom-center' | 'top-right' | null
@@ -13,6 +13,7 @@ if (flags.has('own')) {
   useNewVersion({
     notify: ({ reload }) =>
       toast.add({
+        ...(flags.get('own') && { id: flags.get('own')! }),
         title: 'Своё уведомление',
         duration: 0,
         actions: [{ label: 'Загрузить', onClick: () => void reload() }],
@@ -39,7 +40,7 @@ Object.assign(window, {
 <template>
   <UApp
     :locale="ru"
-    :toaster="{ ...(at && { position: at }), ...(flags.has('lifted') && { ui: { viewport: 'mb-20' } }) }"
+    :toaster="{ ...(at && { position: at }), ...(flags.has('lifted') && { ui: { viewport: 'mb-20 sm:w-[400px]' } }) }"
   >
     <NuxtPage />
   </UApp>

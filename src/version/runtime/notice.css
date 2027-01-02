@@ -6,6 +6,10 @@ html[data-nuxt-stack-new-version] ol[data-slot='viewport'] {
   margin: 0;
   translate: none;
 
+  @media (width >= 40rem) {
+    width: 24rem;
+  }
+
   > li {
     top: auto;
     bottom: 0;
