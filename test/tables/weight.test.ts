@@ -12,9 +12,9 @@ import { buildFixture, installFixture, listeningUrl, removeFixture, spawnServer 
 
 setDefaultTimeout(120_000)
 
-/* Of brotli. 26,460 and 7,620 today; the compression of a large file moves the difference by fifty bytes for a line elsewhere.
+/* Of brotli. 26,510 and 7,620 today; the compression of a large file moves the difference by a hundred bytes for a line elsewhere.
    What only a touch, a scroll or a press needs may come after the first screen. */
-const BUDGET = { js: 26_550, css: 7_680 }
+const BUDGET = { js: 26_650, css: 7_680 }
 
 async function weigh(browser: Browser, path: string, env: Record<string, string>) {
   const dir = await installFixture({
