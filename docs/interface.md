@@ -164,12 +164,21 @@ The package has one tooltip for the whole portal, and it goes to whatever the mo
   (their words stand beside them); the arrow inside a field with a list; an image beside the same words; anything larger than 240×96 px: a picture, a chart, a link over a whole card.
 - **`data-hint="…"`** on anything says those words instead: a block of a calendar, a mark in a list of hundreds, where a `UTooltip` around each would cost more than the
   rows. The same words as those of the element are shown only while they are cut. On a large block the tooltip stands at the mouse.
+- **`data-hint-cut="…"`** speaks only while the words of the element, or of anything in it, do not fit their box: `truncate` and `line-clamp-*` alike, measured when the mouse
+  comes. Its words may say more than the page does: a name with its number. It stands on the box that cuts or around it, not inside. Beside a `data-hint` it is not read.
 - **`data-hint=""`** keeps an element silent with all that is in it.
 - **The keyboard:** a step onto such an icon (Tab, the arrows) says its name too. A focus given back by a closed menu does not.
 - **Its look and its delay** are those of every `UTooltip` of yours: the `tooltip` of your theme and `<UApp :tooltip>`. Only one tooltip stands at a time. It needs `UApp`.
 - **A `UTooltip` of your own around a bare icon** is needed only for words other than its name or for a key (`kbds`): remove the rest, each is a component per icon.
-- **A finger sees no tooltips:** what matters stands on the page. A phone does not even load the code of the hints, a computer does with the first move of the mouse.
+- **A finger asks by a tap, where a tap does nothing else:** a mark, a capsule of state, cut words, a locked button (`disabled` or `aria-disabled="true"`) show their `data-hint` or
+  `data-hint-cut` until a tap elsewhere, a scroll or another page. So say there WHY a button is locked. A button, a link or a field that works does what it does and shows
+  nothing, and the `aria-label` of a bare icon is not shown to a finger at all.
+- **In a row that opens the row wins:** a tap on a mark in it opens the row and shows no hint, or a part of every row would not open; the page behind it has room to say it all.
+  Such a row is known by `cursor-pointer` or, in a `UTable`, by `on-select`: give one of your own the class. A locked button in it answers, and the row stays closed.
+- **A screen reader** reads out a `data-hint` asked for by a tap or reached by the keyboard. Nobody knows of it before that: what cannot be missed belongs into the name too.
+- **The code** comes with the first move of the mouse, the first step of the keyboard or the first tap on a `data-hint`; a phone that finds none never loads it.
 - **Escape** closes the list or the window under a tooltip at once, a `UTooltip` of yours too. Reka alone closes the tooltip first, and the list only at the next press.
+- **A `UTooltip` that lies over the next button** and goes when the mouse comes to rest there no longer leaves that button silent: Reka alone waits for one more move.
 - **A browser test** that looks for the words of an icon by text while the mouse rests on it finds them twice: look for the button by its role and name.
 - **A tooltip layer of your own** that serves `data-hint` or bare icons has to go: the two would take the place from each other.
 - `stack: { hints: false }` turns all of this off, the cure of Escape included.

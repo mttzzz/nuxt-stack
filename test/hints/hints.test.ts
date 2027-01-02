@@ -118,6 +118,10 @@ describe.each(engines)('$name', ({ launch }) => {
       ['block-button', 'Убрать встречу'],
       ['cut', 'Название, которое не поместилось'],
       ['menu', 'Действия'],
+      ['cut-name', 'Анна Кимова-Заречная, № 12'],
+      ['cut-lines', 'Позвонить после обеда и спросить о доставке на склад, заказ 15'],
+      ['cut-button', 'Открыть карточку клиента № 12'],
+      ['locked-icon', 'Выгрузить'],
     ])('%s', async (id, words) => {
       await open()
       await at(id).hover({ force: true })
@@ -173,6 +177,10 @@ describe.each(engines)('$name', ({ launch }) => {
       'checkbox',
       'cover',
       'fits',
+      'cut-fits',
+      'cut-lines-fit',
+      'cut-badge',
+      'cut-empty',
     ])('%s', async (id) => {
       await open()
       await at(id).hover({ position: id === 'link' ? { x: 5, y: 8 } : undefined, force: true })
@@ -212,6 +220,30 @@ describe.each(engines)('$name', ({ launch }) => {
     })
     await page.waitForTimeout(200)
     expect(await everSaid()).toEqual([])
+  })
+
+  describe('a tooltip of the project that lies over the next button', () => {
+    test('is no reason for that one to be silent when the mouse has come to rest on it', async () => {
+      await open()
+      await at('upper').hover()
+      await says('Добавить')
+      const [x, y] = await middleOf('lower')
+      const isCovered = await at('lower').evaluate(
+        (button, point) => !button.contains(document.elementFromPoint(point.x, point.y)),
+        { x, y },
+      )
+      expect(isCovered).toBe(true)
+      await page.mouse.move(x, y)
+      await says('Сбросить')
+    })
+
+    test('a button that the page has moved under a resting mouse is as silent as before', async () => {
+      await open()
+      const [x, y] = await middleOf('lower')
+      await page.mouse.move(x, y + 60)
+      await page.evaluate('document.querySelector("main").style.translate = "0 60px"')
+      await isSilent()
+    })
   })
 
   test('the delay is that of the project, and there is none along a row', async () => {
@@ -385,6 +417,199 @@ describe.each(engines)('$name', ({ launch }) => {
     expect(isThrough).toBe(true)
   })
 
+  test('words are cut by the width they have now', async () => {
+    await open()
+    const isCutAt = async (width: number): Promise<boolean> => {
+      await at('cut-name').evaluate((name, px) => {
+        name.style.width = `${String(px)}px`
+      }, width)
+      await away()
+      await expect.poll(hints).toEqual([])
+      await at('cut-name').hover()
+      await page.waitForTimeout(450)
+      return (await hints()).length === 1
+    }
+    const whole = await at('cut-name').evaluate((name) => {
+      name.style.width = 'max-content'
+      return Math.ceil(name.getBoundingClientRect().width)
+    })
+    expect(await isCutAt(whole)).toBe(false)
+    /* So little, and the last letters are three dots already. */
+    expect(await isCutAt(whole - 2)).toBe(true)
+  })
+
+  describe('a finger', () => {
+    const tap = async (id: string): Promise<void> => {
+      await at(id).scrollIntoViewIfNeeded()
+      /* The page tells of its scroll a frame later. */
+      await page.waitForTimeout(50)
+      const { x, y, width, height } = (await at(id).boundingBox())!
+      await page.touchscreen.tap(x + width / 2, y + height / 2)
+    }
+    /** On the bare page, wherever it has been scrolled to. */
+    const tapElsewhere = async (): Promise<void> => {
+      const [x, y] = await page.evaluate(() => {
+        for (let top = 3; top < innerHeight; top += 5) {
+          for (let left = 3; left < innerWidth; left += 5) {
+            if (document.elementFromPoint(left, top)?.matches('main, body, html')) return [left, top] as const
+          }
+        }
+        throw new Error('nothing but elements')
+      })
+      await page.touchscreen.tap(x, y)
+    }
+    const openPhone = (options: Parameters<typeof open>[1] = {}): Promise<void> =>
+      open('/', { isWoken: false, hasTouch: true, viewport: { width: 390, height: 700 }, ...options })
+    const pressed = (): Promise<number> => page.evaluate('page.opened.value')
+    /** So that the next tap is not the one that brings the code. */
+    const wake = async (): Promise<void> => {
+      await tap('state')
+      await says('Ждёт оплаты с 3 мая')
+    }
+
+    test.each([
+      ['state', 'Ждёт оплаты с 3 мая'],
+      ['locked', 'Удаляет только владелец'],
+      ['locked-aria', 'Сначала проверьте остатки'],
+      ['locked-icon', 'Нет права на выгрузку'],
+      ['cut-name', 'Анна Кимова-Заречная, № 12'],
+      ['cut-lines', 'Позвонить после обеда и спросить о доставке на склад, заказ 15'],
+    ])('asks by a tap, the very first one too: %s', async (id, words) => {
+      await openPhone()
+      await tap(id)
+      await says(words)
+      /* It stands for as long as it is read, and under one more tap. */
+      await page.waitForTimeout(400)
+      const hint = await page.locator('[role=tooltip]').elementHandle()
+      await tap(id)
+      await page.waitForTimeout(100)
+      expect(await hint.evaluate((box) => box.isConnected)).toBe(true)
+      await tapElsewhere()
+      await expect.poll(hints).toEqual([])
+      await tap(id)
+      await says(words)
+    })
+
+    test.each([
+      ['works', 1],
+      ['row-state', 1],
+      ['table-state', 1],
+      ['cut-button', 0],
+      ['cut-fits', 0],
+      ['locked-bare', 0],
+      ['plain', 0],
+    ])('hears nothing from what does something, nor from a bare icon: %s', async (id, count) => {
+      await openPhone()
+      await wake()
+      const everSaid = await watch()
+      await tap(id)
+      await page.waitForTimeout(200)
+      expect(await hints()).toEqual([])
+      expect((await everSaid()).filter((words) => words !== 'Ждёт оплаты с 3 мая')).toEqual([])
+      expect(await pressed()).toBe(count)
+    })
+
+    test('a locked button in a row that opens says why, and the row stays closed', async () => {
+      await openPhone()
+      await wake()
+      await tap('row-locked')
+      await says('Возврат закрыт через 30 дней')
+      expect(await pressed()).toBe(0)
+      /* The row itself opens as before. */
+      await page.touchscreen.tap(60, (await middleOf('press-row'))[1])
+      await expect.poll(pressed).toBe(1)
+      expect(await hints()).toEqual([])
+    })
+
+    test('a scroll takes it away, and it does not come back by itself', async () => {
+      await openPhone()
+      await wake()
+      await page.evaluate('scrollBy(0, 12)')
+      await expect.poll(hints).toEqual([])
+      await isSilent()
+      await tap('state')
+      await says('Ждёт оплаты с 3 мая')
+    })
+
+    test('a finger that was moving has asked nothing', async () => {
+      await openPhone()
+      await wake()
+      await tapElsewhere()
+      await expect.poll(hints).toEqual([])
+      await at('state').evaluate((mark) => {
+        const { left, top } = mark.getBoundingClientRect()
+        const finger = { pointerType: 'touch', isPrimary: true, bubbles: true, clientY: top, clientX: left }
+        mark.dispatchEvent(new PointerEvent('pointerdown', finger))
+        mark.dispatchEvent(new PointerEvent('pointerup', { ...finger, clientX: left + 15 }))
+        /* The second of two that turn or stretch the page. */
+        mark.dispatchEvent(new PointerEvent('pointerdown', finger))
+        mark.dispatchEvent(new PointerEvent('pointerup', { ...finger, isPrimary: false }))
+      })
+      await isSilent()
+    })
+
+    test('another page takes it away, though the mark stands there too', async () => {
+      await openPhone()
+      await wake()
+      await page.evaluate("void page.router.push('/?page=2')")
+      await expect.poll(hints).toEqual([])
+    })
+
+    test('inside a window, over it, and read out there', async () => {
+      await openPhone()
+      await wake()
+      await tap('window')
+      await page.getByRole('dialog').waitFor()
+      await page.waitForTimeout(300)
+      await tap('state-in-window')
+      await says('Виден только вам')
+      const hint = page.locator('[data-slot=content][role=tooltip]')
+      expect(await hint.evaluate((box) => box.closest('[aria-hidden=true]'))).toBeNull()
+      expect(await hint.evaluate((box) => box.closest<HTMLElement>('[aria-live]')?.ariaLive)).toBe('polite')
+      /* The window takes the tap for its own. */
+      expect(await page.getByRole('dialog').count()).toBe(1)
+    })
+
+    test('what has opened over it while the code was on its way keeps the page to itself', async () => {
+      await openPhone()
+      let go = (): void => {}
+      const isLate = new Promise<void>((done) => {
+        go = done
+      })
+      await page.route('**/*.js', async (route) => {
+        await isLate
+        await route.continue()
+      })
+      await tap('state')
+      await page.evaluate(() => {
+        const cover = document.createElement('div')
+        cover.style.cssText = 'position:fixed;inset:0;z-index:9'
+        document.body.append(cover)
+      })
+      go()
+      await page.waitForLoadState('networkidle')
+      await isSilent()
+    })
+
+    test('stays above the keyboard of the phone', async () => {
+      await openPhone()
+      await wake()
+      const top = async (): Promise<number> =>
+        (await page.locator('[data-slot=content][role=tooltip]').boundingBox())!.y
+      const mark = (await at('state').boundingBox())!
+      expect(await top()).toBeGreaterThan(mark.y)
+      /* The window is as tall as before, and less of it is seen. */
+      await page.evaluate(
+        (height) => {
+          Object.defineProperty(visualViewport, 'height', { configurable: true, value: height })
+          visualViewport!.dispatchEvent(new Event('resize'))
+        },
+        mark.y + mark.height + 10,
+      )
+      await expect.poll(top).toBeLessThan(mark.y)
+    })
+  })
+
   describe('the keyboard', () => {
     /* Safari steps over buttons with Option. */
     const step = (): Promise<void> => page.keyboard.press(browser.browserType().name() === 'webkit' ? 'Alt+Tab' : 'Tab')
@@ -466,7 +691,7 @@ describe.each(engines)('$name', ({ launch }) => {
     })
   })
 
-  test('the code comes with the first move of the mouse, and a finger never asks for it', async () => {
+  test('the code comes with the first move of the mouse, and not with a finger that has asked nothing', async () => {
     await open('/', { isWoken: false, hasTouch: true })
     const before = asked.length
     await at('fold').tap()

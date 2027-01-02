@@ -3,6 +3,6 @@
 import type { AllowedComponentProps, ComponentCustomProps, VNodeProps } from 'vue'
 
 declare const Hint: new () => {
-  $props: { by: 'mouse' | 'keyboard' } & VNodeProps & AllowedComponentProps & ComponentCustomProps
+  $props: { by: PointerEvent | KeyboardEvent } & VNodeProps & AllowedComponentProps & ComponentCustomProps
 }
 export default Hint
