@@ -1,9 +1,13 @@
-/* WHO SPEAKS. An icon without a word beside it says its name; `data-hint` says something of its own on anything. The inspection of pages asks the
-   same questions, so there is no Vue here. */
+/* WHO SPEAKS. An icon without a word beside it says its name; `data-hint` says something of its own on anything, `data-hint-cut` only while the
+   words on the page are cut. The inspection of pages asks the same questions, so there is no Vue here. */
 
 /** What is pressed. */
 export const CONTROL = 'button, a, [role="button"]'
-const SPEAKING = `[data-hint], ${CONTROL}, [role="img"][aria-label]`
+const HINTED = '[data-hint], [data-hint-cut]'
+const SPEAKING = `${HINTED}, ${CONTROL}, [role="img"][aria-label]`
+/** A press of it does something. */
+const WORKING = `${CONTROL}, input, select, textarea, label, summary, tr[tabindex], [role="option"], [role^="menuitem"], [role="treeitem"]`
+const LOCKED = ':disabled, [aria-disabled="true"]'
 const ICON = 'svg, img, .iconify'
 /** Larger is a picture, a chart or a whole card, not an icon. */
 export const ICON_MAX = { width: 240, height: 96 }
@@ -75,25 +79,60 @@ export const isTold = (element: Element): boolean =>
   element.querySelector('svg > title') !== null ||
   (element.ariaHasPopup !== null && element.ariaExpanded === 'true')
 
+/** Some of its words are behind the edge of a box that hides them, in one line or in several. */
 const isCut = (element: Element): boolean =>
-  [element, ...element.querySelectorAll('*')].some(
-    (box) => box.scrollWidth > box.clientWidth + 1 || box.scrollHeight > box.clientHeight + 1,
-  )
+  [element, ...element.querySelectorAll('*')].some((box) => {
+    const { scrollWidth, clientWidth, scrollHeight, clientHeight } = box
+    const [across, down] = [scrollWidth - clientWidth, scrollHeight - clientHeight]
+    /* `sr-only` hides all of its words on purpose. */
+    if ((across <= 0 && down <= 0) || clientWidth <= 1) return false
+    const { overflowX, overflowY, fontSize } = getComputedStyle(box)
+    /* In a tight line the letters of some fonts reach out of the box by a few pixels; a line that is cut is a whole one. */
+    return (
+      (across > 0 && overflowX !== 'visible') || (down > Number.parseFloat(fontSize) / 2 && overflowY !== 'visible')
+    )
+  })
+
+/** The words the project has given it, if now is their time. */
+function hintOf(element: Speaker): string {
+  const { hint, hintCut = '' } = element.dataset
+  /* The same words as on the element itself are needed only while they are cut. */
+  if (hint !== undefined && hint !== element.textContent?.trim()) return hint
+  const words = hint ?? hintCut
+  return words !== '' && isCut(element) ? words : ''
+}
 
 /** What to say of the element now; empty: nothing. */
 export function wordsOf(element: Speaker): string {
-  const { hint } = element.dataset
-  if (hint === undefined) return isTold(element) ? '' : nameOfBare(element)
-  /* The same words as on the element itself are needed only while they are cut. */
-  return hint === element.textContent?.trim() && !isCut(element) ? '' : hint
+  const words = hintOf(element)
+  return words !== '' || element.dataset.hint !== undefined || isTold(element) ? words : nameOfBare(element)
 }
 
-/** Who speaks at this place of the page: the nearest one that has something to say. */
-export function speakerAt(target: EventTarget | null): Speaker | undefined {
-  let element = target instanceof Element ? target.closest<Speaker>(SPEAKING) : null
+function nearest(target: EventTarget | null, selector: string, says: typeof wordsOf): Speaker | undefined {
+  let element = target instanceof Element ? target.closest<Speaker>(selector) : null
   while (element && !isHushed(element)) {
-    if (wordsOf(element) !== '') return element
-    element = element.parentElement?.closest<Speaker>(SPEAKING) ?? null
+    if (says(element) !== '') return element
+    element = element.parentElement?.closest<Speaker>(selector) ?? null
   }
   return undefined
 }
+
+/** Who speaks at this place of the page: the nearest one that has something to say. */
+export const speakerAt = (target: EventTarget | null): Speaker | undefined => nearest(target, SPEAKING, wordsOf)
+
+/** A press here opens something, though there is no button: a row of a table. The page shows it by the cursor, which a phone has in its styles too. */
+function isPressable(target: Element): boolean {
+  for (let box: Element | null = target; box && box !== document.body; box = box.parentElement) {
+    if (getComputedStyle(box).cursor === 'pointer') return true
+  }
+  return false
+}
+
+/** Whom a tap asks. One that does something is no question, and a bare icon is known by what it does. */
+export function askedBy(target: Element): Speaker | undefined {
+  const control = target.closest(`${WORKING}, ${LOCKED}`)
+  const isIdle = control ? control.matches(LOCKED) : !isPressable(target)
+  return isIdle ? nearest(target, HINTED, hintOf) : undefined
+}
+
+export const isLocked = (target: Element): boolean => target.closest(LOCKED) !== null
