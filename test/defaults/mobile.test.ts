@@ -1371,6 +1371,45 @@ describe.each(engines)('$name', ({ name: engine, launch }) => {
     })
   })
 
+  describe('the picture an iPhone shows before the first paint of an app', () => {
+    const SCREEN = { width: 428, height: 926 }
+    const link = () => page.locator('link[rel="apple-touch-startup-image"]')
+    /** Its size, and the colour of its first and last pixel. */
+    const picture = () =>
+      link().evaluate(async (element) => {
+        const image = new Image()
+        image.src = (element as HTMLLinkElement).href
+        await image.decode()
+        const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height })
+        const context = canvas.getContext('2d')!
+        context.drawImage(image, 0, 0)
+        const at = (x: number, y: number) => [...context.getImageData(x, y, 1, 1).data].join(' ')
+        return { size: [image.width, image.height], colours: [at(0, 0), at(image.width - 1, image.height - 1)] }
+      })
+    const phone = { userAgent: IPHONE, viewport: SCREEN, screen: SCREEN, deviceScaleFactor: 3 }
+
+    test('is as large as the screen and in the ground of the theme the app has, drawn anew with it', async () => {
+      await open('/shell', { ...phone, colorScheme: 'light' })
+      await link().waitFor({ state: 'attached' })
+      expect(await picture()).toEqual({ size: [1284, 2778], colours: ['255 255 255 255', '255 255 255 255'] })
+      await page.evaluate(() => document.documentElement.classList.replace('light', 'dark'))
+      await until(async () => (await picture()).colours[0] !== '255 255 255 255', picture)
+      const { colours } = await picture()
+      expect(new Set(colours).size).toBe(1)
+      expect(Number(colours[0]!.split(' ')[0])).toBeLessThan(60)
+      expect(await link().count()).toBe(1)
+    })
+
+    test.each([
+      ['an installed app has its own already', { ...phone }, true],
+      ['another phone does not ask for it', { viewport: PHONE }, false],
+    ] as const)('%s', async (_, options, isInstalled) => {
+      await open('/shell', options, isInstalled)
+      await page.waitForTimeout(1500)
+      expect(await link().count()).toBe(0)
+    })
+  })
+
   test.each([
     ['an installed iPhone', IPHONE, true, 'none'],
     ['an installed iPad', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15', true, 'none'],

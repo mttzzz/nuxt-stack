@@ -1,6 +1,7 @@
 import type { ShallowRef } from 'vue'
 
 import { ROOM_AT_ONCE } from './room-at-once.ts'
+import { offerStartupImage } from './startup-image.ts'
 import {
   type KeyboardMemory,
   KEYS_BAR_PX,
@@ -202,6 +203,7 @@ export function followKeyboard(viewport: VisualViewport, device: Device): void {
   const { isPhone, isInstalled, isApple, scale } = device
   const root = document.documentElement
   const isPhoneApp = isPhone && isInstalled
+  if (isPhone && !isInstalled) offerStartupImage()
   let keyboards: KeyboardMemory = isPhoneApp ? readNumbers(KEYBOARDS) : {}
   let isTurned = isPhoneApp && isMarked(TURNED)
   let leftAt = Number.NEGATIVE_INFINITY
