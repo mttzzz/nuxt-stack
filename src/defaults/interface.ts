@@ -85,11 +85,14 @@ const THEME: Theme = {
     slots: {
       /* With the keyboard on a low screen the header would be all there is above the field. */
       root: `${NAVBAR} short:in-data-[nuxt-stack-typing=page]:hidden`,
-      /* Up to three lines. The clamp is a plain class, so a project's `line-clamp` replaces it. A title of several elements stays a row, and only
-         a bare title or a wrapper's text span wraps: a title of the project's own markup would grow past the header. */
+      /* Up to three lines on a phone. The clamp is a plain class, so a project's `line-clamp` replaces it. A title of several elements stays a row,
+         and only a bare title or a wrapper's text span wraps: a title of the project's own markup would grow past the header. */
       title: [
         'max-sm:text-sm max-sm:leading-tight max-sm:line-clamp-3 max-sm:not-has-[*]:whitespace-normal max-sm:has-[>*+*]:flex',
         'max-sm:[&>span:not([data-slot],:has(*),.truncate)]:whitespace-normal max-sm:[&>span:not([data-slot],:has(*),.truncate)]:line-clamp-3',
+        /* A tablet, or a phone on its side: two lines, for a finger has no tooltip to say the rest. One that fits in a line looks as it did. */
+        'sm:pointer-coarse:leading-tight sm:pointer-coarse:not-has-[*]:line-clamp-2 sm:pointer-coarse:not-has-[*]:whitespace-normal',
+        'sm:pointer-coarse:[&>span:not([data-slot],:has(*),.truncate)]:whitespace-normal sm:pointer-coarse:[&>span:not([data-slot],:has(*),.truncate)]:line-clamp-2',
       ].join(' '),
       /* In a header with more than it has room for the buttons on the right reach over the one that opens the menu, and with their area around
          them they would take its presses. */
